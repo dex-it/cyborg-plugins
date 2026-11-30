@@ -1,19 +1,23 @@
 import type { PluginContext, PluginModule, Remote } from '@cyborg-harness/contracts';
 import type { Editor, EditRequest, EditResult, GitV11 } from '@cyborg-plugins/contracts';
-import type { EditorData, ReadReply, TabInfo, ViewMessage } from './protocol.ts';
+import type { EditorData, ReadReply, TabInfo, ViewMessage, WriteReply } from './protocol.ts';
 import { readTextLimited } from './read.ts';
 import { RunApprovals } from './run-approvals.ts';
 import { createRunner, type RunReply } from './run-file.ts';
 import { hostOf, showNotRun } from './run-host.ts';
 import { checkJson } from './schema.ts';
 import { baseName, cleanPath, lineOf } from './text.ts';
+import { writeMarkdown } from './write-file.ts';
 
 // Просмотр файлов: вкладки-документы с Monaco только на чтение, сравнение с HEAD (через `cyborg.git`), переход к строке, ссылки; окно редактора для `cyborg.editor`.
 // Основа - `src/renderer/viewer.ts` и `fs:read` ai-cyborg, пилоты `viewer` и `editor` ядра. Запуск файла из просмотра (фича 18) - `run-file.ts`.
+// Markdown (фича 16): рендер и правка живут в виде, запись существующего `.md` - `viewer.write` (`write-file.ts`), число несохранённых правок - `viewer.unsaved`.
 
 /** Соответствие каналов владельца в ai-cyborg и команд плагина; проверяется тестом. */
 export const CHANNELS = {
   'fs:read': 'viewer.read',
+  'fs:write': 'viewer.write',
+  'edits:unsaved': 'viewer.unsaved',
   'file:runnable': 'viewer.runnable',
   'file:run': 'viewer.run',
 } as const;
@@ -87,6 +91,33 @@ const plugin: PluginModule = {
 
     // Канал `fs:read`: текст файла с пределами. Любой файл в `workspace`, а не только открытый: границу держит шлюз.
     ctx.commands.register('viewer.read', (file): Promise<ReadReply> => readTextLimited(fs, cleanPath(file, 'viewer.read')));
+    // Канал `fs:write` (FR-16004): перезапись существующего Markdown вида `{ file, content, base, force? }`. Записи идут по одной: сверка с диском и запись не перемежаются с другой записью плагина.
+    ctx.commands.register('viewer.write', (request): Promise<WriteReply> => {
+      const spec = isRecord(request) ? request : {};
+      const checked = typeof spec.file === 'string' ? { ...spec, file: cleanPath(spec.file, 'viewer.write') } : spec;
+      return serial(() => writeMarkdown(fs, checked));
+    });
+    // Канал `edits:unsaved` (`on`, FR-16006): вид сообщает, сколько файлов с несохранённой правкой. Число хранит главная часть; вопрос при закрытии окна задаёт ядро (слой диалогов),
+    // но способа остановить закрытие у плагина сегодня нет (задача ядра в описании PR), поэтому до неё закрытие записывается в журнал.
+    let unsaved = 0;
+    ctx.commands.register('viewer.unsaved', (count): number => {
+      unsaved = typeof count === 'number' && Number.isInteger(count) && count > 0 ? count : 0;
+      return unsaved;
+    });
+    ctx.subscriptions.add(ctx.system.onBeforeQuit(() => void (unsaved > 0 && ctx.log(`окно закрывается, файлов с несохранённой правкой: ${String(unsaved)}`, 'warn'))));
+    // Корень дерева файла для ссылок документа: корень репозитория по `cyborg.git`, без него - каталог файла.
+    ctx.commands.register('viewer.root', async (file): Promise<string> => {
+      const path = cleanPath(file, 'viewer.root');
+      const dir = path.slice(0, path.lastIndexOf('/')) || '/';
+      const g = git();
+      if (typeof g?.root !== 'function') return dir;
+      try {
+        return (await g.root(dir)) ?? dir;
+      } catch (error) {
+        ctx.log(`корень ${dir}: ${messageOf(error)}`, 'warn');
+        return dir;
+      }
+    });
     // Содержимое файла в HEAD: у `git` (канал `git:headContent`); без поставщика или члена - `null`, вид показывает файл без сравнения.
     ctx.commands.register('viewer.head', async (file): Promise<string | null> => {
       const path = cleanPath(file, 'viewer.head');

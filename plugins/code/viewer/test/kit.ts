@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { DialogSpec, Disposable as Sub, PluginContext, UiContext } from '@cyborg-harness/contracts';
 import { memoryStore, startKernel, type InlinePlugin, type StartKernelOptions, type TestKernel } from '@cyborg-harness/testing';
 import { fixtureRepo, toolbox, type FixtureRepo } from '@cyborg-plugins/fixtures';
-import type { CodeFactory, CodeOptions, CodeView, TextEditor, TextEditorFactory, TextEditorOptions } from '../ui/lib/ports.ts';
+import type { CodeFactory, CodeOptions, CodeView, MarkdownKit, MdOptions, TextEditor, TextEditorFactory, TextEditorOptions } from '../ui/lib/ports.ts';
 import type { Problem } from '../protocol.ts';
 import { mountViewer } from '../ui/lib/viewer-view.ts';
 import { FakeElement, withDocument } from './dom.ts';
@@ -218,6 +218,9 @@ export interface FakeText extends TextEditor {
   options: TextEditorOptions;
   value: string;
   problems: readonly Problem[];
+  /** Куда просили перейти. */
+  readonly reveals: number[];
+  disposed: boolean;
   type(text: string): void;
   press(): void;
 }
@@ -238,13 +241,21 @@ export function textRig(): TextRig {
         options,
         value: options.text,
         problems: [],
+        reveals: [],
+        disposed: false,
         getValue: () => editor.value,
+        setValue(text) {
+          editor.type(text);
+        },
+        reveal: (line) => void editor.reveals.push(line),
         setProblems: (list) => void (editor.problems = list),
         onChange: (listener) => (changes.add(listener), { dispose: () => void changes.delete(listener) }),
         onSave: (listener) => void (save = listener),
         focus() {},
         setDark() {},
-        dispose() {},
+        dispose() {
+          editor.disposed = true;
+        },
         type(text) {
           editor.value = text;
           for (const l of [...changes]) l();
@@ -253,6 +264,33 @@ export function textRig(): TextRig {
       };
       made.push(editor);
       return editor;
+    },
+  };
+}
+
+export interface MdRig {
+  readonly kit: MarkdownKit;
+  /** Показанные документы: текст и параметры; ссылку «щёлкает» `follow`. */
+  readonly rendered: { source: string; options: MdOptions; node: FakeElement }[];
+  readonly text: TextRig;
+}
+
+/** Подставной рендер Markdown (санитайзер проверяется отдельно, `markdown.test.ts`) и редактор исходника. */
+export function mdRig(): MdRig {
+  const rendered: MdRig['rendered'] = [];
+  const text = textRig();
+  return {
+    rendered,
+    text,
+    kit: {
+      edit: text.factory,
+      render(source, options) {
+        const node = new FakeElement('div');
+        node.className = 'md-view';
+        node.textContent = source;
+        rendered.push({ source, options, node });
+        return { node: node as unknown as HTMLElement, dispose() {} };
+      },
     },
   };
 }
@@ -336,6 +374,7 @@ export type Tabs = FakeElement & { tabs: { id: string; label: string }[]; select
 export interface Mounted {
   readonly root: FakeElement;
   readonly code: CodeRig;
+  readonly md: MdRig;
   readonly ui: UiRig;
   readonly tabs: Tabs;
   open(file: string, line?: number): Promise<string>;
@@ -348,10 +387,12 @@ export async function mounted(t: Rig, body: (m: Mounted) => Promise<void>, optio
     root.mounted = true;
     const ui = uiRig(t, options);
     const code = codeRig();
-    const view: Sub | undefined = mountViewer(root as unknown as HTMLElement, ui.ctx, code.factory);
+    const md = mdRig();
+    const view: Sub | undefined = mountViewer(root as unknown as HTMLElement, ui.ctx, code.factory, md.kit);
     const m: Mounted = {
       root,
       code,
+      md,
       ui,
       tabs: root.find('tabs') as Tabs,
       open: async (file, line) => ((await t.reader.ctx().commands.run('viewer.open', { path: file, ...(line !== undefined && { line }) })) as { doc: string }).doc,

@@ -138,12 +138,15 @@ export const monacoEditor: TextEditorFactory = (host, options) => {
     scrollBeyondLastLine: false,
     minimap: { enabled: false },
     tabSize: 2,
+    ...(options.language === 'markdown' && { wordWrap: 'on' as const }),
     ...(options.fontFamily !== undefined && { fontFamily: options.fontFamily }),
   });
   let save: (() => void) | undefined;
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save?.());
   return {
     getValue: () => editor.getValue(),
+    setValue: (text) => editor.setValue(text),
+    reveal: (line) => revealLine(editor, line),
     setProblems(problems) {
       const model = editor.getModel();
       if (!model) return;
