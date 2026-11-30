@@ -2,23 +2,53 @@
 // (настоящий требует агента и pty; здесь нужны только события `onChange` и `uses`), заглушкой `viewer.open` и репозиториями `fixtureRepo()`.
 // Вид строится на `UiContext` поверх настоящего ядра: команды - `kernel.runOwn`, диалоги - слой ядра, канал - сообщения главной части.
 
-import assert from 'node:assert/strict';
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync, watch as watchFs, type FSWatcher } from 'node:fs';
-import path from 'node:path';
-import type { DialogSpec, Disposable as Sub, PluginContext, SessionChange, SessionEvent, SessionInfo, UiContext } from '@cyborg-harness/contracts';
-import type { OsEnvironment } from '@cyborg-harness/core';
-import { memoryStore, startKernel, type InlinePlugin, type StartKernelOptions, type TestKernel } from '@cyborg-harness/testing';
-import { fixtureRepo, toolbox, type FixtureRepo, type Toolbox } from '@cyborg-plugins/fixtures';
-import type { ViewReply } from '../protocol.ts';
-import type { FakeElement } from './dom.ts';
+import assert from "node:assert/strict";
+import {
+  mkdirSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+  watch as watchFs,
+  type FSWatcher,
+} from "node:fs";
+import path from "node:path";
+import type {
+  DialogSpec,
+  Disposable as Sub,
+  PluginContext,
+  SessionChange,
+  SessionEvent,
+  SessionInfo,
+  UiContext,
+} from "@cyborg-harness/contracts";
+import type { OsEnvironment } from "@cyborg-harness/core";
+import {
+  memoryStore,
+  startKernel,
+  type InlinePlugin,
+  type StartKernelOptions,
+  type TestKernel,
+} from "@cyborg-harness/testing";
+import {
+  fixtureRepo,
+  toolbox,
+  type FixtureRepo,
+  type Toolbox,
+} from "@cyborg-plugins/fixtures";
+import type { ViewReply } from "../protocol.ts";
+import type { FakeElement } from "./dom.ts";
 
-export const PLUGIN_DIR = path.resolve(import.meta.dirname, '..');
-export const PLUGINS = path.resolve(PLUGIN_DIR, '..', '..');
-export const GIT_DIR = path.join(PLUGINS, 'code', 'git');
-export const PROJECTS_DIR = path.join(PLUGINS, 'code', 'projects');
+export const PLUGIN_DIR = path.resolve(import.meta.dirname, "..");
+export const PLUGINS = path.resolve(PLUGIN_DIR, "..", "..");
+export const GIT_DIR = path.join(PLUGINS, "code", "git");
+export const PROJECTS_DIR = path.join(PLUGINS, "code", "projects");
 
 /** Ждёт условие опросом: события приходят от ОС и проходят границу хостов, поэтому «сразу» их не увидеть. */
-export async function until<T>(what: string, cond: () => T | Promise<T>, timeout = 8000): Promise<NonNullable<T>> {
+export async function until<T>(
+  what: string,
+  cond: () => T | Promise<T>,
+  timeout = 8000,
+): Promise<NonNullable<T>> {
   const end = Date.now() + timeout;
   while (Date.now() < end) {
     const value = await cond();
@@ -29,9 +59,14 @@ export async function until<T>(what: string, cond: () => T | Promise<T>, timeout
 }
 
 /** Пауза «ничего не должно произойти». */
-export const pause = (ms = 150): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+export const pause = (ms = 150): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
-const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+const GIT_ENV = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_SYSTEM: "/dev/null",
+};
 export { GIT_ENV };
 
 export interface Repo extends Disposable {
@@ -48,7 +83,7 @@ export function repo(options: Parameters<typeof fixtureRepo>[0] = {}): Repo {
   return {
     dir,
     git: (...args) => inner.git(...args),
-    write(file, text = 'x\n') {
+    write(file, text = "x\n") {
       mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
       writeFileSync(path.join(dir, file), text);
     },
@@ -68,7 +103,9 @@ export interface SessionsFake {
 }
 
 /** Подставной поставщик `cyborg.sessions` 1.2: события и `uses`; настоящий (`sessions`) требует агента и pty. */
-export function fakeSessions(version: '1.1' | '1.2' | '1.4' = '1.2'): SessionsFake {
+export function fakeSessions(
+  version: "1.1" | "1.2" | "1.4" = "1.2",
+): SessionsFake {
   const listeners = new Set<(event: SessionEvent) => void>();
   const activeListeners = new Set<(id: string | null) => void>();
   let activeId: string | null = null;
@@ -83,7 +120,12 @@ export function fakeSessions(version: '1.1' | '1.2' | '1.4' = '1.2'): SessionsFa
       for (const l of [...listeners]) l({ sessionId, title, change });
     },
     plugin: {
-      manifest: { id: 'fake-sessions', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'cyborg.sessions': version } },
+      manifest: {
+        id: "fake-sessions",
+        version: "1.0.0",
+        engines: { cyborg: "^1" },
+        provides: { "cyborg.sessions": version },
+      },
       module: {
         activate(ctx: PluginContext) {
           const base = {
@@ -93,22 +135,27 @@ export function fakeSessions(version: '1.1' | '1.2' | '1.4' = '1.2'): SessionsFa
             },
             reveal: async () => undefined,
           };
-          const withUses = { ...base, uses: async (root: string) => state.live.has(root) };
+          const withUses = {
+            ...base,
+            uses: async (root: string) => state.live.has(root),
+          };
           const impl =
-            version === '1.4'
+            version === "1.4"
               ? {
                   ...withUses,
                   list: async () => state.tabs,
                   active: async () => activeId,
                   onActive: (listener: (id: string | null) => void) => {
                     activeListeners.add(listener);
-                    return { dispose: () => void activeListeners.delete(listener) };
+                    return {
+                      dispose: () => void activeListeners.delete(listener),
+                    };
                   },
                 }
-              : version === '1.2'
+              : version === "1.2"
                 ? withUses
                 : base;
-          ctx.contracts.provide('cyborg.sessions', version, impl as never);
+          ctx.contracts.provide("cyborg.sessions", version, impl as never);
           return undefined;
         },
       },
@@ -118,18 +165,38 @@ export function fakeSessions(version: '1.1' | '1.2' | '1.4' = '1.2'): SessionsFa
 }
 
 /** Просмотр файла: заглушка `viewer.open`, которой нужна открытая команда плагинам и право читать `workspace`. */
-export function fakeViewer(): { plugin: InlinePlugin; opened: string[]; requests: unknown[] } {
+export function fakeViewer(): {
+  plugin: InlinePlugin;
+  opened: string[];
+  requests: unknown[];
+} {
   const opened: string[] = [];
   const requests: unknown[] = [];
   return {
     opened,
     requests,
     plugin: {
-      manifest: { id: 'viewer', version: '1.0.0', engines: { cyborg: '^1' }, commands: { 'viewer.open': { args: ['record'], callers: 'plugins', guard: { 'fs.read': '0.path' } }, 'viewer.open-remote': { args: ['record'], callers: 'plugins' } }, permissions: { 'fs.read': ['workspace'] } },
+      manifest: {
+        id: "viewer",
+        version: "1.0.0",
+        engines: { cyborg: "^1" },
+        commands: {
+          "viewer.open": {
+            args: ["record"],
+            callers: "plugins",
+            guard: { "fs.read": "0.path" },
+          },
+          "viewer.open-remote": { args: ["record"], callers: "plugins" },
+        },
+        permissions: { "fs.read": ["workspace"] },
+      },
       module: {
         activate(ctx: PluginContext) {
-          ctx.commands.register('viewer.open-remote', (request) => void requests.push(request));
-          ctx.commands.register('viewer.open', (request) => {
+          ctx.commands.register(
+            "viewer.open-remote",
+            (request) => void requests.push(request),
+          );
+          ctx.commands.register("viewer.open", (request) => {
             requests.push(request);
             opened.push(String((request as { path: unknown }).path));
           });
@@ -147,14 +214,35 @@ export interface Watches {
   live(): number;
 }
 
-function countedWatch(): { watches: Watches; watch: NonNullable<OsEnvironment['watch']> } {
-  const watches: Watches = { opened: [], closed: 0, live: () => watches.opened.length - watches.closed };
+function countedWatch(): {
+  watches: Watches;
+  watch: NonNullable<OsEnvironment["watch"]>;
+} {
+  const watches: Watches = {
+    opened: [],
+    closed: 0,
+    live: () => watches.opened.length - watches.closed,
+  };
   type Listener = (event: string, name: string | null) => void;
-  type Watch = (target: string, ...rest: [Listener] | [object, Listener]) => FSWatcher;
+  type Watch = (
+    target: string,
+    ...rest: [Listener] | [object, Listener]
+  ) => FSWatcher;
   const inner = watchFs as unknown as Watch;
-  const counted = ((target: string, ...rest: [Listener] | [object, Listener]) => {
-    watches.opened.push({ path: target, recursive: rest.length === 2 && (rest[0] as { recursive?: boolean }).recursive === true });
-    const w = rest.length === 1 ? inner(target, rest[0]) : inner(target, rest[0], rest[1]);
+  const counted = ((
+    target: string,
+    ...rest: [Listener] | [object, Listener]
+  ) => {
+    watches.opened.push({
+      path: target,
+      recursive:
+        rest.length === 2 &&
+        (rest[0] as { recursive?: boolean }).recursive === true,
+    });
+    const w =
+      rest.length === 1
+        ? inner(target, rest[0])
+        : inner(target, rest[0], rest[1]);
     const close = w.close.bind(w);
     let closed = false;
     w.close = () => {
@@ -163,7 +251,7 @@ function countedWatch(): { watches: Watches; watch: NonNullable<OsEnvironment['w
       close();
     };
     return w;
-  }) as unknown as NonNullable<OsEnvironment['watch']>;
+  }) as unknown as NonNullable<OsEnvironment["watch"]>;
   return { watches, watch: counted };
 }
 
@@ -176,7 +264,7 @@ export interface RigOptions {
   /** Без `viewer`. */
   readonly noViewer?: boolean;
   readonly countWatches?: boolean;
-  readonly os?: StartKernelOptions['os'];
+  readonly os?: StartKernelOptions["os"];
   readonly extra?: readonly (string | InlinePlugin)[];
   /** Права probe, который читает `workspace` независимо от плагина files (голое слежение в замерах). */
   readonly toolbox?: Toolbox;
@@ -221,24 +309,32 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       ...(options.noViewer ? [] : [viewer.plugin]),
       ...(options.extra ?? []),
     ],
-    os: { env: { PATH: box.env.PATH ?? '', HOME: box.root }, ...(options.countWatches && { watch: counted.watch }), ...options.os },
+    os: {
+      env: { PATH: box.env.PATH ?? "", HOME: box.root },
+      ...(options.countWatches && { watch: counted.watch }),
+      ...options.os,
+    },
     load: {
-      bundled: ['files', 'projects', 'git'],
-      onLog: (pluginId, message) => void (pluginId === 'files' && logs.push(message)),
+      bundled: ["files", "projects", "git"],
+      onLog: (pluginId, message) =>
+        void (pluginId === "files" && logs.push(message)),
       onViewMessage: (pluginId, view, message) => {
-        if (pluginId !== 'files' || view !== 'tree') return;
+        if (pluginId !== "files" || view !== "tree") return;
         sent.push(message);
         for (const l of [...listeners]) l(message);
       },
     },
   });
   try {
-    await kernel.waitForJournal({ kind: 'activated', pluginId: 'files' });
-    await kernel.waitForJournal({ kind: 'activated', pluginId: 'projects' });
+    await kernel.waitForJournal({ kind: "activated", pluginId: "files" });
+    await kernel.waitForJournal({ kind: "activated", pluginId: "projects" });
   } catch (error) {
-    throw new Error(`${String(error)}\n${JSON.stringify(kernel.journal.filter((e) => e.kind !== 'activated'))}`);
+    throw new Error(
+      `${String(error)}\n${JSON.stringify(kernel.journal.filter((e) => e.kind !== "activated"))}`,
+    );
   }
-  const run = (command: string, ...args: unknown[]): Promise<unknown> => kernel.run(command, ...args);
+  const run = (command: string, ...args: unknown[]): Promise<unknown> =>
+    kernel.run(command, ...args);
   return {
     kernel,
     watches: counted.watches,
@@ -247,15 +343,29 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     sent,
     clean() {
       // projects проверяет путь до того, как ядро приняло его корнем (realpath до setRoots): отказ ожидаем, сохранённый проект его не повторяет.
-      const bad = kernel.journal.filter((e) => !(e.pluginId === 'projects' && e.kind === 'denied') && (e.kind === 'failed' || e.kind === 'invalid' || e.kind === 'rejected' || e.kind === 'denied'));
+      const bad = kernel.journal.filter(
+        (e) =>
+          !(e.pluginId === "projects" && e.kind === "denied") &&
+          (e.kind === "failed" ||
+            e.kind === "invalid" ||
+            e.kind === "rejected" ||
+            e.kind === "denied"),
+      );
       assert.deepEqual(bad, []);
     },
-    async setProject(repos, name = 'Проект') {
-      await run('projects.save', { projects: [{ id: 'p1', name, description: '', repos: [...repos] }], lastProjectId: 'p1' });
+    async setProject(repos, name = "Проект") {
+      await run("projects.save", {
+        projects: [{ id: "p1", name, description: "", repos: [...repos] }],
+        lastProjectId: "p1",
+      });
     },
-    view: async (scope = '', refresh = false) => (await run('files.view', scope, refresh)) as ViewReply,
+    view: async (scope = "", refresh = false) =>
+      (await run("files.view", scope, refresh)) as ViewReply,
     run,
-    onView: (listener) => (listeners.add(listener), { dispose: () => void listeners.delete(listener) }),
+    onView: (listener) => (
+      listeners.add(listener),
+      { dispose: () => void listeners.delete(listener) }
+    ),
     emitView: (message) => void [...listeners].forEach((l) => l(message)),
     [Symbol.asyncDispose]: async () => {
       await kernel[Symbol.asyncDispose]();
@@ -266,10 +376,12 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
 
 // ---------- вид ----------
 
-
 export interface UiRig {
   readonly ctx: UiContext;
-  readonly drag: { started: string[]; drop: { from: string; path: string } | null };
+  readonly drag: {
+    started: string[];
+    drop: { from: string; path: string } | null;
+  };
   readonly commands: { name: string; args: unknown[] }[];
   /** Ответить на диалог ядра. */
   dispose(): void;
@@ -277,16 +389,16 @@ export interface UiRig {
 
 /** `UiContext` вида `tree` поверх настоящего ядра. */
 export function uiRig(r: Rig): UiRig {
-  const drag: UiRig['drag'] = { started: [], drop: null };
-  const commands: UiRig['commands'] = [];
+  const drag: UiRig["drag"] = { started: [], drop: null };
+  const commands: UiRig["commands"] = [];
   const subs: Sub[] = [];
   const ctx = {
-    pluginId: 'files',
-    view: 'tree',
+    pluginId: "files",
+    view: "tree",
     commands: {
       run: (command: string, ...args: unknown[]) => {
         commands.push({ name: command, args });
-        return r.kernel.runOwn('files', command, ...args);
+        return r.kernel.runOwn("files", command, ...args);
       },
     },
     contracts: { get: async () => undefined },
@@ -294,7 +406,9 @@ export function uiRig(r: Rig): UiRig {
     visible: true,
     onVisibilityChange: () => ({ dispose() {} }),
     state: { value: undefined, set: async () => undefined },
-    dialogs: { show: (spec: DialogSpec) => r.kernel.showDialog('files', 'tree', spec) },
+    dialogs: {
+      show: (spec: DialogSpec) => r.kernel.showDialog("files", "tree", spec),
+    },
     channel: {
       post: async () => undefined,
       onMessage: (listener: (m: unknown) => void) => {
@@ -303,13 +417,22 @@ export function uiRig(r: Rig): UiRig {
         return sub;
       },
     },
-    drag: { start: (p: string) => void drag.started.push(p), drop: async () => drag.drop },
+    drag: {
+      start: (p: string) => void drag.started.push(p),
+      drop: async () => drag.drop,
+    },
     modal: undefined,
   } as unknown as UiContext;
-  return { ctx, drag, commands, dispose: () => subs.forEach((s) => s.dispose()) };
+  return {
+    ctx,
+    drag,
+    commands,
+    dispose: () => subs.forEach((s) => s.dispose()),
+  };
 }
 
-export const asRoot = (e: FakeElement): HTMLElement => e as unknown as HTMLElement;
+export const asRoot = (e: FakeElement): HTMLElement =>
+  e as unknown as HTMLElement;
 
 /** Подкаталог и файлы для тестов дерева: `tree({ 'a/x.txt': '1' })`. */
 export function files(base: string, spec: Record<string, string>): void {
@@ -333,16 +456,37 @@ export interface RemoteFake {
 }
 
 export function fakeRemote(): RemoteFake {
-  const state: RemoteFake = { calls: [], dirs: new Map(), status: new Map(), branch: new Map(), plugin: undefined as never };
+  const state: RemoteFake = {
+    calls: [],
+    dirs: new Map(),
+    status: new Map(),
+    branch: new Map(),
+    plugin: undefined as never,
+  };
   (state as { plugin: InlinePlugin }).plugin = {
-    manifest: { id: 'remote-sessions', version: '1.0.0', engines: { cyborg: '^1' }, commands: { 'remote-sessions.fs': { args: ['string', 'string', 'string'], callers: 'plugins' } } },
+    manifest: {
+      id: "remote-sessions",
+      version: "1.0.0",
+      engines: { cyborg: "^1" },
+      commands: {
+        "remote-sessions.fs": {
+          args: ["string", "string", "string"],
+          callers: "plugins",
+        },
+      },
+    },
     module: {
       activate(ctx: PluginContext) {
-        ctx.commands.register('remote-sessions.fs', (resumeId, op, path) => {
-          state.calls.push({ resumeId: String(resumeId), op: String(op), path: String(path) });
-          if (op === 'list') return state.dirs.get(String(path)) ?? { error: 'нет каталога' };
-          if (op === 'status') return state.status.get(String(path)) ?? {};
-          if (op === 'branch') return state.branch.get(String(path)) ?? null;
+        ctx.commands.register("remote-sessions.fs", (resumeId, op, path) => {
+          state.calls.push({
+            resumeId: String(resumeId),
+            op: String(op),
+            path: String(path),
+          });
+          if (op === "list")
+            return state.dirs.get(String(path)) ?? { error: "нет каталога" };
+          if (op === "status") return state.status.get(String(path)) ?? {};
+          if (op === "branch") return state.branch.get(String(path)) ?? null;
           return { error: `операция ${String(op)} не подставлена` };
         });
         return undefined;

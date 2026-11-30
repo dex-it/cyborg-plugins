@@ -1,12 +1,17 @@
-import type { TreeMarkKind } from '@cyborg-harness/contracts';
+import type { TreeMarkKind } from "@cyborg-harness/contracts";
 
 // Что главная часть отдаёт виду командой `files.view`: только данные (проходят structuredClone), типы общие для главной части и вида.
 
 /** Отметка строки: отметка файла от поставщика `cyborg.tree-decoration` или `changed` у каталога, внутри которого есть отмеченное. */
-export type Mark = TreeMarkKind | 'changed';
+export type Mark = TreeMarkKind | "changed";
 
 /** Строка каталога: имя, род, отметка, ссылка (цель читаема). */
-export type ViewEntry = readonly [name: string, kind: 'file' | 'dir' | 'link' | 'other', mark: Mark | null, link: boolean];
+export type ViewEntry = readonly [
+  name: string,
+  kind: "file" | "dir" | "link" | "other",
+  mark: Mark | null,
+  link: boolean,
+];
 
 /** Корень дерева: подпись и подсказка от `cyborg.projects.roots`, ветка и число изменений от `cyborg.git` и `cyborg.tree-decoration`. */
 export interface RootView {

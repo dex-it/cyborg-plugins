@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
   "requires": { "cyborg.projects": "^1" },
-  "optional": { "cyborg.git": "^1" },
+  "optional": { "cyborg.git": "^1", "cyborg.sessions": "^1" },
   "commands": {
     "search.open-files": {},
     "search.open-text": {},
