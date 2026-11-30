@@ -348,7 +348,7 @@ export async function mounted(t: Rig, body: (m: Mounted) => Promise<void>, optio
     root.mounted = true;
     const ui = uiRig(t, options);
     const code = codeRig();
-    const view: Disposable | undefined = mountViewer(root as unknown as HTMLElement, ui.ctx, code.factory);
+    const view: Sub | undefined = mountViewer(root as unknown as HTMLElement, ui.ctx, code.factory);
     const m: Mounted = {
       root,
       code,
