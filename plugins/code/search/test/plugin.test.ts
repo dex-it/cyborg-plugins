@@ -85,6 +85,20 @@ describe('плагин search', () => {
     t.clean();
   });
 
+  it('с настоящим просмотром (viewer): выбранная строка доходит до вкладки просмотра', async () => {
+    using r = repo({ files: { 'a.txt': 'x\ny\nz\n' } });
+    await using t = await rig({ repos: [r.dir], noViewer: true, extra: [path.join(PLUGINS, 'code', 'viewer')] });
+    const { until } = await import('./kit.ts');
+    await t.kernel.waitForJournal({ kind: 'activated', pluginId: 'viewer' });
+    const done = t.kernel.runMenuItem('search', 'text');
+    await until('окно', () => t.kernel.window.modal);
+    t.kernel.closeModal('search', 'search', { path: `${r.dir}/a.txt`, line: 3 });
+    await done;
+    const tabs = (await t.kernel.runOwn('viewer', 'viewer.tabs')) as { path: string; line?: number }[];
+    assert.deepEqual(tabs.map((tab) => [tab.path, tab.line]), [[`${r.dir}/a.txt`, 3]]);
+    t.clean();
+  });
+
   it('открытие окна и просмотр: выбранный файл уходит командой viewer.open со строкой; нет просмотра - запись в журнал плагина, окно закрыто, сбоя нет', async () => {
     using r = repo({ files: { 'a.txt': 'x\n' } });
     await using t = await rig({ repos: [r.dir], noViewer: true });

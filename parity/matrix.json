@@ -267,7 +267,7 @@
     {"id": "git:switch", "kind": "channel", "type": "handle", "owner": "git", "task": "M-08", "status": "ported"},
     {"id": "git:headContent", "kind": "channel", "type": "handle", "owner": "git", "task": "M-08", "status": "ported"},
     {"id": "fs:list", "kind": "channel", "type": "handle", "owner": "files", "task": "M-09", "status": "ported"},
-    {"id": "fs:read", "kind": "channel", "type": "handle", "owner": "viewer", "task": "M-10", "status": "not-started"},
+    {"id": "fs:read", "kind": "channel", "type": "handle", "owner": "viewer", "task": "M-10", "status": "ported"},
     {"id": "fs:write", "kind": "channel", "type": "handle", "owner": "viewer", "task": "M-11", "status": "not-started"},
     {"id": "edits:unsaved", "kind": "channel", "type": "on", "owner": "viewer", "task": "M-11", "status": "not-started"},
     {"id": "file:runnable", "kind": "channel", "type": "handle", "owner": "viewer", "task": "M-10", "status": "not-started"},
