@@ -1,6 +1,6 @@
 import type { DOMPurify as Purifier } from 'dompurify';
 import { Marked } from 'marked';
-import { imageSource, resolveLink, slugger, type MdLink } from '../../md-links.ts';
+import { imageTarget, resolveLink, slugger, type MdLink } from '../../md-links.ts';
 import type { MdDoc, MdOptions, MdRenderer } from './ports.ts';
 
 // Рендер Markdown (`src/renderer/markdown.ts` ai-cyborg): `marked` строит разметку, `dompurify` её вычищает, и только вычищенный фрагмент попадает в окно (FR-16001, NFR-16001).
@@ -17,27 +17,50 @@ const PURIFY = {
 export const anchorId = (slug: string): string => `md-${slug}`;
 
 const BLOCKED_NETWORK = 'Картинка из сети не загружается';
-// Окно плагина читает файлы только текстом (`readText`, `readSlice`), а `file:` вид не открывает (`img-src 'self' data:`): локальная картинка показывается рамкой с подписью.
-const BLOCKED_LOCAL = 'Локальная картинка не загружается: файлы читаются только текстом';
+// Вид `file:` не открывает (`img-src 'self' data:`): локальную картинку читает главная часть (`fs.readDataUrl`) и отдаёт адресом `data:`; не прочиталась (вне области, велика, не картинка) -
+// рамка с подписью.
+const BLOCKED_LOCAL = 'Локальная картинка не загружается: вне области, слишком велика или не картинка';
+const PENDING_LOCAL = 'Картинка загружается';
 
 export function markdownRenderer(purify: Pick<Purifier, 'sanitize'>, doc: Document): MdRenderer {
   const marked = new Marked({ gfm: true });
 
   /** Документ Markdown в разметку окна: вычищенный, картинки из сети и файлов не грузятся, заголовкам даны якоря. */
-  function fragmentOf(source: string, file: string, root: string): DocumentFragment {
+  function fragmentOf(source: string, file: string, root: string, load: ((path: string) => Promise<string>) | undefined, alive: () => boolean): DocumentFragment {
     const html = marked.parse(source, { async: false });
     const fragment = purify.sanitize(html, PURIFY);
     const slug = slugger();
     for (const heading of fragment.querySelectorAll('h1, h2, h3, h4, h5, h6')) heading.id = anchorId(slug(heading.textContent ?? ''));
     for (const img of fragment.querySelectorAll('img')) {
-      const src = imageSource(img.getAttribute('src') ?? '', file, root);
-      if (src?.startsWith('data:')) {
-        img.src = src;
+      const target = imageTarget(img.getAttribute('src') ?? '', file, root);
+      if (target !== null && 'data' in target) {
+        img.src = target.data;
         continue;
       }
       img.removeAttribute('src');
-      img.classList.add('md-blocked');
-      img.title = src === null ? BLOCKED_NETWORK : BLOCKED_LOCAL;
+      if (target === null) {
+        img.classList.add('md-blocked');
+        img.title = BLOCKED_NETWORK;
+      } else if (load === undefined) {
+        img.classList.add('md-blocked');
+        img.title = BLOCKED_LOCAL;
+      } else {
+        img.classList.add('md-pending');
+        img.title = PENDING_LOCAL;
+        load(target.path).then(
+          (url) => {
+            if (!alive()) return;
+            img.classList.remove('md-pending');
+            img.removeAttribute('title');
+            img.src = url;
+          },
+          () => {
+            if (!alive()) return;
+            img.classList.replace('md-pending', 'md-blocked');
+            img.title = BLOCKED_LOCAL;
+          },
+        );
+      }
     }
     for (const input of fragment.querySelectorAll('input')) input.disabled = true;
     for (const a of fragment.querySelectorAll<HTMLAnchorElement>('a[href]')) a.title = a.getAttribute('href') ?? '';
@@ -48,7 +71,8 @@ export function markdownRenderer(purify: Pick<Purifier, 'sanitize'>, doc: Docume
     const node = doc.createElement('div');
     node.className = 'md-view';
     node.tabIndex = 0;
-    node.append(fragmentOf(source, options.path, options.root));
+    let alive = true;
+    node.append(fragmentOf(source, options.path, options.root, options.image, () => alive));
     const follow = (event: Event): void => {
       const link = linkOf(event, options.path, options.root);
       if (!link) return;
@@ -59,7 +83,13 @@ export function markdownRenderer(purify: Pick<Purifier, 'sanitize'>, doc: Docume
     };
     node.addEventListener('click', follow);
     node.addEventListener('auxclick', follow);
-    return { node, dispose: () => node.replaceChildren() };
+    return {
+      node,
+      dispose: () => {
+        alive = false;
+        node.replaceChildren();
+      },
+    };
   };
 }
 

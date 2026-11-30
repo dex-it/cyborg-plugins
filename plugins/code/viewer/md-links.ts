@@ -45,14 +45,16 @@ export function resolveLink(href: string, file: string, root: string): MdLink {
   return line ? { kind: 'file', path: localPath(target, file, root), line: Number(line) } : { kind: 'file', path: localPath(target, file, root) };
 }
 
-/** Адрес картинки документа: локальная - file://, data:image как есть; из сети - null (границы BRD: сеть только к трекерам и хабам). */
-export function imageSource(src: string, file: string, root: string): string | null {
+/** Что делать с картинкой документа: `data:image` показывается как есть, локальная - путь в дереве (читает главная часть), из сети и чужие схемы - `null` (границы BRD: сеть только к трекерам и хабам). */
+export type ImageTarget = { data: string } | { path: string } | null;
+
+export function imageTarget(src: string, file: string, root: string): ImageTarget {
   const value = src.trim();
-  if (/^data:image\//i.test(value)) return value;
+  if (/^data:image\//i.test(value)) return { data: value };
   if (!value || SCHEME.test(value) || value.startsWith('//')) return null;
   const target = value.replace(/[?#].*$/, '');
   if (!target) return null;
-  return `file://${localPath(target, file, root).split('/').map(encodeURIComponent).join('/')}`;
+  return { path: localPath(target, file, root) };
 }
 
 /** Якорь заголовка как на GitHub: строчные, без знаков, пробел - дефис; повтор получает суффикс -1, -2. */

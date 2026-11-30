@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { DialogSpec, Disposable as Sub, PluginContext, UiContext } from '@cyborg-harness/contracts';
 import { memoryStore, startKernel, type InlinePlugin, type StartKernelOptions, type TestKernel } from '@cyborg-harness/testing';
 import { fixtureRepo, toolbox, type FixtureRepo } from '@cyborg-plugins/fixtures';
@@ -407,3 +408,56 @@ export async function mounted(t: Rig, body: (m: Mounted) => Promise<void>, optio
   });
 }
 
+
+// ---------- вопрос приложения о несохранённом ----------
+
+interface LossPrompt {
+  readonly action: string;
+  readonly message: string;
+  readonly detail: string;
+}
+interface LossGuardLike {
+  readonly pending: boolean;
+  confirm(question: { action: string }, ask: (prompt: LossPrompt) => Promise<boolean>): Promise<boolean>;
+}
+export interface Guard {
+  readonly guard: LossGuardLike;
+  /** Вопросы, которые увидел бы человек. */
+  readonly asked: LossPrompt[];
+  /** Ответчик: нажата кнопка с этим названием («Закрыть» согласна, «Отмена» нет). */
+  answer(button: string): (prompt: LossPrompt) => Promise<boolean>;
+}
+
+/**
+ * Настоящий `LossGuard` приложения (вопрос при закрытии окна, выходе и смене воркспейса) над счётом ядра `kernel.unsaved`. Пакет приложения его не экспортирует,
+ * поэтому модуль берётся из собранного клона ядра, на который смотрит `harness:link`; нет клона или модуля - `undefined`, тест вопроса пропускается.
+ */
+export async function lossGuard(t: Rig): Promise<Guard | undefined> {
+  let file: string;
+  try {
+    file = path.join(path.dirname(fileURLToPath(import.meta.resolve('@cyborg-harness/electron/package.json'))), 'dist', 'src', 'loss-guard.js');
+  } catch {
+    return undefined;
+  }
+  let mod: { LossGuard: new (source: { readonly livePty: number; readonly unsaved: unknown }) => LossGuardLike };
+  try {
+    mod = (await import(pathToFileURL(file).href)) as typeof mod;
+  } catch {
+    return undefined;
+  }
+  const source = {
+    livePty: 0,
+    get unsaved() {
+      return t.kernel.unsaved;
+    },
+  };
+  const asked: LossPrompt[] = [];
+  return {
+    guard: new mod.LossGuard(source),
+    asked,
+    answer: (button) => async (prompt) => {
+      asked.push(prompt);
+      return button === prompt.action;
+    },
+  };
+}

@@ -80,7 +80,7 @@ describe('рендер Markdown: вычистка (NFR-16001, XSS-набор)', 
 });
 
 describe('рендер Markdown: картинки (FR-16002, NFR-16001)', () => {
-  it('data:image показана; картинка из сети и локальная не грузятся (нет src, рамка, подсказка)', () => {
+  it('data:image показана; картинка из сети не грузится (нет src, рамка, подсказка); локальная без загрузчика - рамка', () => {
     const node = show('![a](data:image/png;base64,AAAA) ![b](https://tracker.example/p.gif) ![c](img/c.png) ![d](//cdn.example/d.png)');
     const [data, net, local, rel] = [...node.querySelectorAll('img')];
     assert.equal(data?.getAttribute('src'), 'data:image/png;base64,AAAA');
@@ -92,6 +92,52 @@ describe('рендер Markdown: картинки (FR-16002, NFR-16001)', () => 
     assert.match(local?.title ?? '', /Локальная/);
     assert.equal(rel?.getAttribute('src'), null);
     assert.doesNotMatch(node.innerHTML, /tracker\.example|cdn\.example/);
+  });
+
+  const withLoader = (source: string, image: (path: string) => Promise<string>): HTMLElement => render(source, { path: FILE, root: '/repo', onLink: () => undefined, image }).node;
+  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 10));
+
+  it('локальная картинка просит загрузчик путь внутри дерева и получает src; пока грузится - рамка с подписью; из сети загрузчик не зовётся', async () => {
+    const asked: string[] = [];
+    let give: (url: string) => void = () => undefined;
+    const node = withLoader('![c](img/c%20x.png) ![n](https://tracker.example/p.gif) ![d](data:image/png;base64,AAAA) ![r](/shots/r.webp)', (path) => {
+      asked.push(path);
+      return path.endsWith('c x.png') ? new Promise((r) => (give = r)) : Promise.resolve('data:image/webp;base64,UklGRg==');
+    });
+    const [c, n, d, r] = [...node.querySelectorAll('img')];
+    assert.deepEqual(asked, ['/repo/docs/img/c x.png', '/repo/shots/r.webp']);
+    assert.ok(c?.classList.contains('md-pending'));
+    assert.equal(c?.getAttribute('src'), null);
+    assert.equal(n?.getAttribute('src'), null);
+    assert.match(n?.title ?? '', /из сети/);
+    assert.equal(d?.getAttribute('src'), 'data:image/png;base64,AAAA');
+    await settle();
+    assert.equal(r?.getAttribute('src'), 'data:image/webp;base64,UklGRg==');
+    give('data:image/png;base64,iVBORw0=');
+    await settle();
+    assert.equal(c?.getAttribute('src'), 'data:image/png;base64,iVBORw0=');
+    assert.equal(c?.classList.contains('md-pending'), false);
+    assert.equal(c?.classList.contains('md-blocked'), false);
+  });
+
+  it('загрузчик отказал (вне области, слишком велика, не картинка) - рамка с подписью, без src и без ошибки наружу', async () => {
+    const node = withLoader('![c](../../../etc/pass.png)', () => Promise.reject(new Error('вне области')));
+    await settle();
+    const img = node.querySelector('img');
+    assert.equal(img?.getAttribute('src'), null);
+    assert.ok(img?.classList.contains('md-blocked'));
+    assert.equal(img?.classList.contains('md-pending'), false);
+    assert.match(img?.title ?? '', /Локальная картинка не загружается/);
+  });
+
+  it('документ закрыт до ответа - поздний ответ ничего не ставит', async () => {
+    let give: (url: string) => void = () => undefined;
+    const doc = render('![c](a.png)', { path: FILE, root: '/repo', onLink: () => undefined, image: () => new Promise((r) => (give = r)) });
+    const img = doc.node.querySelector('img');
+    doc.dispose();
+    give('data:image/png;base64,AAAA');
+    await settle();
+    assert.equal(img?.getAttribute('src'), null);
   });
 });
 
