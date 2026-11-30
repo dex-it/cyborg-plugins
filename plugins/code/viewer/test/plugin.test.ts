@@ -7,11 +7,13 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { checkPlugin } from '@cyborg-harness/core/plugin-check';
 import { CHANNELS } from '../index.ts';
+import { DISPLAY_VARS, EXEC_SCRIPT, EXEC_TAG, HASH_SCRIPT, HASH_TAG, WHICH_SCRIPT, WHICH_TAG } from '../run-host.ts';
+import { MAC_SCRIPT, RUN_SCRIPT, TERMINALS } from '../run-text.ts';
 import type { TabInfo } from '../protocol.ts';
 import { PLUGIN_DIR, pause, repo, rig, until } from './kit.ts';
 
 const manifest = JSON.parse(readFileSync(path.join(PLUGIN_DIR, 'manifest.json'), 'utf8')) as {
-  permissions: Record<string, string[]>;
+  permissions: Record<string, unknown[]>;
   commands: Record<string, { callers?: string; guard?: unknown }>;
   provides: Record<string, string>;
   optional: Record<string, string>;
@@ -26,9 +28,31 @@ describe('плагин viewer: состав', () => {
   it('проверка состава без замечаний; права - читать workspace и открывать в системе http, https и файлы workspace; процессов, записи и pty нет', async () => {
     const report = await checkPlugin(PLUGIN_DIR, { ignore: ['dist'], declarationPackages: ['@cyborg-plugins/contracts'] });
     assert.deepEqual(report.problems, []);
-    assert.deepEqual(Object.keys(manifest.permissions).sort(), ['fs.read', 'shell']);
+    assert.deepEqual(Object.keys(manifest.permissions).sort(), ['env', 'fs.read', 'process', 'shell']);
     assert.deepEqual(manifest.permissions['fs.read'], ['workspace']);
     assert.deepEqual(manifest.permissions['shell'], ['workspace', 'http:', 'https:']);
+    assert.equal(manifest.permissions['pty'], undefined);
+    assert.equal(manifest.permissions['fs.write'], undefined);
+  });
+
+  it('право process - ровно эти программы с закреплёнными аргументами: osascript с постоянным скриптом, три скрипта sh и девять эмуляторов; тексты равны константам кода', () => {
+    const rules = manifest.permissions['process'] as { program: string; args: string[]; env?: string[] }[];
+    assert.deepEqual(rules[0], { program: 'osascript', args: [...MAC_SCRIPT.flatMap((l) => ['-e', l]), '/bin/sh', '-c', RUN_SCRIPT, 'cyborg-run'] });
+    assert.deepEqual(rules.slice(1, 4), [
+      { program: 'sh', args: ['-c', WHICH_SCRIPT, WHICH_TAG] },
+      { program: 'sh', args: ['-c', EXEC_SCRIPT, EXEC_TAG] },
+      { program: 'sh', args: ['-c', HASH_SCRIPT, HASH_TAG] },
+    ]);
+    assert.deepEqual(rules.slice(4), TERMINALS.map((t) => ({ program: t, args: [], env: [...DISPLAY_VARS] })));
+    assert.equal(rules.length, 4 + TERMINALS.length);
+    assert.deepEqual(manifest.permissions['env'], ['SHELL', ...DISPLAY_VARS], 'читаются только оболочка и переменные показа');
+  });
+
+  it('скрипты sh не содержат подстановки пользовательских данных: имя приходит только как $1', () => {
+    for (const script of [WHICH_SCRIPT, EXEC_SCRIPT, HASH_SCRIPT]) {
+      assert.ok(script.includes('"$1"'), script);
+      assert.doesNotMatch(script, /\$\{?[2-9@*]/, script);
+    }
   });
 
   it('отдаёт cyborg.editor 1.0, git берёт необязательно (без него вид без сравнения); соседей не требует', () => {
@@ -50,8 +74,11 @@ describe('плагин viewer: состав', () => {
     assert.equal(manifest.documents['file']?.area, 'main');
   });
 
-  it('канал fs:read владеет viewer: команда есть в манифесте', () => {
-    assert.deepEqual(CHANNELS, { 'fs:read': 'viewer.read' });
+  it('каналы fs:read, file:runnable и file:run владеет viewer: команды есть в манифесте, у запуска один аргумент - путь, и они закрыты другим плагинам', () => {
+    assert.deepEqual(CHANNELS, { 'fs:read': 'viewer.read', 'file:runnable': 'viewer.runnable', 'file:run': 'viewer.run' });
+    for (const command of ['viewer.runnable', 'viewer.run']) {
+      assert.deepEqual(manifest.commands[command], { args: ['string'] }, command);
+    }
     for (const command of Object.values(CHANNELS)) assert.ok(manifest.commands[command], command);
   });
 });

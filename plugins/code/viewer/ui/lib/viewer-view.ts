@@ -1,7 +1,7 @@
 import type { Disposable, UiContext } from '@cyborg-harness/contracts';
 import type { ReadReply, TabInfo, ViewMessage } from '../../protocol.ts';
 import { cy, el } from './dom.ts';
-import { isDark, type CodeFactory, type CodeView } from './ports.ts';
+import { isDark, RUN_LABEL, type CodeFactory, type CodeView } from './ports.ts';
 
 // Вид «Просмотр»: вкладки файлов, каждая - Monaco только на чтение; изменённый против HEAD файл показан сравнением в одной колонке. Данные у главной части (`viewer.read`, `viewer.head`):
 // вид только рисует. Содержимое перечитывается при каждом показе вкладки (`FileViewer.load` ai-cyborg), переход к строке ждёт, пока в редакторе появится содержимое.
@@ -33,7 +33,11 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
   const actions = el('span', { id: 'actions', className: 'file-actions' });
   const system = cy('cy-button', { id: 'open-system', textContent: 'Открыть в системе' });
   system.title = 'Открыть файл программой по умолчанию';
-  actions.append(system);
+  // «▶ Запустить в терминале» (FR-18001): стоит перед «Открыть в системе» и показана, только если главная часть назвала файл запускаемым.
+  const runButton = cy('cy-button', { id: 'run', textContent: RUN_LABEL });
+  runButton.title = 'Запустить файл в системном терминале';
+  runButton.hidden = true;
+  actions.append(runButton, system);
   const head = el('div', { id: 'head' });
   head.append(where, actions);
   const empty = el('p', { id: 'empty', textContent: 'Файл не открыт: выберите его в дереве или найдите поиском.' });
@@ -56,6 +60,20 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
   };
   const clearFail = (): void => void (error.hidden = true);
   const run = <T>(command: string, ...args: unknown[]): Promise<T> => ctx.commands.run(command, ...args) as Promise<T>;
+
+  /** Кнопка запуска у активной вкладки: только по ответу главной части; отказ команды кнопку не показывает. Ответ на прежнюю вкладку отбрасывается. */
+  let runTicket = 0;
+  function showRun(pane: Pane | undefined): void {
+    const ticket = ++runTicket;
+    runButton.hidden = true;
+    if (!pane) return;
+    run<boolean>('viewer.runnable', pane.path).then(
+      (ok) => {
+        if (ticket === runTicket && !disposed && active === pane.doc) runButton.hidden = ok !== true;
+      },
+      () => undefined,
+    );
+  }
 
   function render(): void {
     const list = [...panes.values()];
@@ -108,6 +126,7 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
     render();
     const pane = doc === undefined ? undefined : panes.get(doc);
     if (pane && (changed || force)) reload(pane);
+    if (changed || force) showRun(pane);
   }
 
   async function sync(focus?: string): Promise<void> {
@@ -152,6 +171,11 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
   close.addEventListener('click', () => {
     if (active === undefined) return;
     void run('viewer.close-tab', active).catch(fail);
+  });
+  runButton.addEventListener('click', () => {
+    const pane = active === undefined ? undefined : panes.get(active);
+    // Предупреждение и окно «Файл не запущен» показывает главная часть; виду нужен только путь.
+    if (pane) void run('viewer.run', pane.path).catch(fail);
   });
   system.addEventListener('click', () => {
     const pane = active === undefined ? undefined : panes.get(active);
