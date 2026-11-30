@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { until as untilDom } from './dom.ts';
-import { mounted, repo, rig, until, type Mounted, type Rig } from './kit.ts';
+import { lossGuard, mounted, repo, rig, until, type Mounted, type Rig } from './kit.ts';
 
 const BUTTONS: Record<string, string> = { edit: 'md-edit', save: 'md-save', done: 'md-done', diff: 'md-diff' };
 const button = (m: Mounted, name: keyof typeof BUTTONS) => m.root.find(BUTTONS[name] ?? name);
@@ -312,14 +312,41 @@ describe('Markdown: закрытие вкладки с несохранённо�
     });
   });
 
-  it('число несохранённых отдаётся главной части (edits:unsaved) и записывается при закрытии окна; плохое число - 0', async () => {
+  it('число несохранённых уходит ядру (edits:unsaved, ctx.window.setUnsaved); ноль снимает; плохое число - 0; выгрузка снимает, возврат плагина просит вид сообщить заново', async () => {
+    using r = repo();
     await using t = await rig();
     assert.equal(await t.run('viewer.unsaved', 2), 2);
-    await t.kernel.beforeQuit(1000);
-    assert.ok(t.logs.some((l) => /файлов с несохранённой правкой: 2/.test(l)), t.logs.join('|'));
+    assert.deepEqual(t.kernel.unsaved, [{ pluginId: 'viewer', count: 2 }]);
+    assert.equal(await t.run('viewer.unsaved', 0), 0);
+    assert.deepEqual(t.kernel.unsaved, []);
+    assert.equal(await t.run('viewer.unsaved', 3), 3);
     assert.equal(await t.run('viewer.unsaved', -5), 0);
+    assert.deepEqual(t.kernel.unsaved, [], 'плохое число считается нулём');
     assert.equal(await t.run('viewer.unsaved', 1.5), 0);
     await assert.rejects(t.run('viewer.unsaved', 'два'));
+    await t.run('viewer.unsaved', 4);
+    await t.kernel.disable('viewer');
+    assert.deepEqual(t.kernel.unsaved, [], 'выгрузка плагина снимает счёт');
+    t.sent.length = 0;
+    await t.kernel.enable('viewer');
+    await until('просьба сообщить заново', () => t.sent.some((m) => (m as { type?: string }).type === 'resync'));
+    void r;
+  });
+
+  it('вид, получив просьбу сообщить заново (плагин перезапущен), повторяет число несохранённого', async () => {
+    using r = repo();
+    await using t = await rig();
+    await t.setProject([r.dir]);
+    await mounted(t, async (m) => {
+      await openDoc(m, r.write('a.md', 'a'));
+      await startEdit(m, 'b');
+      await untilDom(() => unsavedReports(m).at(-1) === 1, 'число 1');
+      await untilDom(() => t.kernel.unsaved.length === 1, 'ядро знает');
+      await t.kernel.disable('viewer');
+      assert.deepEqual(t.kernel.unsaved, []);
+      await t.kernel.enable('viewer');
+      await untilDom(() => t.kernel.unsaved.length === 1 && t.kernel.unsaved[0]?.count === 1, 'число сообщено заново');
+    });
   });
 });
 
@@ -347,7 +374,40 @@ describe('сценарий S20: Markdown от открытия до закрыт
       await new Promise((r2) => setTimeout(r2, 100));
       assert.equal(t.kernel.documents.length, 1);
       assert.equal(unsavedReports(m).at(-1), 1);
+      // Закрытие окна: ядро знает о правке и приложение спрашивает (вопрос приложения - настоящий `LossGuard`); «Отмена» оставляет окно.
+      await untilDom(() => t.kernel.unsaved.length === 1, 'ядро получило число');
+      assert.deepEqual(t.kernel.unsaved, [{ pluginId: 'viewer', count: 1 }]);
+      const guard = await lossGuard(t);
+      if (guard === undefined) return;
+      assert.equal(guard.guard.pending, true, 'окно есть о чём спросить');
+      assert.equal(await guard.guard.confirm({ action: 'Закрыть' }, guard.answer('Отмена')), false, 'отмена: окно не закрыто');
+      assert.match(guard.asked[0]?.message ?? '', /Файлов с несохранённой правкой: 1/);
+      assert.equal(readFileSync(file, 'utf8'), '# Проект\n\nТекст правки.\n', 'файл цел');
+      assert.deepEqual(t.kernel.unsaved, [{ pluginId: 'viewer', count: 1 }], 'правка ещё считается');
+      // Сохранение снимает вопрос: окно закрывается без него.
+      button(m, 'save').click();
+      await untilDom(() => t.kernel.unsaved.length === 0, 'после сохранения число 0');
+      assert.equal(guard.guard.pending, false);
+      assert.equal(await guard.guard.confirm({ action: 'Закрыть' }, guard.answer('Закрыть')), true);
+      assert.equal(guard.asked.length, 1, 'второй вопрос не задавался');
     });
     t.clean();
+  });
+
+  it('закрытие окна с правкой: «Закрыть» разрешает, число по правке в вопросе, а без правки вопроса нет', async () => {
+    using r = repo();
+    await using t = await rig();
+    await t.setProject([r.dir]);
+    await mounted(t, async (m) => {
+      const guard = await lossGuard(t);
+      if (guard === undefined) return;
+      assert.equal(guard.guard.pending, false, 'без правки вопроса нет');
+      await openDoc(m, r.write('a.md', 'a\n'));
+      await startEdit(m, 'b\n');
+      await untilDom(() => t.kernel.unsaved.length === 1, 'число передано');
+      assert.equal(await guard.guard.confirm({ action: 'Закрыть' }, guard.answer('Закрыть')), true);
+      assert.equal(guard.asked.length, 1);
+      assert.equal(guard.asked[0]?.action, 'Закрыть');
+    });
   });
 });

@@ -148,6 +148,7 @@ describe('viewer.write: границы (часть allowed-paths.test.ts: fs:wri
     const file = r.write('a.md', 'a');
     await assert.rejects(t.reader.ctx().commands.run('viewer.write', { file, content: 'b', base: 'a' }));
     await assert.rejects(t.reader.ctx().commands.run('viewer.unsaved', 3));
+    await assert.rejects(t.reader.ctx().commands.run('viewer.image', '/a.png', 'x'));
     assert.equal(readFileSync(file, 'utf8'), 'a');
     mkdirSync(path.join(r.dir, 'd'));
   });

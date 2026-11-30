@@ -36,6 +36,7 @@ html, body { height: 100%; }
 .md-view th { background: var(--cy-bg-side, rgba(127, 127, 127, 0.08)); }
 .md-view img { max-width: 100%; }
 .md-view img.md-blocked { display: inline-block; min-width: 24px; min-height: 1em; outline: 1px dashed var(--cy-border); }
+.md-view img.md-pending { display: inline-block; min-width: 24px; min-height: 1em; outline: 1px dotted var(--cy-border); }
 .md-view hr { border: none; border-top: 1px solid var(--cy-border); }
 .md-view li > input[type='checkbox'] { margin: 0 0.4em 0 -1.2em; }
 .md-view ul:has(> li > input[type='checkbox']) { list-style: none; }

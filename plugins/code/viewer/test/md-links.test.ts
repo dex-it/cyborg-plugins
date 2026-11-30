@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { imageSource, isMarkdown, joinPath, resolveLink, slugger } from '../md-links.ts';
+import { imageTarget, isMarkdown, joinPath, resolveLink, slugger } from '../md-links.ts';
 
 const file = '/repo/docs/guide/intro.md';
 const root = '/repo';
@@ -30,18 +30,18 @@ describe('resolveLink', () => {
   });
 });
 
-describe('imageSource', () => {
-  it('локальная картинка - file:// от каталога документа с экранированием имени, data:image - как есть', () => {
-    assert.equal(imageSource('img/a b.png', file, root), 'file:///repo/docs/guide/img/a%20b.png');
-    assert.equal(imageSource('img/a%23b.png#frag', file, root), 'file:///repo/docs/guide/img/a%23b.png');
-    assert.equal(imageSource('../shot.png?v=2', file, root), 'file:///repo/docs/shot.png');
-    assert.equal(imageSource('/assets/logo.svg', file, root), 'file:///repo/assets/logo.svg');
-    assert.equal(imageSource('data:image/png;base64,AAAA', file, root), 'data:image/png;base64,AAAA');
+describe('imageTarget', () => {
+  it('локальная картинка - путь от каталога документа (без file://), data:image - как есть', () => {
+    assert.deepEqual(imageTarget('img/a b.png', file, root), { path: '/repo/docs/guide/img/a b.png' });
+    assert.deepEqual(imageTarget('img/a%23b.png#frag', file, root), { path: '/repo/docs/guide/img/a#b.png' });
+    assert.deepEqual(imageTarget('../shot.png?v=2', file, root), { path: '/repo/docs/shot.png' });
+    assert.deepEqual(imageTarget('/assets/logo.svg', file, root), { path: '/repo/assets/logo.svg' });
+    assert.deepEqual(imageTarget('data:image/png;base64,AAAA', file, root), { data: 'data:image/png;base64,AAAA' });
   });
 
   it('из сети и чужие схемы не грузятся', () => {
     for (const src of ['https://tracker.example/pixel.gif', 'http://x/a.png', '//cdn.example/a.png', 'file:///etc/a.png', 'data:text/html,x', '']) {
-      assert.equal(imageSource(src, file, root), null, src);
+      assert.equal(imageTarget(src, file, root), null, src);
     }
   });
 });
