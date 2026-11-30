@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "code-workspace",
+  "version": "1.0.0",
+  "title": "Работа с кодом",
+  "description": "Рабочее место для кода рядом с сессией: проекты, дерево файлов с отметками git, просмотр и правка файлов, git и поиск.",
+  "extends": ["agent-sessions"],
+  "plugins": ["files", "viewer", "git", "search"]
+}

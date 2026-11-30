@@ -1,19 +1,5 @@
 [
   {
-    "id": "code-workspace",
-    "title": "Работа с кодом",
-    "summary": "Проекты, дерево файлов, просмотр, git и поиск рядом с сессией.",
-    "extends": [
-      "agent-sessions"
-    ],
-    "plugins": [
-      "files",
-      "viewer",
-      "git",
-      "search"
-    ]
-  },
-  {
     "id": "task-trackers",
     "title": "Задачи и MR",
     "summary": "Задачи и MR из GitHub, GitLab и Jira, карточка «Статус».",
