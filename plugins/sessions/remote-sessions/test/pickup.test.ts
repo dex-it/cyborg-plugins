@@ -22,7 +22,7 @@ describe('автоподхват живых сессий при запуске',
     await first[Symbol.asyncDispose]();
     using _box = first.box;
     using _shim = { [Symbol.dispose]: () => rmSync(first.shim, { recursive: true, force: true }) };
-    await using second = await rig({ repos: true, reuseRepos: first.repos, sshHome: first.sshHome, reuseState: first.state, withSessions: true });
+    await using second = await rig({ repos: true, reuseRepos: first.repos, sshHome: first.sshHome, reuseState: first.state, withSessions: true, settings: { autopickup: true } });
     await until('вкладка подхвачена', () => second.pty.procs.some((p) => p.file === 'ssh' && (p.args.at(-1) ?? '').includes(`attach ${info.sid} `)));
     assert.equal(second.pty.procs.filter((p) => p.file === 'ssh').length, 1);
     assert.ok(second.logs.some((l) => l.includes('подхвачено удалённых сессий: 1')), 'итог подхвата записан в журнал плагина');
@@ -38,7 +38,7 @@ describe('автоподхват живых сессий при запуске',
     await using off = await rig({ repos: true, reuseRepos: first.repos, sshHome: first.sshHome, reuseState: first.state, withSessions: true, settings: { autopickup: false } });
     await new Promise((r) => setTimeout(r, 1500));
     assert.equal(off.pty.procs.filter((p) => p.file === 'ssh').length, 0, 'подхват выключен');
-    await using down = await rig({ repos: true, withSessions: true, hosts: ['dev1', 'down'], sshFail: 'down' });
+    await using down = await rig({ repos: true, withSessions: true, hosts: ['dev1', 'down'], sshFail: 'down', settings: { autopickup: true } });
     await new Promise((r) => setTimeout(r, 1500));
     assert.equal(down.pty.procs.length, 0);
     assert.deepEqual(down.kernel.journal.filter((e) => e.kind === 'failed' || e.kind === 'invalid'), []);

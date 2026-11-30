@@ -51,7 +51,7 @@ export interface RigOptions {
   reuseState?: MemoryStore;
   /** Репозитории прежнего запуска (`Rig.repos`): те же проект и клоны; освобождает их тот запуск, который их не оставлял (`keepHost`). */
   reuseRepos?: { work: FixtureRepo; server: FixtureRepo };
-  /** Подставные значения конфига плагина поверх хостов (`autopickup`). */
+  /** Значения конфига плагина поверх хостов; `autopickup` в тестах выключен (подхват при запуске гонит `ssh` в фоне, а тесты считают вызовы), включает его тот, кому он нужен. */
   settings?: Record<string, unknown>;
   /** Рядом настоящие `sessions` и `agent-claude-code` (локальная сессия-руководитель и сервер MCP): сценарии туннеля и инструментов. */
   withSessions?: boolean;
@@ -140,7 +140,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   if (repos && !options.reuseRepos) repos.work = fixtureRepo({ remote: repos.server.dir });
 
   const hosts = options.hosts ?? ['dev1'];
-  const config = memoryStore({ workspace: { 'remote-sessions': { hosts: { p1: hosts }, ...options.settings } } });
+  const config = memoryStore({ workspace: { 'remote-sessions': { hosts: { p1: hosts }, autopickup: false, ...options.settings } } });
   const state = options.reuseState ?? memoryStore();
   const repoPaths = repos ? [repos.work.dir] : ['/r/a', '/r/b'];
 
