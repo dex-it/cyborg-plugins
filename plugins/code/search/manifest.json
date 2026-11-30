@@ -1,0 +1,33 @@
+{
+  "$schema": "../../../node_modules/@cyborg-harness/contracts/manifest.schema.json",
+  "id": "search",
+  "version": "1.0.0",
+  "engines": { "cyborg": "^1" },
+  "requires": { "cyborg.projects": "^1" },
+  "optional": { "cyborg.git": "^1" },
+  "commands": {
+    "search.open-files": {},
+    "search.open-text": {},
+    "search.open-changes": {},
+    "search.load": { "args": ["number"] },
+    "search.files": { "args": ["number", "string", "record"] },
+    "search.text": { "args": ["number", "record"] },
+    "search.changes": { "args": ["number", "record"] },
+    "search.stats": {}
+  },
+  "contributes": {
+    "menus": [
+      { "id": "files", "menu": "tools", "title": "Найти файл…", "command": "search.open-files", "order": 200, "accelerator": "CmdOrCtrl+P", "enabled": { "contract": "cyborg.projects", "major": 1, "member": "hasSelected" } },
+      { "id": "text", "menu": "tools", "title": "Найти в файлах…", "command": "search.open-text", "order": 210, "accelerator": "CmdOrCtrl+Shift+F", "enabled": { "contract": "cyborg.projects", "major": 1, "member": "hasSelected" } },
+      { "id": "changes", "menu": "tools", "title": "Найти в изменениях…", "command": "search.open-changes", "order": 220, "accelerator": "CmdOrCtrl+Shift+D", "enabled": { "contract": "cyborg.projects", "major": 1, "member": "hasSelected" } }
+    ]
+  },
+  "permissions": {
+    "fs.read": ["workspace"]
+  },
+  "ui": {
+    "views": {
+      "search": { "module": "./ui/search.js", "area": "modal", "title": "Поиск" }
+    }
+  }
+}

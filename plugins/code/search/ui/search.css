@@ -1,0 +1,64 @@
+/* Окно поиска: на токенах темы окна (--cy-*), цвета не заданы руками. */
+
+#bar {
+  display: flex;
+  align-items: center;
+  gap: var(--cy-gap);
+  padding: 6px;
+}
+
+#query {
+  flex: 1;
+  min-width: 0;
+}
+
+#status {
+  margin: 4px 8px;
+  color: var(--cy-muted);
+}
+
+#results {
+  overflow: auto;
+  max-height: 340px;
+  font-size: var(--cy-font-size);
+}
+
+.hit {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.hit.active {
+  background: var(--cy-surface);
+}
+
+.hit mark {
+  background: transparent;
+  color: var(--cy-accent);
+  font-weight: 600;
+}
+
+.name,
+.text {
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.dir {
+  margin-left: auto;
+  color: var(--cy-muted);
+  white-space: nowrap;
+}
+
+.sign.added {
+  color: var(--cy-accent);
+}
+
+.sign.removed {
+  color: var(--cy-danger);
+}

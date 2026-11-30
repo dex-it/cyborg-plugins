@@ -34,6 +34,10 @@ const LAUNCHES = {
   branches: args.BRANCHES_ARGS,
   switchRisk: args.SWITCH_RISK_ARGS,
   switch: args.SWITCH_ARGS,
+  grepRepo: args.GREP_REPO_ARGS,
+  grepPlain: args.GREP_PLAIN_ARGS,
+  diff: args.DIFF_ARGS,
+  untracked: args.UNTRACKED_ARGS,
 } as const;
 
 const ROGUE: InlinePlugin = {
@@ -93,7 +97,7 @@ describe('git: правила process закрепляют запуски', () =
   it('каналы владельца ai-cyborg заменены членами контракта: каждый член объявлен с guard fs.read на первый аргумент', () => {
     assert.deepEqual(CHANNELS, { 'git:root': 'root', 'git:branch': 'branch', 'git:status': 'status', 'git:branches': 'branches', 'git:switch': 'switch', 'git:headContent': 'headContent' });
     const guard = manifest.provides['cyborg.git']?.guard ?? {};
-    for (const member of [...Object.values(CHANNELS), 'remotes', 'files', 'onChange']) assert.deepEqual(guard[member], { 'fs.read': 0 }, member);
+    for (const member of [...Object.values(CHANNELS), 'remotes', 'files', 'grep', 'changes', 'onChange']) assert.deepEqual(guard[member], { 'fs.read': 0 }, member);
   });
 });
 
