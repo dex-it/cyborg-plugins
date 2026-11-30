@@ -428,6 +428,8 @@ export interface SessionsPort {
   kindOf?(id: number): SessionKind;
   /** Хосты проекта, у которого каталоги запуска - dirs (спрашивается у remote-sessions). */
   hostsOf?(dirs: readonly string[]): Promise<readonly string[]>;
+  /** Перед ответом list_sessions: узнать у remote-sessions, какие удалённые вкладки остались без связи с хостом (`link: offline`). */
+  refreshLinks?(): Promise<void>;
 }
 
 /** Удалённая часть (её ведёт плагин remote-sessions): проверка хоста и лимитов, итог на хосте, завершение. Тексты результатов формирует она. */
@@ -470,7 +472,10 @@ export function createSessionTools(
       const context = await contextOf(caller, dirs);
       // tools/call не обязан следовать tools/list: набор инструментов контекста - и есть право вызова.
       if (!sessionTools(dirs, context).some((t) => t.name === name)) throw new Error(`инструмент ${name} недоступен этой сессии`);
-      if (name === LIST_SESSIONS_TOOL) return describePeers(peers, caller);
+      if (name === LIST_SESSIONS_TOOL) {
+        await sessions.refreshLinks?.().catch(() => undefined);
+        return describePeers(sessions.peers(caller) ?? peers, caller);
+      }
       if (name === SEND_TO_SESSION_TOOL) {
         const valid = validateSend(value, peers, caller);
         if (typeof valid === 'string') throw new Error(valid);

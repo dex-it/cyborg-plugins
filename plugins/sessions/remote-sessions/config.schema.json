@@ -10,6 +10,9 @@
         },
         "maxItems": 32
       }
+    },
+    "autopickup": {
+      "type": "boolean"
     }
   },
   "additionalProperties": false

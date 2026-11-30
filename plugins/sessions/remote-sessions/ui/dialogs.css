@@ -1,0 +1,63 @@
+/* Окна удалённых сессий: на токенах темы окна (--cy-*), цвета не заданы руками. */
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cy-gap);
+  padding: 8px;
+  font-size: var(--cy-font-size);
+}
+
+.hint {
+  margin: 0;
+  color: var(--cy-muted);
+}
+
+.problem {
+  margin: 0;
+  color: var(--cy-danger, inherit);
+  white-space: pre-wrap;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--cy-gap);
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  gap: var(--cy-gap);
+  justify-content: flex-end;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.table-box {
+  overflow: auto;
+  max-height: 320px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 3px 6px;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  color: var(--cy-muted);
+  font-weight: 600;
+}

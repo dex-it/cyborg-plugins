@@ -41,6 +41,18 @@ export interface RigOptions {
   repos?: boolean;
   env?: Record<string, string>;
   extraPlugins?: InlinePlugin[];
+  /** У окна выбран проект `p1` (`cyborg.projects.selected`, `hasSelected`): пункты меню плагина доступны. */
+  selected?: boolean;
+  /** Домашний каталог «хоста» уже есть (оставлен прежним запуском): плагин подхватывает его сессии. Не удаляется при выходе: его убирает тот, кто его создал. */
+  sshHome?: string;
+  /** Не убирать «хост» при выходе: демон и сессии остаются для следующего запуска (`sshHome`). */
+  keepHost?: boolean;
+  /** Состояние плагина прежнего запуска (`Rig.state`): тот же экземпляр Cyborg, демон узнаёт «своё» окно. */
+  reuseState?: MemoryStore;
+  /** Репозитории прежнего запуска (`Rig.repos`): те же проект и клоны; освобождает их тот запуск, который их не оставлял (`keepHost`). */
+  reuseRepos?: { work: FixtureRepo; server: FixtureRepo };
+  /** Значения конфига плагина поверх хостов; `autopickup` в тестах выключен (подхват при запуске гонит `ssh` в фоне, а тесты считают вызовы), включает его тот, кому он нужен. */
+  settings?: Record<string, unknown>;
   /** Рядом настоящие `sessions` и `agent-claude-code` (локальная сессия-руководитель и сервер MCP): сценарии туннеля и инструментов. */
   withSessions?: boolean;
 }
@@ -50,11 +62,15 @@ export interface Rig extends AsyncDisposable {
   readonly box: Toolbox;
   /** Домашний каталог «SSH-хоста»: короткий путь, чтобы сокет демона влез в предел unix-сокета. */
   readonly sshHome: string;
+  /** Каталог подставных `uname` и `script`: нужен демону, пока жив оставленный «хост» (`keepHost`). */
+  readonly shim: string;
   readonly agent: Remote<Agent>;
   readonly consumer: PluginContext;
   readonly config: MemoryStore;
   /** Поддельный pty ядра: сессии `sessions` запускаются в нём. */
   readonly pty: FakePty;
+  /** Сообщения плагина `remote-sessions` в журнал (`ctx.log`). */
+  readonly logs: string[];
   readonly state: MemoryStore;
   /** Репозитории проекта: `origin` указывает на `server`. */
   readonly repos: { work: FixtureRepo; server: FixtureRepo } | undefined;
@@ -101,7 +117,7 @@ export function killHost(sshHome: string): void {
  * `uname` подставной: хост обязан быть Linux, а тест идёт и на macOS. Потребитель `probe` называет те же права `pty`, что плагин в `launch`.
  */
 export async function rig(options: RigOptions = {}): Promise<Rig> {
-  const sshHome = mkdtempSync('/tmp/cyh-');
+  const sshHome = options.sshHome ?? mkdtempSync('/tmp/cyh-');
   const shim = mkdtempSync('/tmp/cyu-');
   writeFileSync(path.join(shim, 'uname'), '#!/bin/sh\necho Linux\n');
   // Подставной `script` из util-linux (`script -qfec <команда> /dev/null`): на macOS у script другие ключи, а демон зовёт его как на Linux.
@@ -120,12 +136,12 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   for (const name of ['uname', 'script']) chmodSync(path.join(shim, name), 0o755);
   const box = toolbox({ env: { FAKE_SSH_HOME: sshHome }, ...(options.sshFail !== undefined && { sshFail: options.sshFail }) });
   mkdirSync(sshHome, { recursive: true });
-  const repos = options.repos ? { server: fixtureRepo(), work: undefined as unknown as FixtureRepo } : undefined;
-  if (repos) repos.work = fixtureRepo({ remote: repos.server.dir });
+  const repos = options.reuseRepos ?? (options.repos ? { server: fixtureRepo(), work: undefined as unknown as FixtureRepo } : undefined);
+  if (repos && !options.reuseRepos) repos.work = fixtureRepo({ remote: repos.server.dir });
 
   const hosts = options.hosts ?? ['dev1'];
-  const config = memoryStore({ workspace: { 'remote-sessions': { hosts: { p1: hosts } } } });
-  const state = memoryStore();
+  const config = memoryStore({ workspace: { 'remote-sessions': { hosts: { p1: hosts }, autopickup: false, ...options.settings } } });
+  const state = options.reuseState ?? memoryStore();
   const repoPaths = repos ? [repos.work.dir] : ['/r/a', '/r/b'];
 
   // Подставной поставщик cyborg.projects (настоящий - плагин projects) и задатчик корней: `process.run` с `cwd` идёт только в области workspace.
@@ -135,8 +151,8 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       async activate(ctx) {
         ctx.contracts.provide('cyborg.projects', '1.0', {
           list: async () => [{ id: 'p1', name: 'Проект', description: '', repos: repoPaths }],
-          selected: async () => null,
-          hasSelected: async () => false,
+          selected: async () => (options.selected ? { id: 'p1', name: 'Проект', description: '', repos: repoPaths } : null),
+          hasSelected: async () => options.selected === true,
           roots: async () => [],
           onChange: () => ({ dispose() {} }),
         });
@@ -162,18 +178,23 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   };
   const PATH = `${shim}${path.delimiter}${box.env.PATH ?? ''}`;
   const cleanup = (): void => {
-    killHost(sshHome);
-    box[Symbol.dispose]();
-    repos?.work[Symbol.dispose]();
-    repos?.server[Symbol.dispose]();
-    // Демон и процессы сессий добиты SIGKILL, но могут дописать файл в момент удаления.
-    rmSync(sshHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    rmSync(shim, { recursive: true, force: true });
+    // Оставленный «хост»: подставные программы (claude) нужны его демону, их набор убирает тот, кто оставил хост.
+    if (!options.keepHost) {
+      killHost(sshHome);
+      box[Symbol.dispose]();
+      repos?.work[Symbol.dispose]();
+      repos?.server[Symbol.dispose]();
+      // Демон и процессы сессий добиты SIGKILL, но могут дописать файл в момент удаления.
+      rmSync(sshHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+    if (!options.keepHost) rmSync(shim, { recursive: true, force: true });
   };
+  const logs: string[] = [];
   const kernel = await startKernel({
     plugins: [PLUGIN_DIR, projects, probe, ...(options.withSessions ? [SESSIONS_DIR, AGENT_DIR] : []), ...(options.extraPlugins ?? [])],
     config: config.store,
     state: state.store,
+    load: { onLog: (pluginId, message) => void (pluginId === 'remote-sessions' && logs.push(message)) },
     os: { env: { PATH, HOME: process.env.HOME ?? sshHome, SHELL: path.join(box.bin, 'shell'), ...options.env } },
   }).catch((error: unknown) => {
     cleanup();
@@ -198,9 +219,11 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     kernel,
     box,
     sshHome,
+    shim,
     agent: entry.impl,
     consumer: ctx,
     pty: kernel.pty,
+    logs,
     config,
     state,
     repos,
@@ -208,7 +231,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     cyborg: (...parts) => path.join(sshHome, '.cyborg', ...parts),
     sshLog: () => box.log('ssh'),
     [Symbol.asyncDispose]: async () => {
-      killHost(sshHome);
+      if (!options.keepHost) killHost(sshHome);
       await kernel[Symbol.asyncDispose]();
       cleanup();
     },

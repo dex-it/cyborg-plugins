@@ -13,6 +13,29 @@ export const NO_TARGET_SCRIPT = "echo 'remote-sessions: не выбрана уд
 
 export const POLL_MS = 2000;
 
+/**
+ * Связь с хостом по вкладкам: опрос событий (`watch`) идёт `ssh` раз в 2 секунды, и ответ 255 (отказ, обрыв, срок) значит «связи нет», любой другой - есть.
+ * В ai-cyborg признак ставил долгоживущий канал (`link: offline` у вкладки в `list_sessions`); здесь его читает `sessions` командой `remote-sessions.links`.
+ */
+export class Links {
+  private readonly offline = new Set<string>();
+
+  /** Итог последнего обращения к хосту сессии `sid`. */
+  seen(sid: string, online: boolean): void {
+    if (online) this.offline.delete(sid);
+    else this.offline.add(sid);
+  }
+
+  forget(sid: string): void {
+    this.offline.delete(sid);
+  }
+
+  /** Сессии, чей хост не отвечал в последний раз. */
+  list(): string[] {
+    return [...this.offline];
+  }
+}
+
 interface Tracked {
   host: string;
   sid: string;
@@ -35,6 +58,8 @@ export interface AgentDeps {
   adopt(sessionId: string, binding: { host: string; sid: string; token: string }): Promise<boolean>;
   log?(message: string, level?: 'warn'): void;
   pollMs?: number;
+  /** Куда записывать связь вкладок с хостом. */
+  links?: Links;
 }
 
 const MCP_TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -122,11 +147,13 @@ export function makeAgent(deps: AgentDeps): Agent {
         try {
           if (offset === undefined) {
             const size = await deps.ssh.exec(t.host, `wc -c < ${file}`);
+            deps.links?.seen(t.sid, size.code !== 255);
             const n = Number(size.stdout.trim());
             if (size.code !== 0 || !Number.isInteger(n)) return;
             offset = n;
           }
           const res = await deps.ssh.exec(t.host, `tail -c +${String(offset + 1)} ${file}`);
+          if (!closed) deps.links?.seen(t.sid, res.code !== 255);
           if (res.code !== 0 || closed) return;
           const { lines, bytes } = wholeLines(res.stdout);
           offset += bytes;
@@ -153,6 +180,7 @@ export function makeAgent(deps: AgentDeps): Agent {
       return {
         dispose: () => {
           closed = true;
+          deps.links?.forget(t.sid);
           clearInterval(timer);
           quiet.dispose();
         },
@@ -160,6 +188,8 @@ export function makeAgent(deps: AgentDeps): Agent {
     },
 
     async ended(sessionId, exit) {
+      const t = tracked.get(sessionId);
+      if (t) deps.links?.forget(t.sid);
       tracked.delete(sessionId);
       if (exit.code === 127) return { kind: 'notFound', message: 'ssh не найден в PATH' };
       return null;

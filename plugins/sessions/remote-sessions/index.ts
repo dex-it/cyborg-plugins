@@ -1,9 +1,10 @@
 import type { PluginContext, PluginModule, Remote, Subscription } from '@cyborg-harness/contracts';
 import type { ProjectSettings, SessionsV13, SettingsSection, SettingsValues } from '@cyborg-plugins/contracts';
-import { makeAgent } from './agent.ts';
+import { Links, makeAgent } from './agent.ts';
 import type { ProjectView } from './args.ts';
 import { collectGitAuth, type CliRunner } from './auth.ts';
 import { ASSETS } from './assets.generated.ts';
+import { Windows } from './windows.ts';
 import { hostProblems, readHosts, splitList, validateHosts } from './hosts.ts';
 import { Host } from './host.ts';
 import { bundleOf, type AgentdBundle } from './install.ts';
@@ -27,6 +28,8 @@ export const CHANNELS = {
   'remote:claude-token:set': 'remote-sessions.claude-token.set',
   'remote:claude-token:clear': 'remote-sessions.claude-token.clear',
   'history:remote': 'remote-sessions.history',
+  'menu:claude-token': 'remote-sessions.open-claude-token',
+  'menu:host-disk': 'remote-sessions.open-host-disk',
 } as const;
 
 const SECTION: SettingsSection = {
@@ -54,12 +57,13 @@ function token43(): string {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const plugin: PluginModule = {
-  config: { defaults: { hosts: {} } },
+  config: { defaults: { hosts: {}, autopickup: true } },
   state: { defaults: {} },
   async activate(ctx: PluginContext) {
     const { config, state } = ctx;
     // Разделы объявлены манифестом; без них (среда без хранилища слоёв) хосты и экземпляр живут в памяти до выгрузки.
     const memory: { hosts: Record<string, unknown> } = { hosts: {} };
+    const autopickup = (): boolean => (config ? config.get().autopickup !== false : true);
     const hostsDoc = (): unknown => (config ? config.get().hosts : memory.hosts);
     const process = ctx.os.process;
     if (!process || !ctx.os.env) throw new Error('нет права process или env: проверьте манифест');
@@ -97,10 +101,11 @@ const plugin: PluginModule = {
     const bundle: AgentdBundle = await bundleOf(ASSETS['agentd/agentd.js'] ?? '', ASSETS['agentd/client.js'] ?? '');
 
     const hosts = new Map<string, Host>();
+    let windows: Windows | undefined;
     const hostFor = (alias: string): Host => {
       let host = hosts.get(alias);
       if (!host) {
-        host = new Host({ host: alias, ssh, bundle, instance, claudeToken: async () => (await tokenStore.get()) !== null });
+        host = new Host({ host: alias, ssh, bundle, instance, claudeToken: async () => (await tokenStore.get()) !== null, onDisk: (name, disk) => windows?.lowSpace(name, disk) });
         hosts.set(alias, host);
       }
       return host;
@@ -143,8 +148,22 @@ const plugin: PluginModule = {
       secret: token43,
     });
 
+    const links = new Links();
+    windows = new Windows({
+      ctx,
+      service,
+      hostsOf,
+      projects: async () => (await projectsContract()?.list())?.map((p) => ({ id: p.id, repos: p.repos })) ?? [],
+      selected: async () => {
+        const found = await projectsContract()?.selected();
+        return found ? { id: found.id, repos: found.repos } : null;
+      },
+    });
+    const ui = windows;
+
     // cyborg.agent: запуск ssh в pty потребителя.
     const agent = makeAgent({
+      links,
       ssh,
       service,
       bundle: () => bundle,
@@ -206,9 +225,16 @@ const plugin: PluginModule = {
     reg('remote-sessions.close', (resumeId, keep) => service.close(resumeId, keep));
     reg('remote-sessions.fs', (resumeId, op, path) => service.fs(resumeId, op, path));
     reg('remote-sessions.search', (resumeId, mode, request) => service.search(resumeId, mode, request));
+    reg('remote-sessions.launch', (projectId, args) => ui.launch(String(projectId), args));
+    reg('remote-sessions.links', () => links.list());
+    reg('remote-sessions.open-host-disk', () => ui.openDisk());
+    reg('remote-sessions.open-claude-token', () => ui.openToken());
+    reg('remote-sessions.open-launch', () => ui.openLaunch());
     reg('remote-sessions.claude-token.status', () => tokenStore.status());
     reg('remote-sessions.claude-token.set', (token) => tokenStore.set(token));
     reg('remote-sessions.claude-token.clear', () => tokenStore.clear());
+    // Подхват при запуске (FR-17005): живые сессии проектов, оставленные на хостах, возвращаются вкладками. Без ожидания: активация плагина ограничена по времени, а хосты могут молчать.
+    if (autopickup()) void ui.pickup().then((n) => (n > 0 ? ctx.log(`подхвачено удалённых сессий: ${String(n)}`) : undefined)).catch((error: unknown) => ctx.log(`подхват удалённых сессий: ${String(error)}`, 'warn'));
     ctx.log(`удалённые сессии: демон ${bundle.version}, экземпляр ${instance.slice(0, 8)}`);
     return undefined;
   },

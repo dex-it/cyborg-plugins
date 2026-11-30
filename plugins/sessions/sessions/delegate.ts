@@ -147,6 +147,12 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     {
       dirsOf: (id) => delegation.dirsOf(id),
       peers: (id) => delegation.peers(id),
+      refreshLinks: async () => {
+        if (!delegation.hasRemotes()) return;
+        // Связь ведёт remote-sessions (опрос хоста): нет плагина или команды - признака нет, как у локальных вкладок.
+        const offline = await ctx.commands.run('remote-sessions.links');
+        delegation.setOffline(Array.isArray(offline) ? offline.filter((sid): sid is string => typeof sid === 'string') : []);
+      },
       say: (id, text) => delegation.say(id, text),
       isChild: (id) => delegation.isChild(id),
       reportLocal: (id, report) => delegation.reportLocal(id, report),

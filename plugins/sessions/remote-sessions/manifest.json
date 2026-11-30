@@ -118,7 +118,19 @@
         "string"
       ],
       "callers": "plugins"
-    }
+    },
+    "remote-sessions.launch": {
+      "args": [
+        "string",
+        "record"
+      ]
+    },
+    "remote-sessions.links": {
+      "callers": "plugins"
+    },
+    "remote-sessions.open-host-disk": {},
+    "remote-sessions.open-claude-token": {},
+    "remote-sessions.open-launch": {}
   },
   "permissions": {
     "process": [
@@ -237,5 +249,59 @@
   "state": {
     "version": 1,
     "schema": "./state.schema.json"
+  },
+  "contributes": {
+    "menus": [
+      {
+        "id": "launch",
+        "menu": "workspace",
+        "title": "Новая сессия на хосте…",
+        "command": "remote-sessions.open-launch",
+        "order": 400,
+        "enabled": {
+          "contract": "cyborg.projects",
+          "major": 1,
+          "member": "hasSelected"
+        }
+      },
+      {
+        "id": "claude-token",
+        "menu": "workspace",
+        "title": "Вход Claude на хостах…",
+        "command": "remote-sessions.open-claude-token",
+        "order": 410
+      },
+      {
+        "id": "host-disk",
+        "menu": "workspace",
+        "title": "Место на хостах…",
+        "command": "remote-sessions.open-host-disk",
+        "order": 420,
+        "enabled": {
+          "contract": "cyborg.projects",
+          "major": 1,
+          "member": "hasSelected"
+        }
+      }
+    ]
+  },
+  "ui": {
+    "views": {
+      "host-disk": {
+        "module": "./ui/host-disk.js",
+        "area": "modal",
+        "title": "Место на хостах"
+      },
+      "claude-token": {
+        "module": "./ui/claude-token.js",
+        "area": "modal",
+        "title": "Вход Claude на хостах"
+      },
+      "host-launch": {
+        "module": "./ui/host-launch.js",
+        "area": "modal",
+        "title": "Новая удалённая сессия"
+      }
+    }
   }
 }

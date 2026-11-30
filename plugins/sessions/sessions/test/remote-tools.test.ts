@@ -251,4 +251,49 @@ describe('итог удалённой сессии (Delegation.reportLocal)', ()
     r.delegation.forget('c');
     assert.equal(r.delegation.remoteOf('c'), undefined);
   });
+
+  it('связь с хостом (M-05b): вкладки сессий на хосте, который не ответил, помечены link: offline в peers; ответил - отметка снята; у локальной отметки нет', () => {
+    const r = rig();
+    r.open('l', 'Claude Code 1');
+    r.open('c', 'Claude Code 2');
+    r.delegation.setRemote('c', { host: 'dev1', sid: 'b'.repeat(8) });
+    assert.equal(r.delegation.hasRemotes(), true);
+    r.delegation.setOffline(['b'.repeat(8), 'c'.repeat(8)]);
+    assert.equal(r.delegation.peers(1)?.find((p) => p.id === 2)?.link, 'offline');
+    assert.equal(r.delegation.peers(1)?.find((p) => p.id === 1)?.link, undefined);
+    r.delegation.setOffline([]);
+    assert.equal(r.delegation.peers(1)?.find((p) => p.id === 2)?.link, undefined);
+  });
+});
+
+describe('list_sessions: связь удалённых вкладок', () => {
+  it('перед ответом спрашивается связь (refreshLinks), ответ строится по свежим данным; сбой вопроса ответа не роняет', async () => {
+    let offline = false;
+    const asked: string[] = [];
+    const build = (refresh: (() => Promise<void>) | undefined) =>
+      createSessionTools(
+        {
+          dirsOf: () => DIRS,
+          peers: () => [peer(1, 'waiting'), peer(2, 'waiting', { host: 'dev1', ...(offline && { link: 'offline' as const }) })],
+          say: async () => 'sent',
+          isChild: () => false,
+          reportLocal: () => '',
+          ...(refresh && { refreshLinks: refresh }),
+        },
+        { request: async () => 1 },
+        () => undefined,
+        10,
+      );
+    const read = async (b: ReturnType<typeof build>) => JSON.parse(await b.call(1, 'list_sessions', {})) as { id: number; link?: string }[];
+    const refresh = async (): Promise<void> => {
+      asked.push('refresh');
+      offline = true;
+    };
+    assert.equal((await read(build(refresh))).find((p) => p.id === 2)?.link, 'offline');
+    assert.deepEqual(asked, ['refresh']);
+    offline = false;
+    const broken = async (): Promise<void> => Promise.reject(new Error('remote-sessions нет'));
+    assert.equal((await read(build(broken))).find((p) => p.id === 2)?.link, undefined);
+    assert.equal((await read(build(undefined))).length, 2);
+  });
 });

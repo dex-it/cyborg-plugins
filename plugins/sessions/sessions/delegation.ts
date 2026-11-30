@@ -79,6 +79,8 @@ export interface RemoteInfo {
 export class Delegation {
   private readonly metas = new Map<string, Meta>();
   private readonly remotes = new Map<string, RemoteInfo>();
+  /** Идентификаторы удалённых сессий на хосте, чей хост в последний раз не ответил: сообщает remote-sessions. */
+  private offline: ReadonlySet<string> = new Set();
   private readonly deps: DelegationDeps;
   private readonly quietMs: number;
 
@@ -141,6 +143,16 @@ export class Delegation {
   }
 
   /** Вкладка - удалённая сессия: набор инструментов, хост в list_sessions, итог с хостом. Привязка живёт до `forget`. */
+  /** Есть удалённые вкладки: спрашивать у remote-sessions о связи имеет смысл. */
+  hasRemotes(): boolean {
+    return this.remotes.size > 0;
+  }
+
+  /** Хосты, не отвечавшие в последний раз (по `sid` сессии на хосте); следующий `list_sessions` отметит их вкладки `link: offline`. */
+  setOffline(sids: Iterable<string>): void {
+    this.offline = new Set(sids);
+  }
+
   setRemote(sessionId: string, remote: RemoteInfo): void {
     this.remotes.set(sessionId, remote);
   }
@@ -216,7 +228,7 @@ export class Delegation {
         ...(m.reason !== undefined && { reason: m.reason }),
         ...(m.lastAnswer !== undefined && { lastAnswer: m.lastAnswer }),
         queued: m.outbox.length,
-        ...(this.remotes.has(m.sessionId) && { host: this.remotes.get(m.sessionId)?.host ?? '' }),
+        ...(this.remotes.has(m.sessionId) && { host: this.remotes.get(m.sessionId)?.host ?? '', ...(this.offline.has(this.remotes.get(m.sessionId)?.sid ?? '') && { link: 'offline' as const }) }),
         ...(m.lineage.parentNumber !== undefined && { parent: m.lineage.parentNumber }),
       }));
   }
