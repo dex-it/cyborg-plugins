@@ -62,6 +62,7 @@ export function nodeFs(log: string[] = []): OsFs {
       const part = buf.subarray(offset, offset + maxBytes);
       return { text: part.toString('utf8'), bytes: part.length, size: buf.length };
     },
+    readDataUrl: unsupported('readDataUrl'),
     watch: unsupported('watch'),
     writeText: unsupported('writeText'),
     mkdir: unsupported('mkdir'),
