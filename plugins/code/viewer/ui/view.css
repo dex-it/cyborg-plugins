@@ -1,0 +1,19 @@
+:root { color-scheme: light dark; }
+body { margin: 0; font: 13px var(--cy-font, system-ui, sans-serif); color: var(--cy-fg); background: var(--cy-bg); }
+#bar { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--cy-border); }
+#bar cy-tabs { flex: 1; min-width: 0; }
+#head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--cy-border); }
+#path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font-family: var(--cy-font-mono, monospace); }
+.file-actions { display: inline-flex; gap: 6px; }
+#empty { margin: 16px; color: var(--cy-fg-muted, var(--cy-fg)); }
+#error { margin: 8px; padding: 6px 8px; border: 1px solid var(--cy-danger, #c33); border-radius: 4px; }
+html, body { height: 100%; }
+.viewer, .editor { display: flex; flex-direction: column; height: 100vh; }
+#bodies { position: relative; flex: 1; min-height: 0; }
+.pane { position: absolute; inset: 0; }
+.pane[hidden] { display: none; }
+.file-error { margin: 16px; color: var(--cy-danger, #c33); }
+.viewer-target-line { background: var(--cy-selection, rgba(255, 200, 0, 0.25)); }
+.monaco-host { position: relative; flex: 1; min-height: 0; }
+.problems { flex: none; max-height: 72px; min-height: 20px; margin: 0; padding: 4px 12px; overflow: auto; list-style: none; color: var(--cy-danger, #c33); }
+#buttons { flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--cy-border); }

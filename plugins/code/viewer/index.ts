@@ -1,0 +1,133 @@
+import type { PluginContext, PluginModule, Remote } from '@cyborg-harness/contracts';
+import type { Editor, EditRequest, EditResult, GitV11 } from '@cyborg-plugins/contracts';
+import type { EditorData, ReadReply, TabInfo, ViewMessage } from './protocol.ts';
+import { readTextLimited } from './read.ts';
+import { checkJson } from './schema.ts';
+import { baseName, cleanPath, lineOf } from './text.ts';
+
+// Просмотр файлов: вкладки-документы с Monaco только на чтение, сравнение с HEAD (через `cyborg.git`), переход к строке, ссылки; окно редактора для `cyborg.editor`.
+// Основа - `src/renderer/viewer.ts` и `fs:read` ai-cyborg, пилоты `viewer` и `editor` ядра. Запуск файла (фича 18) - отдельный шаг (M-10, часть 2).
+
+/** Соответствие каналов владельца в ai-cyborg и команд плагина; проверяется тестом. */
+export const CHANNELS = {
+  'fs:read': 'viewer.read',
+} as const;
+
+const FILE = 'file';
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const plugin: PluginModule = {
+  activate(ctx: PluginContext) {
+    const { fs } = ctx.os;
+    const channel = ctx.views.channel('main');
+    /** Строка, к которой вид перейдёт один раз при показе вкладки (поиск открывает файл на найденной строке). */
+    const lines = new Map<string, number>();
+    let chain: Promise<unknown> = Promise.resolve();
+    const serial = <T>(job: () => Promise<T>): Promise<T> => {
+      const next = chain.then(job, job);
+      chain = next.catch(() => undefined);
+      return next;
+    };
+    const tell = (message: ViewMessage): void => void channel.post(message).catch(() => undefined);
+    const git = (): Remote<GitV11> | undefined => ctx.contracts.get('cyborg.git', 1) as Remote<GitV11> | undefined;
+
+    async function files(): Promise<{ doc: string; path: string }[]> {
+      const out: { doc: string; path: string }[] = [];
+      for (const d of await ctx.documents.list()) {
+        const path = isRecord(d.data) && typeof d.data.path === 'string' ? d.data.path : undefined;
+        if (d.type === FILE && path !== undefined) out.push({ doc: d.id, path });
+      }
+      return out;
+    }
+
+    // Открытие файла: тот же файл уже открыт - вкладка выбирается, а не дублируется. Права на путь у вызывающего проверяет ядро (`guard`).
+    ctx.commands.register('viewer.open', (request) =>
+      serial(async () => {
+        const spec = isRecord(request) ? request : {};
+        const path = cleanPath(spec.path, 'viewer.open');
+        const line = lineOf(spec.line);
+        const stat = await fs.stat(path);
+        if (stat.kind !== 'file') throw new Error(`viewer.open: ${path} - не файл`);
+        const doc = (await files()).find((f) => f.path === path)?.doc ?? (await ctx.documents.open(FILE, { title: baseName(path), data: { path } }));
+        if (line !== undefined) lines.set(doc, line);
+        await ctx.documents.reveal(doc).catch(() => undefined);
+        tell({ type: 'reveal', doc });
+        return { doc };
+      }),
+    );
+    ctx.commands.register('viewer.tabs', async (): Promise<TabInfo[]> => {
+      const list = await files();
+      const tabs = list.map(({ doc, path }): TabInfo => {
+        const line = lines.get(doc);
+        return { doc, path, title: baseName(path), ...(line !== undefined && { line }) };
+      });
+      lines.clear();
+      return tabs;
+    });
+    ctx.commands.register('viewer.close-tab', async (doc) => {
+      lines.delete(String(doc));
+      await ctx.documents.close(String(doc));
+      tell({ type: 'tabs' });
+    });
+    ctx.subscriptions.add(
+      ctx.documents.onClose((doc) => {
+        lines.delete(doc);
+        tell({ type: 'tabs' });
+      }),
+    );
+
+    // Канал `fs:read`: текст файла с пределами. Любой файл в `workspace`, а не только открытый: границу держит шлюз.
+    ctx.commands.register('viewer.read', (file): Promise<ReadReply> => readTextLimited(fs, cleanPath(file, 'viewer.read')));
+    // Содержимое файла в HEAD: у `git` (канал `git:headContent`); без поставщика или члена - `null`, вид показывает файл без сравнения.
+    ctx.commands.register('viewer.head', async (file): Promise<string | null> => {
+      const path = cleanPath(file, 'viewer.head');
+      const g = git();
+      if (typeof g?.headContent !== 'function') return null;
+      try {
+        return await g.headContent(path);
+      } catch (error) {
+        ctx.log(`HEAD ${path}: ${messageOf(error)}`, 'warn');
+        return null;
+      }
+    });
+
+    // Ссылки из просмотра: только http и https; право `shell` называет те же схемы, а плагин сверяет адрес сам, до шлюза.
+    ctx.commands.register('viewer.open-url', async (url) => {
+      let parsed: URL;
+      try {
+        parsed = new URL(String(url));
+      } catch {
+        throw new Error('viewer.open-url: нужен адрес');
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error(`viewer.open-url: схема ${parsed.protocol} не открывается`);
+      if (typeof ctx.os.shell?.openExternal !== 'function') throw new Error('viewer.open-url: нет права shell');
+      await ctx.os.shell.openExternal(parsed.href);
+    });
+    // «Открыть в системе»: программой по умолчанию; исполняемый файл ядро не открывает.
+    ctx.commands.register('viewer.open-system', async (file) => {
+      if (typeof ctx.os.shell?.openPath !== 'function') throw new Error('viewer.open-system: нет права shell');
+      await ctx.os.shell.openPath(cleanPath(file, 'viewer.open-system'));
+    });
+
+    // Проверка текста окна редактора: владелец схемы - вызвавший, проверяет плагин (вид схему не разбирает).
+    ctx.commands.register('viewer.validate', (text, schema) => checkJson(String(text), isRecord(schema) ? schema : null));
+
+    async function edit(request: unknown, validated: boolean): Promise<EditResult> {
+      if (!isRecord(request) || typeof request.title !== 'string' || typeof request.text !== 'string') throw new Error('cyborg.editor: нужны title и text строками');
+      const language = request.language === 'json' || request.language === 'markdown' ? request.language : 'text';
+      if (validated && !isRecord(request.schema)) throw new Error('cyborg.editor.openWithValidation: нужна схема объектом');
+      const data: EditorData = { title: request.title, text: request.text, language, schema: validated ? (request.schema as Record<string, unknown>) : null };
+      const answer = await ctx.views.modal('editor', { title: request.title, data, size: { width: 900, height: 640 } });
+      return isRecord(answer) && answer.saved === true && typeof answer.text === 'string' ? { saved: true, text: answer.text } : { saved: false };
+    }
+    const editor: Editor = {
+      open: (request: EditRequest) => edit(request, false),
+      openWithValidation: (request) => edit(request, true),
+    };
+    ctx.contracts.provide('cyborg.editor', '1.0', editor);
+    return undefined;
+  },
+};
+
+export default plugin;

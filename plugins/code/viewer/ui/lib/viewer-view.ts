@@ -1,0 +1,187 @@
+import type { Disposable, UiContext } from '@cyborg-harness/contracts';
+import type { ReadReply, TabInfo, ViewMessage } from '../../protocol.ts';
+import { cy, el } from './dom.ts';
+import { isDark, type CodeFactory, type CodeView } from './ports.ts';
+
+// Вид «Просмотр»: вкладки файлов, каждая - Monaco только на чтение; изменённый против HEAD файл показан сравнением в одной колонке. Данные у главной части (`viewer.read`, `viewer.head`):
+// вид только рисует. Содержимое перечитывается при каждом показе вкладки (`FileViewer.load` ai-cyborg), переход к строке ждёт, пока в редакторе появится содержимое.
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+interface Pane {
+  readonly doc: string;
+  path: string;
+  readonly body: HTMLElement;
+  code: CodeView | undefined;
+  /** Номер чтения: ответ устаревшего чтения отбрасывается. */
+  ticket: number;
+  /** Окончание последнего чтения. */
+  loading: Promise<void>;
+  /** Строка, к которой перейти после чтения. */
+  line: number | undefined;
+}
+
+export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory): Disposable {
+  const sheet = el('link', { rel: 'stylesheet', href: new URL('./view.css', import.meta.url).href });
+  const tabsBar = cy('cy-tabs', { id: 'tabs' }) as HTMLElement & { tabs: unknown; selected: string | undefined };
+  tabsBar.setAttribute('label', 'Открытые файлы');
+  const close = cy('cy-button', { id: 'close', textContent: 'Закрыть' });
+  close.title = 'Закрыть вкладку';
+  const bar = el('div', { id: 'bar' });
+  bar.append(tabsBar, close);
+  const where = el('span', { id: 'path' });
+  const actions = el('span', { id: 'actions', className: 'file-actions' });
+  const system = cy('cy-button', { id: 'open-system', textContent: 'Открыть в системе' });
+  system.title = 'Открыть файл программой по умолчанию';
+  actions.append(system);
+  const head = el('div', { id: 'head' });
+  head.append(where, actions);
+  const empty = el('p', { id: 'empty', textContent: 'Файл не открыт: выберите его в дереве или найдите поиском.' });
+  const error = el('p', { id: 'error' });
+  error.setAttribute('role', 'alert');
+  error.hidden = true;
+  const bodies = el('div', { id: 'bodies' });
+  root.className = 'viewer';
+  root.append(sheet, bar, head, error, empty, bodies);
+
+  const panes = new Map<string, Pane>();
+  let active: string | undefined;
+  let disposed = false;
+  let dark = isDark(ctx.theme.tokens);
+  const fontFamily = ctx.theme.tokens['--cy-font-mono'];
+
+  const fail = (e: unknown): void => {
+    error.textContent = messageOf(e);
+    error.hidden = false;
+  };
+  const clearFail = (): void => void (error.hidden = true);
+  const run = <T>(command: string, ...args: unknown[]): Promise<T> => ctx.commands.run(command, ...args) as Promise<T>;
+
+  function render(): void {
+    const list = [...panes.values()];
+    tabsBar.tabs = list.map((p) => ({ id: p.doc, label: p.path.slice(p.path.lastIndexOf('/') + 1) }));
+    tabsBar.selected = active;
+    empty.hidden = list.length > 0;
+    bar.hidden = list.length === 0;
+    head.hidden = active === undefined;
+    const current = active === undefined ? undefined : panes.get(active);
+    where.textContent = current?.path ?? '';
+    where.title = current?.path ?? '';
+    for (const p of list) p.body.hidden = p.doc !== active;
+  }
+
+  async function load(pane: Pane): Promise<void> {
+    const ticket = ++pane.ticket;
+    const [read, original] = await Promise.all([run<ReadReply>('viewer.read', pane.path), run<string | null>('viewer.head', pane.path).catch(() => null)]);
+    if (disposed || ticket !== pane.ticket || !panes.has(pane.doc)) return;
+    if (read.content === undefined) {
+      pane.code?.dispose();
+      pane.code = undefined;
+      pane.line = undefined;
+      pane.body.replaceChildren(el('div', { className: 'file-error', textContent: read.error ?? 'Файл не прочитан' }));
+      return;
+    }
+    if (!pane.code) {
+      pane.body.replaceChildren();
+      pane.code = make(pane.body, {
+        path: pane.path,
+        dark,
+        fontFamily,
+        onLink: (url) => void run('viewer.open-url', url).catch(fail),
+      });
+    }
+    pane.code.show(read.content, original);
+    if (pane.line !== undefined) {
+      pane.code.reveal(pane.line);
+      pane.line = undefined;
+    }
+  }
+
+  /** Перечитать файл вкладки; ошибка чтения показана на самой вкладке, остальное - строкой ошибки вида. */
+  function reload(pane: Pane): void {
+    pane.loading = load(pane).catch((e: unknown) => fail(e));
+  }
+
+  function activate(doc: string | undefined, force: boolean): void {
+    const changed = doc !== active;
+    active = doc;
+    render();
+    const pane = doc === undefined ? undefined : panes.get(doc);
+    if (pane && (changed || force)) reload(pane);
+  }
+
+  async function sync(focus?: string): Promise<void> {
+    const tabs = await run<TabInfo[]>('viewer.tabs');
+    if (disposed) return;
+    const seen = new Set<string>();
+    for (const tab of tabs) {
+      seen.add(tab.doc);
+      let pane = panes.get(tab.doc);
+      if (!pane) {
+        const body = el('div', { className: 'pane' });
+        pane = { doc: tab.doc, path: tab.path, body, code: undefined, ticket: 0, loading: Promise.resolve(), line: undefined };
+        panes.set(tab.doc, pane);
+        bodies.append(body);
+      }
+      pane.path = tab.path;
+      // Строка ждёт чтения вкладки: `load` перейдёт к ней один раз, когда в редакторе появится содержимое.
+      if (tab.line !== undefined) pane.line = tab.line;
+    }
+    for (const [doc, pane] of panes) {
+      if (seen.has(doc)) continue;
+      pane.ticket++;
+      pane.code?.dispose();
+      pane.body.remove();
+      panes.delete(doc);
+    }
+    const order = [...panes.keys()];
+    const next = focus !== undefined && panes.has(focus) ? focus : active !== undefined && panes.has(active) ? active : order[order.length - 1];
+    activate(next, focus !== undefined && focus === active);
+  }
+
+  let chain: Promise<unknown> = Promise.resolve();
+  const queued = (focus?: string): void => {
+    chain = chain.then(() => sync(focus)).catch(fail);
+  };
+
+  tabsBar.addEventListener('cy-select', (event) => {
+    clearFail();
+    const id = (event as CustomEvent<{ id: string }>).detail.id;
+    if (panes.has(id)) activate(id, false);
+  });
+  close.addEventListener('click', () => {
+    if (active === undefined) return;
+    void run('viewer.close-tab', active).catch(fail);
+  });
+  system.addEventListener('click', () => {
+    const pane = active === undefined ? undefined : panes.get(active);
+    if (pane) void run('viewer.open-system', pane.path).catch(fail);
+  });
+
+  const subs: Disposable[] = [
+    ctx.channel.onMessage((message) => {
+      const m = message as ViewMessage;
+      if (m.type === 'reveal') queued(m.doc);
+      else if (m.type === 'tabs') queued();
+    }),
+    ctx.theme.onChange((tokens) => {
+      dark = isDark(tokens);
+      for (const p of panes.values()) p.code?.setDark(dark);
+    }),
+    // Вкладка не отмонтируется при сворачивании: файл мог измениться, пока вид был скрыт.
+    ctx.onVisibilityChange((visible) => {
+      const pane = visible && active !== undefined ? panes.get(active) : undefined;
+      if (pane) reload(pane);
+    }),
+  ];
+  render();
+  queued();
+  return {
+    dispose() {
+      disposed = true;
+      for (const s of subs) s.dispose();
+      for (const p of panes.values()) p.code?.dispose();
+      panes.clear();
+    },
+  };
+}
