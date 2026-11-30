@@ -7,6 +7,8 @@ import { ASSETS } from './assets.generated.ts';
 import { Windows } from './windows.ts';
 import { hostProblems, readHosts, splitList, validateHosts } from './hosts.ts';
 import { Host } from './host.ts';
+import { buildMirror, previewOf, type ClaudeMirror, type MirrorConsent, type MirrorPreview } from './mirror.ts';
+import { MirrorStore } from './mirror-store.ts';
 import { bundleOf, type AgentdBundle } from './install.ts';
 import { RemoteService } from './service.ts';
 import { Ssh } from './ssh.ts';
@@ -146,7 +148,30 @@ const plugin: PluginModule = {
       claudeToken: () => tokenStore.get(),
       uuid: () => crypto.randomUUID(),
       secret: token43,
+      mirror: async () => {
+        const consent = await mirrorStore.get();
+        return consent.enabled ? { mirror: await localMirror(), consent } : null;
+      },
     });
+
+    // Зеркало настройки Claude: по умолчанию выключено; включает человек в окне после просмотра списка (`mirror.set` принимает только ту подпись, что окно показало).
+    const mirrorStore = new MirrorStore(ctx.os.fs, ctx.os.paths.data);
+    const localMirror = (): Promise<ClaudeMirror> => {
+      const home = ctx.os.paths.home;
+      return buildMirror(ctx.os.fs, { home, configDir: `${home}/.claude`, claudeJson: `${home}/.claude.json` });
+    };
+    const mirrorPreview = async (): Promise<MirrorPreview> => previewOf(await localMirror(), await mirrorStore.get());
+    const mirrorSet = async (enabled: unknown, seen: unknown, mcp: unknown, envNames: unknown): Promise<MirrorPreview> => {
+      const mirror = await localMirror();
+      if (enabled === true && seen !== mirror.hash) throw new Error('содержимое ~/.claude изменилось с момента показа списка: откройте окно заново и проверьте, что уйдёт на хост');
+      const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+      const consent: MirrorConsent = {
+        enabled: enabled === true,
+        mcp: list(mcp).filter((n) => n in mirror.mcp),
+        env: list(envNames).filter((n) => n in mirror.env),
+      };
+      return previewOf(mirror, await mirrorStore.set(consent));
+    };
 
     const links = new Links();
     windows = new Windows({
@@ -229,6 +254,9 @@ const plugin: PluginModule = {
     reg('remote-sessions.links', () => links.list());
     reg('remote-sessions.open-host-disk', () => ui.openDisk());
     reg('remote-sessions.open-claude-token', () => ui.openToken());
+    reg('remote-sessions.open-mirror', () => ui.openMirror());
+    reg('remote-sessions.mirror.preview', () => mirrorPreview());
+    reg('remote-sessions.mirror.set', (enabled, seen, mcp, envNames) => mirrorSet(enabled, seen, mcp, envNames));
     reg('remote-sessions.open-launch', () => ui.openLaunch());
     reg('remote-sessions.claude-token.status', () => tokenStore.status());
     reg('remote-sessions.claude-token.set', (token) => tokenStore.set(token));

@@ -52,6 +52,11 @@ export class Windows {
     await this.deps.ctx.views.modal('claude-token', { title: 'Вход Claude на хостах', size: { width: 560, height: 420 } });
   }
 
+  /** Окно «Настройка Claude на хостах»: что уйдёт на хост и выбор человека (FR-17017). */
+  async openMirror(): Promise<void> {
+    await this.deps.ctx.views.modal('mirror', { title: 'Настройка Claude на хостах', size: { width: 760, height: 620 } });
+  }
+
   /** Меню запуска на хосте. */
   async openLaunch(): Promise<void> {
     const project = await this.project();

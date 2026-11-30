@@ -130,7 +130,17 @@
     },
     "remote-sessions.open-host-disk": {},
     "remote-sessions.open-claude-token": {},
-    "remote-sessions.open-launch": {}
+    "remote-sessions.open-launch": {},
+    "remote-sessions.open-mirror": {},
+    "remote-sessions.mirror.preview": {},
+    "remote-sessions.mirror.set": {
+      "args": [
+        "boolean",
+        "string",
+        "strings",
+        "strings"
+      ]
+    }
   },
   "permissions": {
     "process": [
@@ -239,7 +249,17 @@
       "SSH_AUTH_SOCK"
     ],
     "fs.read": [
-      "workspace"
+      "workspace",
+      "~/.claude/CLAUDE.md",
+      "~/.claude/settings.json",
+      "~/.claude/hooks",
+      "~/.claude/commands",
+      "~/.claude/agents",
+      "~/.claude/skills",
+      "~/.claude/output-styles",
+      "~/.claude/bin",
+      "~/.claude/plugins/known_marketplaces.json",
+      "~/.claude.json"
     ]
   },
   "config": {
@@ -282,6 +302,13 @@
           "major": 1,
           "member": "hasSelected"
         }
+      },
+      {
+        "id": "claude-mirror",
+        "menu": "workspace",
+        "title": "Настройка Claude на хостах…",
+        "command": "remote-sessions.open-mirror",
+        "order": 415
       }
     ]
   },
@@ -301,6 +328,11 @@
         "module": "./ui/host-launch.js",
         "area": "modal",
         "title": "Новая удалённая сессия"
+      },
+      "mirror": {
+        "module": "./ui/mirror.js",
+        "area": "modal",
+        "title": "Настройка Claude на хостах"
       }
     }
   }
