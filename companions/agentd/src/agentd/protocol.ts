@@ -59,10 +59,28 @@ export interface MarketplaceSpec {
   source: string;
 }
 
+/** НОВОЕ относительно ai-cyborg: файл зеркала, чьи байты уже лежат на хосте (сообщения `config-part`); `sha256` и `size` - проверка перед записью в ~/.claude. */
+export interface MirrorRef {
+  rel: string;
+  mode: number;
+  size: number;
+  sha256: string;
+}
+
+/** НОВОЕ относительно ai-cyborg: кусок файла зеркала. Куски одного файла идут по порядку (`offset` 0 начинает файл заново), каждый вызов `ssh` у плагина ограничен 30 с. */
+export interface ConfigPartMsg {
+  hash: string;
+  rel: string;
+  offset: number;
+  b64: string;
+}
+
 /** Зеркало настройки Claude оператора: хэш без секретов, файлы ~/.claude и плагины. */
 export interface ConfigMsg {
   hash: string;
   files: MirrorFile[];
+  /** НОВОЕ: файлы, присланные частями (`config-part`); вместе с `files` они и есть зеркало. */
+  staged?: MirrorRef[];
   marketplaces: MarketplaceSpec[];
   plugins: string[];
   auth?: Auth;

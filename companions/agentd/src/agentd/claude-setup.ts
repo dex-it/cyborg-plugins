@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { projectDirName } from '../main/history.ts';
-import type { ConfigMsg, MarketplaceSpec, McpServer, MirrorFile } from './protocol.ts';
+import type { ConfigMsg, ConfigPartMsg, MarketplaceSpec, McpServer, MirrorFile } from './protocol.ts';
 
 /** Пути Claude на хосте: CLAUDE_CONFIG_DIR меняет и каталог, и место .claude.json. */
 export interface ClaudeHome {
@@ -113,6 +114,66 @@ export function applyFiles(root: string, ch: ClaudeHome, msg: ConfigMsg): void {
     if (exists(target + ORIG)) fs.renameSync(target + ORIG, target);
   }
   writeAtomic(manifestFile(root), JSON.stringify({ hash: msg.hash, files: next }), 0o600);
+}
+
+/** НОВОЕ относительно ai-cyborg. Зеркало частями: куски файлов копятся в config-stage/<хэш>/, `config` со `staged` забирает их после проверки размера и sha256. */
+export const STAGE_MAX_BYTES = 40 * 1024 * 1024;
+const stageDir = (root: string): string => path.join(root, 'config-stage');
+
+function stageSize(dir: string): number {
+  let total = 0;
+  const walk = (d: string): void => {
+    for (const name of fs.readdirSync(d)) {
+      const full = path.join(d, name);
+      const st = fs.lstatSync(full);
+      if (st.isDirectory()) walk(full);
+      else total += st.size;
+    }
+  };
+  try {
+    walk(dir);
+  } catch {
+    /* каталога ещё нет */
+  }
+  return total;
+}
+
+/** Кусок файла в промежуточный каталог: чужой хэш предыдущей отправки убирается, путь проверяется так же, как у файлов зеркала. */
+export function stagePart(root: string, msg: ConfigPartMsg): void {
+  if (typeof msg.hash !== 'string' || !/^[0-9a-f]{64}$/.test(msg.hash)) throw new Error('некорректная настройка Claude');
+  if (!safeRel(msg.rel) || !FILE_REL.test(msg.rel) || typeof msg.b64 !== 'string' || !Number.isSafeInteger(msg.offset) || msg.offset < 0) throw new Error('некорректный кусок настройки Claude');
+  const base = stageDir(root);
+  const dir = path.join(base, msg.hash);
+  if (fs.existsSync(base)) for (const name of fs.readdirSync(base)) if (name !== msg.hash) fs.rmSync(path.join(base, name), { recursive: true, force: true });
+  const data = Buffer.from(msg.b64, 'base64');
+  const target = path.join(dir, msg.rel);
+  fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+  if (msg.offset === 0) fs.writeFileSync(target, data, { mode: 0o600 });
+  else {
+    if (!exists(target) || fs.statSync(target).size !== msg.offset) throw new Error(`кусок ${msg.rel} не по порядку`);
+    fs.appendFileSync(target, data);
+  }
+  if (stageSize(dir) > STAGE_MAX_BYTES) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw new Error('настройка Claude больше предела хоста');
+  }
+}
+
+/** Файлы, присланные частями: размер и sha256 сверены, любое расхождение - отказ без записи в ~/.claude; промежуточный каталог убирается в любом случае. */
+export function takeStaged(root: string, msg: ConfigMsg): MirrorFile[] {
+  const refs = Array.isArray(msg.staged) ? msg.staged : [];
+  if (typeof msg.hash !== 'string' || !/^[0-9a-f]{64}$/.test(msg.hash)) throw new Error('некорректная настройка Claude');
+  const dir = path.join(stageDir(root), String(msg.hash));
+  try {
+    return refs.map((ref) => {
+      if (!safeRel(ref?.rel) || !FILE_REL.test(ref.rel)) throw new Error('некорректная настройка Claude');
+      const data = fs.readFileSync(path.join(dir, ref.rel));
+      if (data.length !== ref.size || createHash('sha256').update(data).digest('hex') !== ref.sha256) throw new Error(`файл ${ref.rel} дошёл не целиком: хэш не сошёлся`);
+      return { rel: ref.rel, mode: ref.mode, b64: data.toString('base64') };
+    });
+  } finally {
+    fs.rmSync(stageDir(root), { recursive: true, force: true });
+  }
 }
 
 const lastLine = (text: string): string => text.trim().split('\n').pop()?.slice(0, 300) || 'без пояснения';
