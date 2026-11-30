@@ -184,7 +184,7 @@ describe('вид просмотра: переход к строке, ссылк�
     await using t = await rig({ os: { shell: { openPath: async () => undefined, openExternal: async () => undefined } } });
     await t.setProject([r.dir]);
     await mounted(t, async (m) => {
-      await m.open(r.write('a.md', 'см. https://example.org\n'));
+      await m.open(r.write('a.txt', 'см. https://example.org\n'));
       await untilDom(() => m.code.made[0], 'редактор');
       m.code.made[0]?.options.onLink('https://example.org/x');
       await untilDom(() => m.ui.commands.some((c) => c.name === 'viewer.open-url'), 'команда');

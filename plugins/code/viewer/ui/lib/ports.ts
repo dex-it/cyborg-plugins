@@ -1,3 +1,4 @@
+import type { MdLink } from '../../md-links.ts';
 import type { Problem } from '../../protocol.ts';
 
 // Что виду нужно от редактора. Логика вида (вкладки, чтение, сравнение, переход к строке, ошибки) не знает Monaco и проверяется тестами через эти порты;
@@ -28,6 +29,10 @@ export type CodeFactory = (host: HTMLElement, options: CodeOptions) => CodeView;
 /** Редактор текста для окна `cyborg.editor`. */
 export interface TextEditor {
   getValue(): string;
+  /** Заменяет весь текст (перечитано с диска); слушатели изменения при этом тоже зовутся, как при правке человеком. */
+  setValue(text: string): void;
+  /** Строка с единицы в центр окна и кратко подсвечена; есть у редактора Markdown. */
+  reveal?(line: number): void;
   /** Замечания проверки маркерами по строкам и столбцам. */
   setProblems(problems: readonly Problem[]): void;
   /** Текст изменён человеком. */
@@ -55,3 +60,25 @@ export const isDark = (tokens: Readonly<Record<string, string>>): boolean => tok
 export const differsFromHead = (content: string, head: string | null): head is string => head !== null && head !== content;
 
 export const RUN_LABEL = '▶ Запустить в терминале';
+
+/** Что нужно отрисовать документу Markdown: путь файла, корень его дерева для относительных ссылок и что делать со ссылкой (якорь прокручивает сам документ). */
+export interface MdOptions {
+  readonly path: string;
+  readonly root: string;
+  readonly onLink: (link: Exclude<MdLink, { kind: 'anchor' | 'none' }>) => void;
+}
+
+/** Отрисованный документ Markdown: готовый узел для вставки в окно. */
+export interface MdDoc {
+  readonly node: HTMLElement;
+  dispose(): void;
+}
+
+/** Рисует Markdown вычищенной разметкой (`markdown.ts`); в тестах вида - подставной, санитайзер проверяется отдельно на настоящем DOM. */
+export type MdRenderer = (source: string, options: MdOptions) => MdDoc;
+
+/** Всё, что нужно виду для файлов Markdown: документ и редактор исходника. */
+export interface MarkdownKit {
+  readonly render: MdRenderer;
+  readonly edit: TextEditorFactory;
+}

@@ -1,10 +1,12 @@
 import type { Disposable, UiContext } from '@cyborg-harness/contracts';
 import type { ReadReply, TabInfo, ViewMessage } from '../../protocol.ts';
+import { isMarkdown } from '../../md-links.ts';
 import { cy, el } from './dom.ts';
-import { isDark, RUN_LABEL, type CodeFactory, type CodeView } from './ports.ts';
+import { MarkdownPane } from './md-pane.ts';
+import { isDark, RUN_LABEL, type CodeFactory, type CodeView, type MarkdownKit } from './ports.ts';
 
 // Вид «Просмотр»: вкладки файлов, каждая - Monaco только на чтение; изменённый против HEAD файл показан сравнением в одной колонке. Данные у главной части (`viewer.read`, `viewer.head`):
-// вид только рисует. Содержимое перечитывается при каждом показе вкладки (`FileViewer.load` ai-cyborg), переход к строке ждёт, пока в редакторе появится содержимое.
+// вид только рисует. Файлы Markdown (фича 16) ведёт `MarkdownPane`: документ, сравнение, правка по кнопке, вопросы при конфликте с диском и при закрытии вкладки. Содержимое перечитывается при каждом показе вкладки (`FileViewer.load` ai-cyborg), переход к строке ждёт, пока в редакторе появится содержимое.
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -13,6 +15,8 @@ interface Pane {
   path: string;
   readonly body: HTMLElement;
   code: CodeView | undefined;
+  /** Вкладка Markdown (без `MarkdownKit` у вида или у не-Markdown - нет). */
+  md: MarkdownPane | undefined;
   /** Номер чтения: ответ устаревшего чтения отбрасывается. */
   ticket: number;
   /** Окончание последнего чтения. */
@@ -21,7 +25,7 @@ interface Pane {
   line: number | undefined;
 }
 
-export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory): Disposable {
+export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory, markdown?: MarkdownKit): Disposable {
   const sheet = el('link', { rel: 'stylesheet', href: new URL('./view.css', import.meta.url).href });
   const tabsBar = cy('cy-tabs', { id: 'tabs' }) as HTMLElement & { tabs: unknown; selected: string | undefined };
   tabsBar.setAttribute('label', 'Открытые файлы');
@@ -37,9 +41,11 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
   const runButton = cy('cy-button', { id: 'run', textContent: RUN_LABEL });
   runButton.title = 'Запустить файл в системном терминале';
   runButton.hidden = true;
+  // Кнопки правки Markdown стоят первыми: у файла Markdown они главные, у остальных места не занимают.
+  const mdSlot = el('span', { id: 'md-actions', className: 'file-actions' });
   actions.append(runButton, system);
   const head = el('div', { id: 'head' });
-  head.append(where, actions);
+  head.append(where, mdSlot, actions);
   const empty = el('p', { id: 'empty', textContent: 'Файл не открыт: выберите его в дереве или найдите поиском.' });
   const error = el('p', { id: 'error' });
   error.setAttribute('role', 'alert');
@@ -77,7 +83,7 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
 
   function render(): void {
     const list = [...panes.values()];
-    tabsBar.tabs = list.map((p) => ({ id: p.doc, label: p.path.slice(p.path.lastIndexOf('/') + 1) }));
+    tabsBar.tabs = list.map((p) => ({ id: p.doc, label: p.path.slice(p.path.lastIndexOf('/') + 1) + (p.md?.dirty ? ' ●' : '') }));
     tabsBar.selected = active;
     empty.hidden = list.length > 0;
     bar.hidden = list.length === 0;
@@ -85,10 +91,60 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
     const current = active === undefined ? undefined : panes.get(active);
     where.textContent = current?.path ?? '';
     where.title = current?.path ?? '';
+    mdSlot.replaceChildren(...(current?.md ? [current.md.actions] : []));
     for (const p of list) p.body.hidden = p.doc !== active;
   }
 
+  /** Сколько файлов с несохранённой правкой (канал `edits:unsaved`): число уходит главной части при каждой перемене. */
+  let reported = -1;
+  /** Вкладки, закрытые не видом: правка ждёт ответа человека и до него считается несохранённой. */
+  const limbo = new Set<MarkdownPane>();
+  function reportUnsaved(): void {
+    const count = [...panes.values()].filter((p) => p.md?.dirty).length + [...limbo].filter((m) => m.dirty).length;
+    if (count === reported) return;
+    reported = count;
+    void run('viewer.unsaved', count).catch(() => undefined);
+  }
+  const onDirty = (): void => {
+    if (disposed) return;
+    render();
+    reportUnsaved();
+  };
+
+  function openLink(link: { kind: 'web'; url: string } | { kind: 'file'; path: string; line?: number }): void {
+    if (link.kind === 'web') void run('viewer.open-url', link.url).catch(fail);
+    else void run('viewer.open', { path: link.path, ...(link.line !== undefined && { line: link.line }) }).catch(fail);
+  }
+
+  function markdownPane(path: string, body: HTMLElement): MarkdownPane | undefined {
+    if (!markdown || !isMarkdown(path)) return undefined;
+    return new MarkdownPane({
+      path,
+      body,
+      kit: markdown,
+      code: make,
+      codeOptions: () => ({ dark, fontFamily, onLink: (url) => void run('viewer.open-url', url).catch(fail) }),
+      run,
+      ask: (spec) => ctx.dialogs.show(spec),
+      open: openLink,
+      dirtyChanged: onDirty,
+      fail,
+      saveKey: 'Ctrl/Cmd+S',
+      dark: () => dark,
+      fontFamily,
+    });
+  }
+
   async function load(pane: Pane): Promise<void> {
+    if (pane.md) {
+      await pane.md.load();
+      if (pane.line !== undefined) {
+        const line = pane.line;
+        pane.line = undefined;
+        await pane.md.reveal(line);
+      }
+      return;
+    }
     const ticket = ++pane.ticket;
     const [read, original] = await Promise.all([run<ReadReply>('viewer.read', pane.path), run<string | null>('viewer.head', pane.path).catch(() => null)]);
     if (disposed || ticket !== pane.ticket || !panes.has(pane.doc)) return;
@@ -138,7 +194,7 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
       let pane = panes.get(tab.doc);
       if (!pane) {
         const body = el('div', { className: 'pane' });
-        pane = { doc: tab.doc, path: tab.path, body, code: undefined, ticket: 0, loading: Promise.resolve(), line: undefined };
+        pane = { doc: tab.doc, path: tab.path, body, code: undefined, md: markdownPane(tab.path, body), ticket: 0, loading: Promise.resolve(), line: undefined };
         panes.set(tab.doc, pane);
         bodies.append(body);
       }
@@ -152,7 +208,17 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
       pane.code?.dispose();
       pane.body.remove();
       panes.delete(doc);
+      // Вкладку закрыл не вид: правка не теряется молча, вопрос задаётся и после закрытия.
+      if (pane.md) {
+        const md = pane.md;
+        limbo.add(md);
+        void md.closedElsewhere().catch(fail).finally(() => {
+          limbo.delete(md);
+          reportUnsaved();
+        });
+      }
     }
+    reportUnsaved();
     const order = [...panes.keys()];
     const next = focus !== undefined && panes.has(focus) ? focus : active !== undefined && panes.has(active) ? active : order[order.length - 1];
     activate(next, focus !== undefined && focus === active);
@@ -169,8 +235,12 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
     if (panes.has(id)) activate(id, false);
   });
   close.addEventListener('click', () => {
-    if (active === undefined) return;
-    void run('viewer.close-tab', active).catch(fail);
+    const pane = active === undefined ? undefined : panes.get(active);
+    if (!pane) return;
+    // Несохранённую правку Markdown не теряют молча: вопрос до закрытия вкладки.
+    void (pane.md ? pane.md.confirmClose() : Promise.resolve(true))
+      .then((go) => (go ? run('viewer.close-tab', pane.doc) : undefined))
+      .catch(fail);
   });
   runButton.addEventListener('click', () => {
     const pane = active === undefined ? undefined : panes.get(active);
@@ -190,7 +260,10 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
     }),
     ctx.theme.onChange((tokens) => {
       dark = isDark(tokens);
-      for (const p of panes.values()) p.code?.setDark(dark);
+      for (const p of panes.values()) {
+        p.code?.setDark(dark);
+        p.md?.setDark(dark);
+      }
     }),
     // Вкладка не отмонтируется при сворачивании: файл мог измениться, пока вид был скрыт.
     ctx.onVisibilityChange((visible) => {
@@ -199,12 +272,16 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
     }),
   ];
   render();
+  reportUnsaved();
   queued();
   return {
     dispose() {
       disposed = true;
       for (const s of subs) s.dispose();
-      for (const p of panes.values()) p.code?.dispose();
+      for (const p of panes.values()) {
+        p.code?.dispose();
+        p.md?.dispose();
+      }
       panes.clear();
     },
   };
