@@ -17,6 +17,7 @@ import { parseRemote } from './auth.ts';
 import { readHostDisk, readPurge, type HostDisk, type PurgeResult } from './host-disk.ts';
 import type { Host, Msg } from './host.ts';
 import { DEFAULT_LIMITS, START_SIZE } from './limits.ts';
+import { chosen, emptyMirrorHash, fromBase64, toBase64 as toB64, marketplaceUrl, sha256Hex, type ClaudeMirror, type McpServer, type MirrorConsent } from './mirror.ts';
 import type { Limits } from './protocol.ts';
 import type { Auth, CleanupResult, GitCred, RepoSpec } from './protocol.ts';
 
@@ -111,9 +112,16 @@ export interface ServiceDeps {
   aliases(): string[];
   /** Предел ожидания хоста для «Истории», мс. */
   historyTimeoutMs?: number;
+  /** Зеркало настройки Claude и выбор человека; без него (или `consent.enabled` false) на хост ничего не уходит. */
+  mirror?: () => Promise<{ mirror: ClaudeMirror; consent: MirrorConsent } | null>;
 }
 
-const CONFIG_TIMEOUT_MS = 180_000;
+/** Каждый вызов ssh с частями зеркала укладывается в предел `process.run`. */
+export const CONFIG_CALL_MS = 30_000;
+/** Байт файлов зеркала на один вызов ssh и в одном куске. */
+export const CONFIG_CALL_BYTES = 1024 * 1024;
+export const CONFIG_PIECE_BYTES = 256 * 1024;
+
 const DISK_TIMEOUT_MS = 120_000;
 const SEARCH_TIMEOUT_MS = 40_000;
 const CLOSE_LATE_MS = 15 * 60_000;
@@ -164,6 +172,60 @@ export class RemoteService {
     const primary = primaryUrl ? parseRemote(primaryUrl)?.host : undefined;
     const claude = await this.deps.claudeToken();
     return { git, ...(primary ? { primary } : {}), ...(claude ? { claude } : {}) };
+  }
+
+  /**
+   * Настройка Claude на хост, если там другая (FR-17017). Выключено - на хосте остаётся только то, что отправлено раньше: если оно есть, шлётся пустое зеркало,
+   * и демон удаляет снятые файлы и возвращает сохранённые `.cyborg-orig`. Файлы идут частями (`config-part`, каждый вызов ssh до 30 с), затем `config` со `staged`:
+   * размер и sha256 каждого файла демон сверяет до записи в ~/.claude. Отказ - заметка, запуск сессии не срывается.
+   */
+  private async configure(host: Host): Promise<{ notes: string[]; extra: { env?: Record<string, string>; mcp?: Record<string, McpServer> } }> {
+    const source = await this.deps.mirror?.().catch(() => null);
+    if (!source || !source.consent.enabled) {
+      if (host.config !== null && host.config !== (await emptyMirrorHash())) {
+        try {
+          await host.request({ type: 'config', hash: await emptyMirrorHash(), files: [], marketplaces: [], plugins: [] }, CONFIG_CALL_MS);
+          host.config = await emptyMirrorHash();
+        } catch (error) {
+          return { notes: [`настройка Claude на хосте не снята: ${error instanceof Error ? error.message : String(error)}`], extra: {} };
+        }
+      }
+      return { notes: [], extra: {} };
+    }
+    const { mirror, consent } = source;
+    const notes = [...mirror.skipped];
+    const extra = chosen(mirror, consent);
+    if (host.config === mirror.hash) return { notes, extra };
+    try {
+      const staged: { rel: string; mode: number; size: number; sha256: string }[] = [];
+      let batch: Record<string, unknown>[] = [];
+      let batchBytes = 0;
+      const flush = async (): Promise<void> => {
+        if (batch.length > 0) await host.rpc(batch, CONFIG_CALL_MS);
+        batch = [];
+        batchBytes = 0;
+      };
+      for (const file of mirror.files) {
+        const bytes = fromBase64(file.b64);
+        staged.push({ rel: file.rel, mode: file.mode, size: bytes.length, sha256: await sha256Hex(bytes) });
+        let offset = 0;
+        do {
+          const piece = bytes.subarray(offset, offset + CONFIG_PIECE_BYTES);
+          if (batchBytes + piece.length > CONFIG_CALL_BYTES) await flush();
+          batch.push({ type: 'config-part', hash: mirror.hash, rel: file.rel, offset, b64: toB64(piece) });
+          batchBytes += piece.length;
+          offset += piece.length;
+        } while (offset < bytes.length);
+      }
+      await flush();
+      // Доступ только к маркетплейсам: токены хостингов проекта сессии сюда не нужны.
+      const git = await this.deps.gitAuth(mirror.marketplaces.map((m) => marketplaceUrl(m.source))).catch(() => []);
+      await host.request({ type: 'config', hash: mirror.hash, files: [], staged, marketplaces: mirror.marketplaces, plugins: mirror.plugins, auth: { git } }, CONFIG_CALL_MS);
+      host.config = mirror.hash;
+    } catch (error) {
+      notes.push(`настройка Claude на хост не передана: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    return { notes, extra };
   }
 
   private notes(host: Host, urls: string[], auth: Auth): string[] {
@@ -238,6 +300,7 @@ export class RemoteService {
     await host.ensure();
     const sid = this.deps.uuid();
     const dirs = [args.repo, ...project.repos.filter((d) => d !== args.repo)];
+    const setup = await this.configure(host);
     const auth = await this.auth(repos.map((r) => r.url), repos[selected]?.url);
     const reply = await host.request({
       type: 'spawn',
@@ -253,6 +316,7 @@ export class RemoteService {
       limits: daemonLimits(extra.limits),
       ...START_SIZE,
       auth,
+      ...setup.extra,
       memory: [],
     });
     const roots = Array.isArray(reply.clones) ? (reply.clones as string[]) : [];
@@ -265,7 +329,7 @@ export class RemoteService {
       dirs,
       cwd,
       roots: [cwd, ...roots.filter((r) => r !== cwd)],
-      notes: [...withCredentials.map((dir) => `адрес origin ${dir} содержит учётные данные: на хост они не переданы, клон идёт токеном gh или glab`), ...this.notes(host, repos.map((r) => r.url), auth)],
+      notes: [...withCredentials.map((dir) => `адрес origin ${dir} содержит учётные данные: на хост они не переданы, клон идёт токеном gh или glab`), ...this.notes(host, repos.map((r) => r.url), auth), ...setup.notes],
     };
   }
 
@@ -363,13 +427,14 @@ export class RemoteService {
       const url = await this.deps.originUrl(dir);
       if (url) urls.push(url);
     }
+    const setup = await this.configure(host);
     const auth = await this.auth(urls, urls[0]);
     // Номер вызвавшей из прошлого сна указывал бы на чужую вкладку: разбуженную ведёт человек.
-    const reply = await host.request({ type: 'wake', sid, token, ...START_SIZE, auth });
+    const reply = await host.request({ type: 'wake', sid, token, ...START_SIZE, auth, ...setup.extra });
     const roots = Array.isArray(reply.clones) ? (reply.clones as string[]) : [];
     const cwd = String(reply.cwd ?? cwd0);
     this.deps.remember(sid, host.host);
-    return { resumeId: resumeIdOf(sid), sid, host: host.host, dirs, cwd, roots: [cwd, ...roots.filter((r) => r !== cwd)], reported: false, notes: this.notes(host, urls, auth) };
+    return { resumeId: resumeIdOf(sid), sid, host: host.host, dirs, cwd, roots: [cwd, ...roots.filter((r) => r !== cwd)], reported: false, notes: [...this.notes(host, urls, auth), ...setup.notes] };
   }
 
   /** remote:disk. Место на хосте и его сессии. */

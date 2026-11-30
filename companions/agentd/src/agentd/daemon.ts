@@ -11,7 +11,7 @@ import { SearchRunner } from '../main/search-run.ts';
 import type { SearchReply } from '../shared/search-pattern.ts';
 import { projectDirName, readJournalFacts } from '../main/history.ts';
 import { agentAuthEnv, gitAuthEnv, readAuth } from './git-auth.ts';
-import { applyFiles, claudeHome, configHash, hostMcp, installPlugins, pluginsPending, readEnv, readPluginState, trustClone, writeMemory, writePluginState, type ClaudeHome } from './claude-setup.ts';
+import { applyFiles, claudeHome, configHash, hostMcp, installPlugins, pluginsPending, readEnv, readPluginState, stagePart, takeStaged, trustClone, writeMemory, writePluginState, type ClaudeHome } from './claude-setup.ts';
 import { hookSettings, track, type SessionEvent, type Tracked } from '../main/session-state.ts';
 import { DecModes } from './term-modes.ts';
 import { arecordScript, MIC_BIN, MIC_SOCK, micServer } from './mic.ts';
@@ -25,6 +25,7 @@ import {
   type Auth,
   type CleanupResult,
   type ConfigMsg,
+  type ConfigPartMsg,
   type McpServer,
   type Ended,
   type Msg,
@@ -287,6 +288,9 @@ export class Daemon {
         return reply(await this.disk());
       case 'purge':
         return reply({ results: await this.purge(msg.sids, msg.force === true) });
+      case 'config-part':
+        stagePart(this.root, msg as unknown as ConfigPartMsg);
+        return reply({});
       case 'config':
         return this.configure(msg as unknown as ConfigMsg & Msg, reply);
       case 'list':
@@ -525,7 +529,7 @@ export class Daemon {
 
   /** Зеркало настройки Claude: файлы пишутся до ответа, плагины ставятся в фоне, запуск агента их ждёт. */
   private configure(msg: ConfigMsg & Msg, reply: (m: Record<string, unknown>) => void): void {
-    applyFiles(this.root, this.claude, msg);
+    applyFiles(this.root, this.claude, { ...msg, files: [...(Array.isArray(msg.files) ? msg.files : []), ...takeStaged(this.root, msg)] });
     const marketplaces = Array.isArray(msg.marketplaces) ? msg.marketplaces : [];
     const plugins = Array.isArray(msg.plugins) ? msg.plugins : [];
     try {
