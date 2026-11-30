@@ -186,6 +186,62 @@ describe('S2: смена cwd сессии на worktree переносит де�
   });
 });
 
+describe('гонка выбора вкладки области и события сессии (FR-4003)', () => {
+  it('запрос files.view, отправленный до выбора вкладки и дошедший после него, выбор не снимает', async () => {
+    using a = repo({ files: { 'x/inner.txt': 'i\n' } });
+    using b = repo({ files: { 'y/inner.txt': 'i\n' } });
+    const sessions = fakeSessions();
+    await using t = await rig({ sessions });
+    await t.setProject([a.dir, b.dir]);
+    sessions.live.add(a.dir);
+    sessions.live.add(b.dir);
+    sessions.emit('one', { type: 'cwd', cwd: a.dir }, 'CC1');
+    sessions.emit('two', { type: 'cwd', cwd: b.dir }, 'CC2');
+    await withDocument(async () => {
+      const { mount } = await import('../ui/tree.ts');
+      const root = new FakeElement('div');
+      root.mounted = true;
+      const ui = uiRig(t);
+      let hold: (() => void) | undefined;
+      let holdNext = false;
+      const ctx = {
+        ...ui.ctx,
+        commands: {
+          run: async (command: string, ...args: unknown[]) => {
+            // запрос с прежним выбором (область по умолчанию - вторая сессия) доходит до плагина позже запроса выбора вкладки и отвечает новее него
+            if (command === 'files.view' && holdNext) {
+              holdNext = false;
+              await new Promise<void>((resolve) => (hold = resolve));
+            }
+            const value = await ui.ctx.commands.run(command, ...args);
+            return value;
+          },
+        },
+      } as typeof ui.ctx;
+      const view = mount(asRoot(root), ctx);
+      const tabs = root.find('scopes');
+      const first = (): string => root.find('tree').querySelectorAll('[role="treeitem"]')[0]?.children.find((c) => c.classList.contains('name'))?.textContent ?? '';
+      await until(() => tabs.selected === 'session:two' && first() === (b.dir.split('/').pop() ?? ''), 'по умолчанию - вторая сессия');
+      await new Promise((resolve) => setTimeout(resolve, 300)); // запросы запуска отработали
+      holdNext = true;
+      // событие сессии: вид запрашивает состояние, запрос придержан на пути к плагину
+      sessions.emit('two', { type: 'activity' }, 'CC2');
+      await until(() => hold !== undefined, 'запрос состояния ушёл');
+      tabs.fire('cy-select', { detail: { id: 'session:one' } });
+      await until(() => first() === (a.dir.split('/').pop() ?? ''), 'дерево первой сессии');
+      hold?.();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(tabs.selected, 'session:one', 'устаревший ответ выбор не снял');
+      assert.equal(first(), a.dir.split('/').pop() ?? '');
+      // и следующее событие второй сессии выбор не сбивает
+      sessions.emit('two', { type: 'activity' }, 'CC2');
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.equal(tabs.selected, 'session:one');
+      view.dispose();
+    });
+  });
+});
+
 describe('S13: бросок строки дерева на терминал вставляет путь', () => {
   /** Принимающая сторона: терминал вида `sessions` записывает вставки. */
   const terminal = (exited = false) => {

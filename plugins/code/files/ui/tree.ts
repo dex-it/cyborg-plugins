@@ -73,15 +73,18 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     error.hidden = true;
   };
 
-  /** Ответ старее показанного (запрос ушёл раньше клика, а вернулся позже) отбрасывается; равная версия - то же состояние. */
+  /**
+   * Ответ старее показанного (запрос ушёл раньше клика, а вернулся позже) отбрасывается; равная версия - то же состояние.
+   * Ответ области, не совпадающей с выбором человека, не рисуется: актуальный `files.view` с этим выбором уже в пути.
+   */
   function apply(next: ViewReply): void {
     if (disposed) return;
     if (next.epoch === epoch && next.version < applied) return;
+    if (pinned !== '' && next.scope !== pinned) return;
     const same = next.epoch === epoch && next.version === applied;
     epoch = next.epoch;
     applied = next.version;
     reply = next;
-    if (pinned !== '' && next.scope !== pinned) pinned = '';
     if (!same) render(next);
   }
 
@@ -96,9 +99,15 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     }
   }
 
+  /** Номер последнего запроса области: ответ прежнего запроса (с прежним выбором человека) приходит поздно и порядок ответов не гарантирован, поэтому выбор он не меняет. */
+  let asked = 0;
   async function reload(forced = false): Promise<void> {
+    const mine = ++asked;
     const value = (await call('files.view', pinned, forced)) as ViewReply | undefined;
-    if (value) apply(value);
+    if (!value || mine !== asked) return;
+    // Выбранной человеком области уже нет (сессия вышла): плагин вернул область по умолчанию, выбор снимается.
+    if (pinned !== '' && value.scope !== pinned && !value.scopes.some((x) => x.id === pinned)) pinned = '';
+    apply(value);
   }
 
   async function act(command: string, path: string): Promise<void> {
