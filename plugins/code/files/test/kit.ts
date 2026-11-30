@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, realpathSync, symlinkSync, writeFileSync, watch as watchFs, type FSWatcher } from 'node:fs';
 import path from 'node:path';
-import type { DialogSpec, Disposable as Sub, PluginContext, SessionChange, SessionEvent, UiContext } from '@cyborg-harness/contracts';
+import type { DialogSpec, Disposable as Sub, PluginContext, SessionChange, SessionEvent, SessionInfo, UiContext } from '@cyborg-harness/contracts';
 import type { OsEnvironment } from '@cyborg-harness/core';
 import { memoryStore, startKernel, type InlinePlugin, type StartKernelOptions, type TestKernel } from '@cyborg-harness/testing';
 import { fixtureRepo, toolbox, type FixtureRepo, type Toolbox } from '@cyborg-plugins/fixtures';
@@ -62,13 +62,23 @@ export interface SessionsFake {
   readonly live: Set<string>;
   /** Событие сессии всем подписчикам. */
   emit(sessionId: string, change: SessionChange, title?: string): void;
+  /** Вкладки `list` у поставщика 1.4 и активная сессия (`active`, `onActive`). */
+  tabs: SessionInfo[];
+  setActive(id: string | null): void;
 }
 
 /** Подставной поставщик `cyborg.sessions` 1.2: события и `uses`; настоящий (`sessions`) требует агента и pty. */
-export function fakeSessions(version: '1.1' | '1.2' = '1.2'): SessionsFake {
+export function fakeSessions(version: '1.1' | '1.2' | '1.4' = '1.2'): SessionsFake {
   const listeners = new Set<(event: SessionEvent) => void>();
+  const activeListeners = new Set<(id: string | null) => void>();
+  let activeId: string | null = null;
   const state: SessionsFake = {
     live: new Set(),
+    tabs: [],
+    setActive(id) {
+      activeId = id;
+      for (const l of [...activeListeners]) l(id);
+    },
     emit(sessionId, change, title = `CC-${sessionId}`) {
       for (const l of [...listeners]) l({ sessionId, title, change });
     },
@@ -83,7 +93,21 @@ export function fakeSessions(version: '1.1' | '1.2' = '1.2'): SessionsFake {
             },
             reveal: async () => undefined,
           };
-          const impl = version === '1.2' ? { ...base, uses: async (root: string) => state.live.has(root) } : base;
+          const withUses = { ...base, uses: async (root: string) => state.live.has(root) };
+          const impl =
+            version === '1.4'
+              ? {
+                  ...withUses,
+                  list: async () => state.tabs,
+                  active: async () => activeId,
+                  onActive: (listener: (id: string | null) => void) => {
+                    activeListeners.add(listener);
+                    return { dispose: () => void activeListeners.delete(listener) };
+                  },
+                }
+              : version === '1.2'
+                ? withUses
+                : base;
           ctx.contracts.provide('cyborg.sessions', version, impl as never);
           return undefined;
         },
@@ -94,15 +118,21 @@ export function fakeSessions(version: '1.1' | '1.2' = '1.2'): SessionsFake {
 }
 
 /** Просмотр файла: заглушка `viewer.open`, которой нужна открытая команда плагинам и право читать `workspace`. */
-export function fakeViewer(): { plugin: InlinePlugin; opened: string[] } {
+export function fakeViewer(): { plugin: InlinePlugin; opened: string[]; requests: unknown[] } {
   const opened: string[] = [];
+  const requests: unknown[] = [];
   return {
     opened,
+    requests,
     plugin: {
-      manifest: { id: 'viewer', version: '1.0.0', engines: { cyborg: '^1' }, commands: { 'viewer.open': { args: ['record'], callers: 'plugins', guard: { 'fs.read': '0.path' } } }, permissions: { 'fs.read': ['workspace'] } },
+      manifest: { id: 'viewer', version: '1.0.0', engines: { cyborg: '^1' }, commands: { 'viewer.open': { args: ['record'], callers: 'plugins', guard: { 'fs.read': '0.path' } }, 'viewer.open-remote': { args: ['record'], callers: 'plugins' } }, permissions: { 'fs.read': ['workspace'] } },
       module: {
         activate(ctx: PluginContext) {
-          ctx.commands.register('viewer.open', (request) => void opened.push(String((request as { path: unknown }).path)));
+          ctx.commands.register('viewer.open-remote', (request) => void requests.push(request));
+          ctx.commands.register('viewer.open', (request) => {
+            requests.push(request);
+            opened.push(String((request as { path: unknown }).path));
+          });
           return undefined;
         },
       },
@@ -155,7 +185,7 @@ export interface RigOptions {
 export interface Rig extends AsyncDisposable {
   readonly kernel: TestKernel;
   readonly watches: Watches;
-  readonly viewer: { opened: string[] };
+  readonly viewer: { opened: string[]; requests: unknown[] };
   readonly logs: string[];
   /** Журнал ядра без отказов и сбоев (иначе падает). */
   clean(): void;
@@ -291,4 +321,33 @@ export function files(base: string, spec: Record<string, string>): void {
 
 export function link(target: string, at: string): void {
   symlinkSync(target, at);
+}
+
+/** Подставной `remote-sessions`: команда `remote-sessions.fs` отвечает по таблице `tree` (путь клона на хосте -> записи), `status`, `branch`; журнал вызовов в `calls`. */
+export interface RemoteFake {
+  readonly plugin: InlinePlugin;
+  readonly calls: { resumeId: string; op: string; path: string }[];
+  readonly dirs: Map<string, { name: string; isDir: boolean }[]>;
+  readonly status: Map<string, Record<string, string>>;
+  readonly branch: Map<string, string | null>;
+}
+
+export function fakeRemote(): RemoteFake {
+  const state: RemoteFake = { calls: [], dirs: new Map(), status: new Map(), branch: new Map(), plugin: undefined as never };
+  (state as { plugin: InlinePlugin }).plugin = {
+    manifest: { id: 'remote-sessions', version: '1.0.0', engines: { cyborg: '^1' }, commands: { 'remote-sessions.fs': { args: ['string', 'string', 'string'], callers: 'plugins' } } },
+    module: {
+      activate(ctx: PluginContext) {
+        ctx.commands.register('remote-sessions.fs', (resumeId, op, path) => {
+          state.calls.push({ resumeId: String(resumeId), op: String(op), path: String(path) });
+          if (op === 'list') return state.dirs.get(String(path)) ?? { error: 'нет каталога' };
+          if (op === 'status') return state.status.get(String(path)) ?? {};
+          if (op === 'branch') return state.branch.get(String(path)) ?? null;
+          return { error: `операция ${String(op)} не подставлена` };
+        });
+        return undefined;
+      },
+    },
+  };
+  return state;
 }
