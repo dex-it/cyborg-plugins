@@ -336,6 +336,7 @@ describe('сценарий S20: Markdown от открытия до закрыт
       button(m, 'save').click();
       t.kernel.answerDialog((await dialogOf(t, /изменён на диске/)).id, 'overwrite');
       await untilDom(() => readFileSync(file, 'utf8') === '# Проект\n\nТекст правки.\n', 'записано с согласия');
+      await untilDom(() => unsavedReports(m).at(-1) === 0, 'ответ записи получен, правка сохранена');
       button(m, 'done').click();
       await untilDom(() => editor.disposed && m.md.rendered.length >= 2, 'снова документ');
       assert.equal(m.md.rendered.at(-1)?.source, '# Проект\n\nТекст правки.\n');
