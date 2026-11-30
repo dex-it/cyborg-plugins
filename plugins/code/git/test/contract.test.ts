@@ -1,4 +1,4 @@
-// Плагин git как поставщик `cyborg.git` 1.1 и `cyborg.tree-decoration` 1.0: состав, права вызывающего (guard), версия, расширение интерфейса ядра членами из `contracts/`.
+// Плагин git как поставщик `cyborg.git` 1.2 и `cyborg.tree-decoration` 1.0: состав, права вызывающего (guard), версия, расширение интерфейса ядра членами из `contracts/`.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ import type { GitV11 } from '@cyborg-plugins/contracts';
 import type { InlinePlugin } from '@cyborg-harness/testing';
 import { repo, rig, PLUGIN_DIR } from './kit.ts';
 
-const MEMBERS = ['root', 'branch', 'status', 'headContent', 'branches', 'switch', 'remotes', 'files', 'onChange'] as const;
+const MEMBERS = ['root', 'branch', 'status', 'headContent', 'branches', 'switch', 'remotes', 'files', 'grep', 'changes', 'onChange'] as const;
 
 describe('плагин git', () => {
   it('проверка состава: манифест, файлы, правило импортов - без замечаний; права названы словами', async () => {
@@ -21,7 +21,7 @@ describe('плагин git', () => {
     assert.ok(report.permissions.some((p) => p.startsWith('запускает программы: git') && p.includes('запрещены флаги') && p.includes('--output')), report.permissions.join('; '));
   });
 
-  it('отдаёт cyborg.git 1.1 со всеми девятью членами и cyborg.tree-decoration 1.0; плагин из поставки активируется без записей об отказах', async () => {
+  it('отдаёт cyborg.git 1.2 со всеми одиннадцатью членами и cyborg.tree-decoration 1.0; плагин из поставки активируется без записей об отказах', async () => {
     using r = repo();
     await using t = await rig({ repos: [r.dir] });
     const trees = t.probe.contracts.all('cyborg.tree-decoration', 1).filter((p) => p.pluginId === 'git');
@@ -35,14 +35,14 @@ describe('плагин git', () => {
     await using t = await rig({ repos: [r.dir], probePermissions: {} });
     t.mark();
     const call = (member: string, ...rest: unknown[]) => (t.git as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[member]!(r.dir, ...rest);
-    for (const [member, rest] of [['root', []], ['branch', []], ['status', []], ['headContent', []], ['branches', []], ['switch', ['feature']], ['remotes', []], ['files', []]] as const) {
+    for (const [member, rest] of [['root', []], ['branch', []], ['status', []], ['headContent', []], ['branches', []], ['switch', ['feature']], ['remotes', []], ['files', []], ['grep', [{ query: 'x', regex: false, caseSensitive: false, wholeWord: false }]], ['changes', []]] as const) {
       await assert.rejects(call(member, ...rest), { code: 'PermissionDenied' }, member);
     }
     await assert.rejects(t.git.onChange(r.dir, () => undefined), { code: 'PermissionDenied' });
     await assert.rejects(t.tree.marks(r.dir), { code: 'PermissionDenied' });
     assert.deepEqual(t.since(), [], 'отказанные вызовы git не запускали');
     const denied = t.kernel.journal.flatMap((e) => (e.kind === 'denied' && e.pluginId === 'probe' ? [e.reason] : []));
-    assert.equal(denied.length, 10);
+    assert.equal(denied.length, 12);
     assert.ok(denied.every((reason) => reason === 'via-contract'), denied.join(', '));
     assert.equal(await t.kernel.callAs('probe', 'cyborg.git', 1, 'status', [r.dir]).catch((e: { code?: string }) => e.code), 'PermissionDenied');
   });
@@ -103,8 +103,8 @@ describe('плагин git', () => {
   it('карточка и манифест согласованы: версия контракта в манифесте и в коде одна', () => {
     const manifest = JSON.parse(readFileSync(path.join(PLUGIN_DIR, 'manifest.json'), 'utf8')) as { provides: Record<string, { version: string }> };
     const source = readFileSync(path.join(PLUGIN_DIR, 'index.ts'), 'utf8');
-    assert.equal(manifest.provides['cyborg.git']?.version, '1.1');
-    assert.match(source, /provide\('cyborg\.git', '1\.1'/);
+    assert.equal(manifest.provides['cyborg.git']?.version, '1.2');
+    assert.match(source, /provide\('cyborg\.git', '1\.2'/);
     assert.match(source, /provide\('cyborg\.tree-decoration', '1\.0'/);
   });
 });

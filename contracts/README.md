@@ -1,6 +1,6 @@
 # @cyborg-plugins/contracts
 
-Типы контрактов `cyborg.projects`, `cyborg.project-settings` и `cyborg.editor` и расширения `cyborg.sessions` 1.2 (`SessionsV12`) и `cyborg.git` 1.1 (`GitV11`). Только типы: `declare module '@cyborg-harness/contracts'` дополняет карту `Contracts`, кода в пакете нет.
+Типы контрактов `cyborg.projects`, `cyborg.project-settings` и `cyborg.editor` и расширения `cyborg.sessions` 1.2 (`SessionsV12`), `cyborg.git` 1.1 (`GitV11`) и `cyborg.git` 1.2 (`GitV12`). Только типы: `declare module '@cyborg-harness/contracts'` дополняет карту `Contracts`, кода в пакете нет.
 
 ## Типы временные
 
@@ -24,7 +24,7 @@ import type { ProjectInfo } from '@cyborg-plugins/contracts';
 | `cyborg.project-settings` 1 | many | `projects` | `trackers`, `remote-sessions` и другие | `section`, `load`, `validate`, `save`, `onChange` |
 | `cyborg.editor` 1 | one | `viewer` | `viewer` | `open`, `openWithValidation` |
 | `cyborg.sessions` 1.2 | one | `sessions` | `sessions` | `onChange`, `reveal` (типы ядра) и `create`, `send`, `paste`, `labels`, `setLabels`, `find`, `uses` (`SessionsV12`) |
-| `cyborg.git` 1.1 | one | `git` | `git` | `status`, `onChange` (типы ядра) и `root`, `branch`, `headContent`, `branches`, `switch`, `remotes`, `files` (`GitV11`) |
+| `cyborg.git` 1.2 | one | `git` | `git` | `status`, `onChange` (типы ядра), `root`, `branch`, `headContent`, `branches`, `switch`, `remotes`, `files` (`GitV11`) и `grep`, `changes` (`GitV12`, поиск) |
 
 Отличия от проектной модели `plugins/planned-contracts.json` и от каталога контрактов ядра:
 

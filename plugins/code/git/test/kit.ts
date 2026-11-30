@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, realpathSync, watch as watchFs, writeFileSync, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import type { GitStatus, PluginContext, Remote, TreeDecoration } from '@cyborg-harness/contracts';
-import type { GitV11, SessionsV12 } from '@cyborg-plugins/contracts';
+import type { GitV12, SessionsV12 } from '@cyborg-plugins/contracts';
 import type { OsEnvironment } from '@cyborg-harness/core';
 import { startKernel, type InlinePlugin, type StartKernelOptions, type TestKernel } from '@cyborg-harness/testing';
 import { fixtureRepo, toolbox, type FixtureRepo, type Toolbox } from '@cyborg-plugins/fixtures';
@@ -227,7 +227,7 @@ export interface Rig extends AsyncDisposable {
   /** Каталог не репозиторий (лежит в `workspace`): временный каталог набора. */
   readonly plain: string;
   /** `cyborg.git`, как его видит чужой плагин. */
-  readonly git: Remote<GitV11>;
+  readonly git: Remote<GitV12>;
   readonly tree: Remote<TreeDecoration>;
   readonly probe: PluginContext;
   readonly watches: Watches;
@@ -295,7 +295,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   await kernel.waitForJournal({ kind: 'activated', pluginId: 'git' });
   await kernel.waitForJournal({ kind: 'activated', pluginId: 'probe' });
   assert.ok(probe, 'probe не активирован');
-  const git = probe.contracts.get('cyborg.git', 1) as Remote<GitV11> | undefined;
+  const git = probe.contracts.get('cyborg.git', 1) as Remote<GitV12> | undefined;
   assert.ok(git, 'git не отдаёт cyborg.git');
   const tree = probe.contracts.all('cyborg.tree-decoration', 1).find((p) => p.pluginId === 'git')?.impl;
   assert.ok(tree, 'git не отдаёт cyborg.tree-decoration');
