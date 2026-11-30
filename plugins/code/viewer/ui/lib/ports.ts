@@ -53,3 +53,5 @@ export const isDark = (tokens: Readonly<Record<string, string>>): boolean => tok
 
 /** Файл показывается сравнением с HEAD, только если в HEAD он есть и отличается от рабочей версии (`FileViewer.read` ai-cyborg). */
 export const differsFromHead = (content: string, head: string | null): head is string => head !== null && head !== content;
+
+export const RUN_LABEL = '▶ Запустить в терминале';
