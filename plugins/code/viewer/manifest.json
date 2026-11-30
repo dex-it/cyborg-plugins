@@ -2,28 +2,257 @@
   "$schema": "../../../node_modules/@cyborg-harness/contracts/manifest.schema.json",
   "id": "viewer",
   "version": "1.0.0",
-  "engines": { "cyborg": "^1" },
-  "provides": { "cyborg.editor": "1.0" },
-  "optional": { "cyborg.git": "^1" },
-  "commands": {
-    "viewer.open": { "args": ["record"], "callers": "plugins", "guard": { "fs.read": "0.path" } },
-    "viewer.tabs": {},
-    "viewer.close-tab": { "args": ["string"] },
-    "viewer.read": { "args": ["string"] },
-    "viewer.head": { "args": ["string"] },
-    "viewer.open-url": { "args": ["string"] },
-    "viewer.open-system": { "args": ["string"] },
-    "viewer.validate": { "args": ["string", "any?"] }
+  "engines": {
+    "cyborg": "^1"
   },
-  "documents": { "file": { "area": "main", "order": 200 } },
+  "provides": {
+    "cyborg.editor": "1.0"
+  },
+  "optional": {
+    "cyborg.git": "^1"
+  },
+  "commands": {
+    "viewer.open": {
+      "args": [
+        "record"
+      ],
+      "callers": "plugins",
+      "guard": {
+        "fs.read": "0.path"
+      }
+    },
+    "viewer.tabs": {},
+    "viewer.close-tab": {
+      "args": [
+        "string"
+      ]
+    },
+    "viewer.read": {
+      "args": [
+        "string"
+      ]
+    },
+    "viewer.head": {
+      "args": [
+        "string"
+      ]
+    },
+    "viewer.open-url": {
+      "args": [
+        "string"
+      ]
+    },
+    "viewer.open-system": {
+      "args": [
+        "string"
+      ]
+    },
+    "viewer.validate": {
+      "args": [
+        "string",
+        "any?"
+      ]
+    },
+    "viewer.runnable": {
+      "args": [
+        "string"
+      ]
+    },
+    "viewer.run": {
+      "args": [
+        "string"
+      ]
+    }
+  },
+  "documents": {
+    "file": {
+      "area": "main",
+      "order": 200
+    }
+  },
   "permissions": {
-    "fs.read": ["workspace"],
-    "shell": ["workspace", "http:", "https:"]
+    "fs.read": [
+      "workspace"
+    ],
+    "shell": [
+      "workspace",
+      "http:",
+      "https:"
+    ],
+    "process": [
+      {
+        "program": "osascript",
+        "args": [
+          "-e",
+          "on run argv",
+          "-e",
+          "set cmd to \"exec\"",
+          "-e",
+          "repeat with a in argv",
+          "-e",
+          "set cmd to cmd & \" \" & quoted form of (a as text)",
+          "-e",
+          "end repeat",
+          "-e",
+          "tell application \"Terminal\"",
+          "-e",
+          "activate",
+          "-e",
+          "do script cmd",
+          "-e",
+          "end tell",
+          "-e",
+          "end run",
+          "/bin/sh",
+          "-c",
+          "unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_EXECPATH CLAUDE_CODE_SESSION_ATTENDED CLAUDE_CODE_SESSION_ID CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN CLAUDE_EFFORT CLAUDE_PID CYBORG_CWD CYBORG_MCP CYBORG_PLUGIN CYBORG_EVENTS CYBORG_SETTINGS CYBORG_MCP_TOKEN\ntrap : INT\ncd -- \"$1\" || { echo \"Каталог недоступен: $1\"; read -r _; exit 1; }\nshift\n\"$@\"\ncode=$?\necho\necho \"[Код выхода $code] Нажмите Enter, чтобы закрыть окно\"\nread -r _",
+          "cyborg-run"
+        ]
+      },
+      {
+        "program": "sh",
+        "args": [
+          "-c",
+          "p=$(command -v -- \"$1\") || exit 1; case \"$p\" in /*) ;; *) exit 1 ;; esac; readlink -f -- \"$p\" 2>/dev/null || printf \"%s\\n\" \"$p\"",
+          "cyborg-which"
+        ]
+      },
+      {
+        "program": "sh",
+        "args": [
+          "-c",
+          "test -x \"$1\"",
+          "cyborg-exec"
+        ]
+      },
+      {
+        "program": "sh",
+        "args": [
+          "-c",
+          "sha256sum -- \"$1\" 2>/dev/null || shasum -a 256 -- \"$1\"",
+          "cyborg-hash"
+        ]
+      },
+      {
+        "program": "x-terminal-emulator",
+        "args": [],
+        "env": [
+          "DISPLAY",
+          "WAYLAND_DISPLAY",
+          "XAUTHORITY",
+          "XDG_RUNTIME_DIR",
+          "DBUS_SESSION_BUS_ADDRESS"
+        ]
+      },
+      {
+        "program": "gnome-terminal",
+        "args": [],
+        "env": [
+          "DISPLAY",
+          "WAYLAND_DISPLAY",
+          "XAUTHORITY",
+          "XDG_RUNTIME_DIR",
+          "DBUS_SESSION_BUS_ADDRESS"
+        ]
+      },
+      {
+        "program": "konsole",
+        "args": [],
+        "env": [
+          "DISPLAY",
+          "WAYLAND_DISPLAY",
+          "XAUTHORITY",
+          "XDG_RUNTIME_DIR",
+          "DBUS_SESSION_BUS_ADDRESS"
+        ]
+      },
+      {
+        "program": "xfce4-terminal",
+        "args": [],
+        "env": [
+          "DISPLAY",
+          "WAYLAND_DISPLAY",
+          "XAUTHORITY",
+          "XDG_RUNTIME_DIR",
+          "DBUS_SESSION_BUS_ADDRESS"
+        ]
+      },
+      {
+        "program": "kitty",
+        "args": [],
+        "env": [
+          "DISPLAY",
+          "WAYLAND_DISPLAY",
+          "XAUTHORITY",
+          "XDG_RUNTIME_DIR",
+          "DBUS_SESSION_BUS_ADDRESS"
+        ]
+      },
+      {
+        "program": "alacritty",
+        "args": [],
+        "env": [
+          "DISPLAY",
+          "WAYLAND_DISPLAY",
+          "XAUTHORITY",
+          "XDG_RUNTIME_DIR",
+          "DBUS_SESSION_BUS_ADDRESS"
+        ]
+      },
+      {
+        "program": "wezterm",
+        "args": [],
+        "env": [
+          "DISPLAY",
+          "WAYLAND_DISPLAY",
+          "XAUTHORITY",
+          "XDG_RUNTIME_DIR",
+          "DBUS_SESSION_BUS_ADDRESS"
+        ]
+      },
+      {
+        "program": "foot",
+        "args": [],
+        "env": [
+          "DISPLAY",
+          "WAYLAND_DISPLAY",
+          "XAUTHORITY",
+          "XDG_RUNTIME_DIR",
+          "DBUS_SESSION_BUS_ADDRESS"
+        ]
+      },
+      {
+        "program": "xterm",
+        "args": [],
+        "env": [
+          "DISPLAY",
+          "WAYLAND_DISPLAY",
+          "XAUTHORITY",
+          "XDG_RUNTIME_DIR",
+          "DBUS_SESSION_BUS_ADDRESS"
+        ]
+      }
+    ],
+    "env": [
+      "SHELL",
+      "DISPLAY",
+      "WAYLAND_DISPLAY",
+      "XAUTHORITY",
+      "XDG_RUNTIME_DIR",
+      "DBUS_SESSION_BUS_ADDRESS"
+    ]
   },
   "ui": {
     "views": {
-      "main": { "module": "./ui/main.js", "area": "main", "order": 200 },
-      "editor": { "module": "./ui/editor.js", "area": "modal" }
+      "main": {
+        "module": "./ui/main.js",
+        "area": "main",
+        "order": 200
+      },
+      "editor": {
+        "module": "./ui/editor.js",
+        "area": "modal"
+      }
     },
     "inlineStyles": true
   }

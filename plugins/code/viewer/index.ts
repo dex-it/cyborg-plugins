@@ -2,16 +2,24 @@ import type { PluginContext, PluginModule, Remote } from '@cyborg-harness/contra
 import type { Editor, EditRequest, EditResult, GitV11 } from '@cyborg-plugins/contracts';
 import type { EditorData, ReadReply, TabInfo, ViewMessage } from './protocol.ts';
 import { readTextLimited } from './read.ts';
+import { RunApprovals } from './run-approvals.ts';
+import { createRunner, type RunReply } from './run-file.ts';
+import { hostOf, showNotRun } from './run-host.ts';
 import { checkJson } from './schema.ts';
 import { baseName, cleanPath, lineOf } from './text.ts';
 
 // Просмотр файлов: вкладки-документы с Monaco только на чтение, сравнение с HEAD (через `cyborg.git`), переход к строке, ссылки; окно редактора для `cyborg.editor`.
-// Основа - `src/renderer/viewer.ts` и `fs:read` ai-cyborg, пилоты `viewer` и `editor` ядра. Запуск файла (фича 18) - отдельный шаг (M-10, часть 2).
+// Основа - `src/renderer/viewer.ts` и `fs:read` ai-cyborg, пилоты `viewer` и `editor` ядра. Запуск файла из просмотра (фича 18) - `run-file.ts`.
 
 /** Соответствие каналов владельца в ai-cyborg и команд плагина; проверяется тестом. */
 export const CHANNELS = {
   'fs:read': 'viewer.read',
+  'file:runnable': 'viewer.runnable',
+  'file:run': 'viewer.run',
 } as const;
+
+/** Файл одобрений запуска в каталоге данных плагина (`userData/run-approvals.json` ai-cyborg). */
+export const APPROVALS_FILE = 'run-approvals.json';
 
 const FILE = 'file';
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -108,6 +116,33 @@ const plugin: PluginModule = {
     ctx.commands.register('viewer.open-system', async (file) => {
       if (typeof ctx.os.shell?.openPath !== 'function') throw new Error('viewer.open-system: нет права shell');
       await ctx.os.shell.openPath(cleanPath(file, 'viewer.open-system'));
+    });
+
+    // Запуск файла (фича 18): оба канала принимают только путь (FR-18009), остальное решает плагин. Команды закрыты другим плагинам: запускает человек из вида.
+    const runner = ctx.os.process === undefined ? undefined : createRunner(hostOf(ctx));
+    const approvalsPath = `${ctx.os.paths.data}/${APPROVALS_FILE}`;
+    const approvals = new RunApprovals(
+      {
+        read: () => fs.readText(approvalsPath).catch(() => undefined),
+        write: async (text) => {
+          await fs.mkdir(ctx.os.paths.data);
+          await fs.writeText(approvalsPath, text);
+        },
+      },
+      (message) => ctx.log(message, 'warn'),
+    );
+    ctx.commands.register('viewer.runnable', async (file): Promise<boolean> => (runner === undefined ? false : runner.runnable(file)));
+    // Ошибка ответа и исключение показываются окном «Файл не запущен» (FR-18008); успех и отмена окна не просят.
+    ctx.commands.register('viewer.run', async (file): Promise<RunReply> => {
+      if (runner === undefined) return { error: 'Запуск файла недоступен: нет права process' };
+      let reply: RunReply;
+      try {
+        reply = await runner.run(file, approvals);
+      } catch (error) {
+        reply = { error: messageOf(error) };
+      }
+      if ('error' in reply) await showNotRun(ctx, reply.error);
+      return reply;
     });
 
     // Проверка текста окна редактора: владелец схемы - вызвавший, проверяет плагин (вид схему не разбирает).
