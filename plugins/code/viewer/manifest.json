@@ -42,6 +42,12 @@
         "number"
       ]
     },
+    "viewer.image": {
+      "args": [
+        "string",
+        "string"
+      ]
+    },
     "viewer.root": {
       "args": [
         "string"

@@ -32,6 +32,8 @@ export interface MdPaneDeps {
   readonly ask: (spec: AskDialog) => Promise<string | undefined>;
   /** Ссылка документа на сайт или файл: куда её вести, решает вид. */
   readonly open: (link: Exclude<MdLink, { kind: 'anchor' | 'none' }>) => void;
+  /** Локальная картинка документа: адрес `data:` по абсолютному пути. */
+  readonly image: (path: string) => Promise<string>;
   /** Несохранённая правка появилась или исчезла. */
   readonly dirtyChanged: () => void;
   /** Ошибка, которую показывает строка вида. */
@@ -140,7 +142,7 @@ export class MarkdownPane {
       this.code = undefined;
       const scroll = this.doc?.node.scrollTop ?? 0;
       this.doc?.dispose();
-      const doc = this.deps.kit.render(this.base, { path, root: this.root ?? dirOf(path), onLink: (link) => this.deps.open(link) });
+      const doc = this.deps.kit.render(this.base, { path, root: this.root ?? dirOf(path), onLink: (link) => this.deps.open(link), image: this.deps.image });
       body.replaceChildren(doc.node);
       doc.node.scrollTop = scroll;
       this.doc = doc;

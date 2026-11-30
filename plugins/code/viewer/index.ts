@@ -1,6 +1,7 @@
 import type { PluginContext, PluginModule, Remote } from '@cyborg-harness/contracts';
 import type { Editor, EditRequest, EditResult, GitV11 } from '@cyborg-plugins/contracts';
-import type { EditorData, ReadReply, TabInfo, ViewMessage, WriteReply } from './protocol.ts';
+import { sendImage } from './image.ts';
+import type { EditorData, ImageReply, ReadReply, TabInfo, ViewMessage, WriteReply } from './protocol.ts';
 import { readTextLimited } from './read.ts';
 import { RunApprovals } from './run-approvals.ts';
 import { createRunner, type RunReply } from './run-file.ts';
@@ -11,7 +12,7 @@ import { writeMarkdown } from './write-file.ts';
 
 // Просмотр файлов: вкладки-документы с Monaco только на чтение, сравнение с HEAD (через `cyborg.git`), переход к строке, ссылки; окно редактора для `cyborg.editor`.
 // Основа - `src/renderer/viewer.ts` и `fs:read` ai-cyborg, пилоты `viewer` и `editor` ядра. Запуск файла из просмотра (фича 18) - `run-file.ts`.
-// Markdown (фича 16): рендер и правка живут в виде, запись существующего `.md` - `viewer.write` (`write-file.ts`), число несохранённых правок - `viewer.unsaved`.
+// Markdown (фича 16): рендер и правка живут в виде, запись существующего `.md` - `viewer.write` (`write-file.ts`), число несохранённых правок - `viewer.unsaved` (в `ctx.window.setUnsaved`), локальные картинки - `viewer.image` (`image.ts`).
 
 /** Соответствие каналов владельца в ai-cyborg и команд плагина; проверяется тестом. */
 export const CHANNELS = {
@@ -26,6 +27,8 @@ export const CHANNELS = {
 export const APPROVALS_FILE = 'run-approvals.json';
 
 const FILE = 'file';
+/** Предел числа несохранённого у ядра (`ctx.window.setUnsaved`). */
+const MAX_UNSAVED = 10_000;
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -97,14 +100,20 @@ const plugin: PluginModule = {
       const checked = typeof spec.file === 'string' ? { ...spec, file: cleanPath(spec.file, 'viewer.write') } : spec;
       return serial(() => writeMarkdown(fs, checked));
     });
-    // Канал `edits:unsaved` (`on`, FR-16006): вид сообщает, сколько файлов с несохранённой правкой. Число хранит главная часть; вопрос при закрытии окна задаёт ядро (слой диалогов),
-    // но способа остановить закрытие у плагина сегодня нет (задача ядра в описании PR), поэтому до неё закрытие записывается в журнал.
-    let unsaved = 0;
-    ctx.commands.register('viewer.unsaved', (count): number => {
-      unsaved = typeof count === 'number' && Number.isInteger(count) && count > 0 ? count : 0;
-      return unsaved;
+    // Канал `edits:unsaved` (`on`, FR-16006): вид сообщает, сколько файлов с несохранённой правкой, главная часть передаёт число ядру (`ctx.window.setUnsaved`), и ядро при закрытии окна,
+    // выходе и смене воркспейса спрашивает человека. Выгрузка плагина и перезапуск хоста счёт снимают: при подъёме вид просят сообщить число заново (`resync`).
+    // Ядро без `setUnsaved` (старше rc.4) число только запоминает.
+    ctx.commands.register('viewer.unsaved', async (count): Promise<number> => {
+      const n = typeof count === 'number' && Number.isInteger(count) && count > 0 ? Math.min(count, MAX_UNSAVED) : 0;
+      if (typeof ctx.window.setUnsaved === 'function') await ctx.window.setUnsaved(n);
+      return n;
     });
-    ctx.subscriptions.add(ctx.system.onBeforeQuit(() => void (unsaved > 0 && ctx.log(`окно закрывается, файлов с несохранённой правкой: ${String(unsaved)}`, 'warn'))));
+    tell({ type: 'resync' });
+    // Картинка документа (FR-16002): путь уже посчитан видом внутри дерева документа, право читать его проверяет шлюз. Куски идут сообщениями, ответ - их число.
+    ctx.commands.register('viewer.image', (file, id): Promise<ImageReply> => {
+      if (typeof id !== 'string' || id === '' || id.length > 64) throw new Error('viewer.image: нужен идентификатор строкой');
+      return sendImage(fs, (message) => channel.post(message), cleanPath(file, 'viewer.image'), id);
+    });
     // Корень дерева файла для ссылок документа: корень репозитория по `cyborg.git`, без него - каталог файла.
     ctx.commands.register('viewer.root', async (file): Promise<string> => {
       const path = cleanPath(file, 'viewer.root');

@@ -66,6 +66,8 @@ export interface MdOptions {
   readonly path: string;
   readonly root: string;
   readonly onLink: (link: Exclude<MdLink, { kind: 'anchor' | 'none' }>) => void;
+  /** Адрес `data:` локальной картинки по абсолютному пути (читает главная часть); без него и при отказе - рамка с подписью. */
+  readonly image?: (path: string) => Promise<string>;
 }
 
 /** Отрисованный документ Markdown: готовый узел для вставки в окно. */

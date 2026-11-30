@@ -17,8 +17,18 @@ export interface TabInfo {
   readonly line?: number;
 }
 
-/** Сообщение главной части виду `main`: что-то изменилось, вид просит `viewer.tabs`; `reveal` - показать вкладку документа. */
-export type ViewMessage = { readonly type: 'tabs' } | { readonly type: 'reveal'; readonly doc: string };
+/** Ответ `viewer.image`: число кусков, которые уйдут сообщениями `image`, либо причина, по которой картинки нет. */
+export type ImageReply = { readonly chunks: number } | { readonly error: string };
+
+/**
+ * Сообщение главной части виду `main`: что-то изменилось, вид просит `viewer.tabs`; `reveal` - показать вкладку документа; `resync` - плагин поднят заново и ядро числа
+ * несохранённого не знает, вид сообщает его снова; `image` - кусок адреса картинки (`index` из `count`, куски одной картинки склеиваются по `id`).
+ */
+export type ViewMessage =
+  | { readonly type: 'tabs' }
+  | { readonly type: 'reveal'; readonly doc: string }
+  | { readonly type: 'resync' }
+  | { readonly type: 'image'; readonly id: string; readonly index: number; readonly count: number; readonly part: string };
 
 /** Замечание проверки текста редактора: строка и столбец с единицы. */
 export interface Problem {

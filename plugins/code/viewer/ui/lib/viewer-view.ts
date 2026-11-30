@@ -2,12 +2,15 @@ import type { Disposable, UiContext } from '@cyborg-harness/contracts';
 import type { ReadReply, TabInfo, ViewMessage } from '../../protocol.ts';
 import { isMarkdown } from '../../md-links.ts';
 import { cy, el } from './dom.ts';
+import { imageLoader } from './images.ts';
 import { MarkdownPane } from './md-pane.ts';
 import { isDark, RUN_LABEL, type CodeFactory, type CodeView, type MarkdownKit } from './ports.ts';
 
 // Вид «Просмотр»: вкладки файлов, каждая - Monaco только на чтение; изменённый против HEAD файл показан сравнением в одной колонке. Данные у главной части (`viewer.read`, `viewer.head`):
 // вид только рисует. Файлы Markdown (фича 16) ведёт `MarkdownPane`: документ, сравнение, правка по кнопке, вопросы при конфликте с диском и при закрытии вкладки. Содержимое перечитывается при каждом показе вкладки (`FileViewer.load` ai-cyborg), переход к строке ждёт, пока в редакторе появится содержимое.
 
+/** Сколько раз повторять отказ `viewer.unsaved` (паузы 50 мс, 100 мс, ... - около шести секунд). */
+const UNSAVED_RETRIES = 7;
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 interface Pane {
@@ -66,6 +69,7 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
   };
   const clearFail = (): void => void (error.hidden = true);
   const run = <T>(command: string, ...args: unknown[]): Promise<T> => ctx.commands.run(command, ...args) as Promise<T>;
+  const images = imageLoader(run);
 
   /** Кнопка запуска у активной вкладки: только по ответу главной части; отказ команды кнопку не показывает. Ответ на прежнюю вкладку отбрасывается. */
   let runTicket = 0;
@@ -103,7 +107,16 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
     const count = [...panes.values()].filter((p) => p.md?.dirty).length + [...limbo].filter((m) => m.dirty).length;
     if (count === reported) return;
     reported = count;
-    void run('viewer.unsaved', count).catch(() => undefined);
+    sendUnsaved(count, 0);
+  }
+  /** Главная часть может быть не активна (поднимается после перезапуска): отказ повторяем с нарастающей паузой, пока число то же. */
+  function sendUnsaved(count: number, attempt: number): void {
+    run('viewer.unsaved', count).catch(() => {
+      if (attempt >= UNSAVED_RETRIES) return;
+      setTimeout(() => {
+        if (!disposed && reported === count) sendUnsaved(count, attempt + 1);
+      }, 50 * 2 ** attempt);
+    });
   }
   const onDirty = (): void => {
     if (disposed) return;
@@ -127,6 +140,7 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
       run,
       ask: (spec) => ctx.dialogs.show(spec),
       open: openLink,
+      image: images.load,
       dirtyChanged: onDirty,
       fail,
       saveKey: 'Ctrl/Cmd+S',
@@ -255,7 +269,12 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
   const subs: Disposable[] = [
     ctx.channel.onMessage((message) => {
       const m = message as ViewMessage;
-      if (m.type === 'reveal') queued(m.doc);
+      if (images.accept(m)) return;
+      // Плагин поднят заново и числа не знает: повторяем своё.
+      if (m.type === 'resync') {
+        reported = -1;
+        reportUnsaved();
+      } else if (m.type === 'reveal') queued(m.doc);
       else if (m.type === 'tabs') queued();
     }),
     ctx.theme.onChange((tokens) => {
@@ -277,6 +296,7 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
   return {
     dispose() {
       disposed = true;
+      images.dispose();
       for (const s of subs) s.dispose();
       for (const p of panes.values()) {
         p.code?.dispose();
