@@ -55,7 +55,15 @@ export interface AgentDeps {
   /** Окружение процесса ssh из названного в правиле `launch` (`SSH_AUTH_SOCK`). */
   env(): Promise<Record<string, string>>;
   /** Привязывает удалённую сессию к вкладке `sessions`: токен MCP демона принимается вместо выданного. Нет `cyborg.sessions` 1.3 - false. */
-  adopt(sessionId: string, binding: { host: string; sid: string; token: string }): Promise<boolean>;
+  adopt(
+    sessionId: string,
+    binding: {
+      host: string;
+      sid: string;
+      token: string;
+      roots?: readonly string[];
+    },
+  ): Promise<boolean>;
   log?(message: string, level?: 'warn'): void;
   pollMs?: number;
   /** Куда записывать связь вкладок с хостом. */
@@ -108,7 +116,14 @@ export function makeAgent(deps: AgentDeps): Agent {
         await deps.service.wakeSession(host, target.sid, (item.dirs as string[] | undefined) ?? [], String(item.cwd), token);
         fromEnd = false;
       }
-      tracked.set(request.sessionId, { host: target.alias, sid: target.sid, fromEnd });
+      // Каталоги клонов на хосте (рабочий первым): `sessions` отдаёт их в `SessionInfo.remote.roots` (cyborg.sessions 1.4).
+      const cwd = String(item.cwd);
+      const roots = [cwd, ...(Array.isArray(item.clones) ? (item.clones as string[]) : []).filter((r) => r !== cwd)];
+      tracked.set(request.sessionId, {
+        host: target.alias,
+        sid: target.sid,
+        fromEnd,
+      });
       const remote = `sh .cyborg/agentd/${deps.bundle().version}/client.sh attach ${target.sid} ${deps.instance}`;
       const env = await deps.env();
       // Туннель MCP (FR-17007): `ssh -R` выводит сервер `sessions` на сокет хоста, демон гонит туда запросы агента. Токен удалённой сессии выбрал демон:
@@ -120,7 +135,16 @@ export function makeAgent(deps: AgentDeps): Agent {
       const upstream = `${host.home}/.cyborg/run/mcp-${id}.sock`;
       const fwd = `${host.home}/.cyborg/run/fwd-${id}.sock`;
       if (request.tools && token !== undefined && port > 0 && port < 65536 && new TextEncoder().encode(upstream).length <= SUN_PATH_MAX) {
-        if (await deps.adopt(request.sessionId, { host: target.alias, sid: target.sid, token }).catch((error: unknown) => (deps.log?.(`токен MCP удалённой сессии не принят: ${String(error)}`, 'warn'), false))) {
+        if (
+          await deps
+            .adopt(request.sessionId, {
+              host: target.alias,
+              sid: target.sid,
+              token,
+              roots,
+            })
+            .catch((error: unknown) => (deps.log?.(`токен MCP удалённой сессии не принят: ${String(error)}`, 'warn'), false))
+        ) {
           return {
             program: 'ssh',
             args: [...SSH_PTY_PINNED.slice(0, -1), '-R', `${upstream}:127.0.0.1:${String(port)}`, '--', target.alias, `${remote} --fwd=${fwd} --upstream=${upstream} --mcp-port=${String(port)}`],

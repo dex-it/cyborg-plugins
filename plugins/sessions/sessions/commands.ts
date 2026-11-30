@@ -34,6 +34,8 @@ export function registerCommands(ctx: PluginContext, registry: Registry, launche
     return launcher.open(parse(raw, false)).then((result) => (opened(result.sessionId), result));
   });
   ctx.commands.register('sessions.resume', (raw) => launcher.open(parse(raw, true)).then((result) => (opened(result.sessionId), result)));
+  // Вид сообщил, какую вкладку человек выбрал (или `null`: вкладок нет): это `cyborg.sessions.active`. Команда своя, чужим плагинам закрыта.
+  ctx.commands.register('sessions.active', (doc) => registry.setActive(typeof doc === 'string' ? (registry.byDoc(doc)?.sessionId ?? null) : null));
   ctx.commands.register('sessions.kill', (id) => input.kill(id));
   ctx.commands.register('sessions.write', (id, data) => input.write(id, data));
   ctx.commands.register('sessions.resize', (id, cols, rows) => input.resize(id, cols, rows));

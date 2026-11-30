@@ -1,13 +1,6 @@
-import type {
-  Disposable,
-  OsFs,
-  Remote,
-  TreeDecoration,
-  TreeMark,
-  TreeMarkKind,
-} from "@cyborg-harness/contracts";
-import { HIDDEN, isCode, listDir, sortEntries, type Entry } from "./listing.ts";
-import type { Mark, RootView, ViewEntry } from "./protocol.ts";
+import type { Disposable, OsFs, Remote, TreeDecoration, TreeMark, TreeMarkKind } from '@cyborg-harness/contracts';
+import { HIDDEN, isCode, listDir, sortEntries, type Entry } from './listing.ts';
+import type { Mark, RootView, ViewEntry } from './protocol.ts';
 
 // Живое дерево одной области (проект или сессия): корни, раскрытые каталоги, слежение и отметки. Основа - пилот PL-04 ядра (`playground/plugins/files`): дерево строится по `fs.list`,
 // обновляется по именам из `fs.watch` (stat на каждое известное имя, list каталога - когда имя незнакомо или имён слишком много) и не опрашивает ничего: без событий плагин не делает ни одного вызова.
@@ -23,15 +16,13 @@ export const RELIST_AT = 64;
 export const STORM_NAMES = 16;
 export const RESYNC_QUIET_MS = 300;
 
-const hidden = (name: string): boolean =>
-  name.split("/").some((segment) => HIDDEN.has(segment));
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
+const hidden = (name: string): boolean => name.split('/').some((segment) => HIDDEN.has(segment));
+const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const parentOf = (path: string): string => {
-  const i = path.lastIndexOf("/");
-  return i < 0 ? "" : path.slice(0, i);
+  const i = path.lastIndexOf('/');
+  return i < 0 ? '' : path.slice(0, i);
 };
-const baseOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+const baseOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
 export interface RootSpec {
   readonly path: string;
@@ -46,11 +37,7 @@ export interface ScopeState {
   /** Корни, которые область уже видела: первый корень раскрыт, остальные свёрнуты, дальше выбор человека. */
   readonly seen: Set<string>;
 }
-export const newScopeState = (): ScopeState => ({
-  expanded: new Set(),
-  collapsed: new Set(),
-  seen: new Set(),
-});
+export const newScopeState = (): ScopeState => ({ expanded: new Set(), collapsed: new Set(), seen: new Set() });
 
 export interface Provider {
   readonly pluginId: string;
@@ -59,7 +46,7 @@ export interface Provider {
 
 export interface LiveDeps {
   readonly fs: OsFs;
-  log(message: string, level?: "info" | "warn"): void;
+  log(message: string, level?: 'info' | 'warn'): void;
   /** Поставщики отметок на сейчас (`cyborg.tree-decoration`, кратность many). */
   providers(): readonly Provider[];
   /** Ветка корня; не git, нет `cyborg.git` или он не ответил - `null`. */
@@ -103,14 +90,7 @@ interface Node {
   work: Promise<unknown>;
 }
 
-const STRENGTH: readonly TreeMarkKind[] = [
-  "conflict",
-  "untracked",
-  "added",
-  "renamed",
-  "deleted",
-  "modified",
-];
+const STRENGTH: readonly TreeMarkKind[] = ['conflict', 'untracked', 'added', 'renamed', 'deleted', 'modified'];
 
 export interface Live {
   readonly counters: Counters;
@@ -139,15 +119,7 @@ export function createLive(deps: LiveDeps): Live {
   const roots = new Map<string, Rt>();
   let order: string[] = [];
   const nodes = new Map<string, Node>();
-  const counters: Counters = {
-    list: 0,
-    stat: 0,
-    batches: 0,
-    relists: 0,
-    markRuns: 0,
-    resyncs: 0,
-    lastBatchAt: 0,
-  };
+  const counters: Counters = { list: 0, stat: 0, batches: 0, relists: 0, markRuns: 0, resyncs: 0, lastBatchAt: 0 };
   let state: ScopeState = newScopeState();
   let version = 0;
   let disposed = false;
@@ -163,64 +135,44 @@ export function createLive(deps: LiveDeps): Live {
     if (!disposed) deps.changed();
   };
 
-  const rel = (rt: Rt, path: string): string =>
-    path === rt.spec.path ? "" : path.slice(rt.spec.path.length + 1);
+  const rel = (rt: Rt, path: string): string => (path === rt.spec.path ? '' : path.slice(rt.spec.path.length + 1));
   const rootOf = (path: string): Rt | undefined => {
     let best: Rt | undefined;
     for (const rt of roots.values()) {
       const p = rt.spec.path;
-      if (
-        (path === p || path.startsWith(`${p}/`)) &&
-        (best === undefined || p.length > best.spec.path.length)
-      )
-        best = rt;
+      if ((path === p || path.startsWith(`${p}/`)) && (best === undefined || p.length > best.spec.path.length)) best = rt;
     }
     return best;
   };
   const collapsed = (rt: Rt): boolean => state.collapsed.has(rt.spec.path);
 
   function dropSubtree(dir: string): void {
-    for (const path of [...nodes.keys()])
-      if (path === dir || path.startsWith(`${dir}/`)) nodes.delete(path);
+    for (const path of [...nodes.keys()]) if (path === dir || path.startsWith(`${dir}/`)) nodes.delete(path);
   }
 
   // --- отметки ---
 
-  function markOf(rt: Rt, path: string, kind: Entry["kind"]): Mark | null {
+  function markOf(rt: Rt, path: string, kind: Entry['kind']): Mark | null {
     const r = rel(rt, path);
     const own = rt.marks.get(r);
     if (own !== undefined) return own;
     // Всё внутри неотслеживаемого каталога не отслеживается тоже: git называет только каталог.
-    for (let p = parentOf(r); p !== ""; p = parentOf(p))
-      if (rt.marks.get(p) === "untracked") return "untracked";
-    if (kind === "dir" && rt.changedDirs.has(r)) return "changed";
+    for (let p = parentOf(r); p !== ''; p = parentOf(p)) if (rt.marks.get(p) === 'untracked') return 'untracked';
+    if (kind === 'dir' && rt.changedDirs.has(r)) return 'changed';
     return null;
   }
 
   function entriesOf(node: Node): ViewEntry[] {
-    const out: ViewEntry[] = [...sortEntries(node.entries.values())].map(
-      (e) => [
-        e.name,
-        e.kind,
-        markOf(node.rt, `${node.dir}/${e.name}`, e.kind),
-        e.link === true,
-      ],
-    );
+    const out: ViewEntry[] = [...sortEntries(node.entries.values())].map((e) => [e.name, e.kind, markOf(node.rt, `${node.dir}/${e.name}`, e.kind), e.link === true]);
     // Удалённый файл на диске уже не виден, но в дереве его надо показать (ai-cyborg, `renderDir`).
     const relDir = rel(node.rt, node.dir);
     const extra: ViewEntry[] = [];
     for (const [path, kind] of node.rt.marks) {
-      if (kind !== "deleted" || parentOf(path) !== relDir) continue;
+      if (kind !== 'deleted' || parentOf(path) !== relDir) continue;
       const name = baseOf(path);
-      if (!node.entries.has(name)) extra.push([name, "file", "deleted", false]);
+      if (!node.entries.has(name)) extra.push([name, 'file', 'deleted', false]);
     }
-    return extra.length === 0
-      ? out
-      : [...out, ...extra].sort(
-          (a, b) =>
-            Number(b[1] === "dir") - Number(a[1] === "dir") ||
-            a[0].localeCompare(b[0]),
-        );
+    return extra.length === 0 ? out : [...out, ...extra].sort((a, b) => Number(b[1] === 'dir') - Number(a[1] === 'dir') || a[0].localeCompare(b[0]));
   }
 
   function views(): RootView[] {
@@ -228,13 +180,8 @@ export function createLive(deps: LiveDeps): Live {
       const rt = roots.get(path);
       if (rt === undefined) return [];
       const shown: Record<string, ViewEntry[]> = {};
-      for (const node of nodes.values())
-        if (node.rt === rt) shown[node.dir] = entriesOf(node);
-      const notice =
-        rt.lost ??
-        (rt.watchError !== undefined && !collapsed(rt)
-          ? `слежение не открыто: ${rt.watchError}`
-          : undefined);
+      for (const node of nodes.values()) if (node.rt === rt) shown[node.dir] = entriesOf(node);
+      const notice = rt.lost ?? (rt.watchError !== undefined && !collapsed(rt) ? `слежение не открыто: ${rt.watchError}` : undefined);
       return [
         {
           path,
@@ -269,9 +216,7 @@ export function createLive(deps: LiveDeps): Live {
       try {
         do {
           rt.queue.again = false;
-          await refreshMarks(rt).catch((error: unknown) =>
-            deps.log(`отметки ${rt.spec.path}: ${message(error)}`, "warn"),
-          );
+          await refreshMarks(rt).catch((error: unknown) => deps.log(`отметки ${rt.spec.path}: ${message(error)}`, 'warn'));
         } while (asked(rt));
       } finally {
         rt.queue.running = false;
@@ -289,13 +234,9 @@ export function createLive(deps: LiveDeps): Live {
       (async () => {
         const add = (list: readonly TreeMark[]): void => {
           for (const m of list) {
-            const path = m.path.replace(/\/$/, "");
+            const path = m.path.replace(/\/$/, '');
             const old = next.get(path);
-            if (
-              old === undefined ||
-              STRENGTH.indexOf(m.kind) < STRENGTH.indexOf(old)
-            )
-              next.set(path, m.kind);
+            if (old === undefined || STRENGTH.indexOf(m.kind) < STRENGTH.indexOf(old)) next.set(path, m.kind);
           }
         };
         // Корень удалённого клона: статус читает хост (поставщики отметок ходят в локальный git, путь хоста им закрыт шлюзом).
@@ -304,7 +245,7 @@ export function createLive(deps: LiveDeps): Live {
           try {
             add(await remote);
           } catch (error) {
-            deps.log(`отметки клона ${at}: ${message(error)}`, "warn");
+            deps.log(`отметки клона ${at}: ${message(error)}`, 'warn');
           }
           return;
         }
@@ -312,22 +253,15 @@ export function createLive(deps: LiveDeps): Live {
           try {
             add(await provider.impl.marks(at));
           } catch (error) {
-            deps.log(
-              `отметки от ${provider.pluginId}: ${message(error)}`,
-              "warn",
-            );
+            deps.log(`отметки от ${provider.pluginId}: ${message(error)}`, 'warn');
           }
         }
       })(),
     ]);
     if (roots.get(at) !== rt) return;
     const dirs = new Set<string>();
-    for (const path of next.keys())
-      for (let p = parentOf(path); p !== ""; p = parentOf(p)) dirs.add(p);
-    const same =
-      next.size === rt.marks.size &&
-      [...next].every(([p, k]) => rt.marks.get(p) === k) &&
-      rt.branch === branch;
+    for (const path of next.keys()) for (let p = parentOf(path); p !== ''; p = parentOf(p)) dirs.add(p);
+    const same = next.size === rt.marks.size && [...next].every(([p, k]) => rt.marks.get(p) === k) && rt.branch === branch;
     rt.marks = next;
     rt.changedDirs = dirs;
     rt.branch = branch;
@@ -348,15 +282,13 @@ export function createLive(deps: LiveDeps): Live {
     let changed = false;
     for (const [name, e] of node.entries) {
       const now = next.get(name);
-      if (now !== undefined && now.kind === e.kind && now.link === e.link)
-        continue;
+      if (now !== undefined && now.kind === e.kind && now.link === e.link) continue;
       changed = true;
       dropSubtree(`${node.dir}/${name}`);
     }
     for (const [name, e] of next) {
       const was = node.entries.get(name);
-      if (was === undefined || was.kind !== e.kind || was.link !== e.link)
-        changed = true;
+      if (was === undefined || was.kind !== e.kind || was.link !== e.link) changed = true;
     }
     node.entries.clear();
     for (const [name, e] of next) node.entries.set(name, e);
@@ -371,24 +303,18 @@ export function createLive(deps: LiveDeps): Live {
     counters.stat++;
     try {
       const st = await fs.stat(path);
-      if (
-        known.link === true ||
-        known.kind === "link" ||
-        known.kind === "other" ||
-        st.kind === known.kind
-      )
-        return false;
+      if (known.link === true || known.kind === 'link' || known.kind === 'other' || st.kind === known.kind) return false;
       node.entries.set(name, { name, kind: st.kind });
       dropSubtree(path);
       return true;
     } catch (error) {
-      if (isCode(error, "NotFound")) {
+      if (isCode(error, 'NotFound')) {
         node.entries.delete(name);
         dropSubtree(path);
         return true;
       }
       // Нет прав: имя остаётся таким, каким его показал list.
-      if (isCode(error, "PermissionDenied")) return false;
+      if (isCode(error, 'PermissionDenied')) return false;
       throw error;
     }
   }
@@ -399,33 +325,15 @@ export function createLive(deps: LiveDeps): Live {
     let changed = false;
     const before = node.entries.size;
     try {
-      if (shown.length > RELIST_AT || shown.some((n) => !node.entries.has(n)))
-        changed = await relist(node);
-      else
-        for (const name of shown)
-          changed = (await restat(node, name)) || changed;
+      if (shown.length > RELIST_AT || shown.some((n) => !node.entries.has(n))) changed = await relist(node);
+      else for (const name of shown) changed = (await restat(node, name)) || changed;
     } catch (error) {
       // Каталог узла исчез раньше, чем дошло событие о его имени у родителя: родитель перечитает и забудет узел.
-      if (
-        isCode(error, "NotFound") &&
-        (await fs.stat(node.dir).then(
-          () => false,
-          () => true,
-        ))
-      )
-        return onNodeGone(node);
+      if (isCode(error, 'NotFound') && (await fs.stat(node.dir).then(() => false, () => true))) return onNodeGone(node);
       throw error;
     }
     // Имена ушли из узла не потому ли, что исчез сам каталог (ОС назвала только имена внутри него)? Проверка - один stat и только когда записей стало меньше.
-    if (
-      changed &&
-      node.entries.size < before &&
-      (await fs.stat(node.dir).then(
-        () => false,
-        (e: unknown) => isCode(e, "NotFound"),
-      ))
-    )
-      return onNodeGone(node);
+    if (changed && node.entries.size < before && (await fs.stat(node.dir).then(() => false, (e: unknown) => isCode(e, 'NotFound')))) return onNodeGone(node);
     if (changed) bump();
   }
 
@@ -434,36 +342,28 @@ export function createLive(deps: LiveDeps): Live {
    * имя прямого ребёнка узла разбирает узел; глубже последнего раскрытого узла дерево ничего не показывает, но если узел не знает первого каталога на пути,
    * он перечитывается (ОС могла не назвать сам новый каталог). Всё остальное - только повод обновить отметки.
    */
-  function route(
-    rt: Rt,
-    name: string,
-  ): { readonly node: Node; readonly entry: string } | undefined {
+  function route(rt: Rt, name: string): { readonly node: Node; readonly entry: string } | undefined {
     let node = nodes.get(rt.spec.path);
-    const segments = name.split("/");
+    const segments = name.split('/');
     for (const [i, entry] of segments.entries()) {
       if (node === undefined) return undefined;
       if (i === segments.length - 1) return { node, entry };
       const next = nodes.get(`${node.dir}/${entry}`);
-      if (next === undefined)
-        return node.entries.has(entry) ? undefined : { node, entry };
+      if (next === undefined) return node.entries.has(entry) ? undefined : { node, entry };
       node = next;
     }
     return undefined;
   }
 
   function enqueue(node: Node, job: () => Promise<void>): Promise<void> {
-    node.work = node.work
-      .then(job)
-      .catch((error: unknown) =>
-        deps.log(`${node.dir}: ${message(error)}`, "warn"),
-      );
+    node.work = node.work.then(job).catch((error: unknown) => deps.log(`${node.dir}: ${message(error)}`, 'warn'));
     return node.work as Promise<void>;
   }
 
   /** Событие слежения за корнем: имена внутри `.git` отбрасываются, остальные расходятся по узлам; отметки запрашиваются на любую пачку, кроме лавины (правка могла быть и в нераскрытом каталоге). */
   function onBatch(rt: Rt, names: readonly string[]): void {
     if (disposed || roots.get(rt.spec.path) !== rt) return;
-    const shown = [...new Set(names)].filter((n) => n !== "" && !hidden(n));
+    const shown = [...new Set(names)].filter((n) => n !== '' && !hidden(n));
     if (shown.length === 0) return;
     counters.batches++;
     counters.lastBatchAt = performance.now();
@@ -471,19 +371,12 @@ export function createLive(deps: LiveDeps): Live {
     const byNode = new Map<Node, string[]>();
     for (const name of shown) {
       const target = route(rt, name);
-      if (target !== undefined)
-        byNode.set(target.node, [
-          ...(byNode.get(target.node) ?? []),
-          target.entry,
-        ]);
+      if (target !== undefined) byNode.set(target.node, [...(byNode.get(target.node) ?? []), target.entry]);
     }
-    const jobs = [...byNode].map(([node, entries]) =>
-      enqueue(node, () => onNames(node, entries)),
-    );
+    const jobs = [...byNode].map(([node, entries]) => enqueue(node, () => onNames(node, entries)));
     // Отметки запрашиваются после того, как узлы обновлены и вид уже знает об этом: запуск git занимает цикл событий на миллисекунды, а имена в дереве нужны раньше отметок.
     // В лавине (checkout) события идут со всего дерева, и git status на каждую пачку не успевает за ходом checkout: отметки придут после тишины, вместе с перечитыванием.
-    if (rt.burst.names < STORM_NAMES)
-      void Promise.all(jobs).then(() => void scheduleMarks(rt));
+    if (rt.burst.names < STORM_NAMES) void Promise.all(jobs).then(() => void scheduleMarks(rt));
   }
 
   // --- перечитывание после лавины и смены ветки ---
@@ -494,7 +387,7 @@ export function createLive(deps: LiveDeps): Live {
     try {
       if (await relist(node)) bump();
     } catch (error) {
-      if (isCode(error, "NotFound")) await onNodeGone(node);
+      if (isCode(error, 'NotFound')) await onNodeGone(node);
       else throw error;
     }
   }
@@ -507,10 +400,7 @@ export function createLive(deps: LiveDeps): Live {
       rt.burst.timer = undefined;
       if (disposed || roots.get(rt.spec.path) !== rt) return;
       // Родители раньше детей: ушедший каталог забирает свои узлы с собой.
-      for (const node of [...nodes.values()]
-        .filter((n) => n.rt === rt)
-        .sort((a, b) => a.dir.length - b.dir.length))
-        void enqueue(node, () => resync(node));
+      for (const node of [...nodes.values()].filter((n) => n.rt === rt).sort((a, b) => a.dir.length - b.dir.length)) void enqueue(node, () => resync(node));
       void scheduleMarks(rt);
     }, RESYNC_QUIET_MS);
   }
@@ -531,8 +421,7 @@ export function createLive(deps: LiveDeps): Live {
   /** Каталог узла исчез: узел и всё под ним забыто, родитель перечитан; исчез корень - он помечен потерянным. */
   async function onNodeGone(node: Node): Promise<void> {
     if (nodes.get(node.dir) !== node) return;
-    if (node.dir === node.rt.spec.path)
-      return onRootClosed(node.rt, "каталог удалён");
+    if (node.dir === node.rt.spec.path) return onRootClosed(node.rt, 'каталог удалён');
     dropSubtree(node.dir);
     state.expanded.delete(node.dir);
     const parent = nodes.get(parentOf(node.dir));
@@ -554,19 +443,11 @@ export function createLive(deps: LiveDeps): Live {
   async function startWatch(rt: Rt): Promise<void> {
     if (rt.watch !== undefined) return;
     try {
-      rt.watch = await fs.watch(
-        rt.spec.path,
-        (names) => onBatch(rt, names),
-        (reason) => onRootClosed(rt, reason),
-        { recursive: true },
-      );
+      rt.watch = await fs.watch(rt.spec.path, (names) => onBatch(rt, names), (reason) => onRootClosed(rt, reason), { recursive: true });
       rt.watchError = undefined;
     } catch (error) {
       rt.watchError = message(error);
-      deps.log(
-        `слежение за ${rt.spec.path} не открыто: ${rt.watchError}`,
-        "warn",
-      );
+      deps.log(`слежение за ${rt.spec.path} не открыто: ${rt.watchError}`, 'warn');
     }
   }
 
@@ -583,12 +464,7 @@ export function createLive(deps: LiveDeps): Live {
   async function ensureNode(rt: Rt, dir: string): Promise<Node> {
     const known = nodes.get(dir);
     if (known !== undefined) return known;
-    const node: Node = {
-      dir,
-      rt,
-      entries: await list(dir),
-      work: Promise.resolve(),
-    };
+    const node: Node = { dir, rt, entries: await list(dir), work: Promise.resolve() };
     // Пока читался каталог, корень могли закрыть или заменить.
     if (roots.get(rt.spec.path) !== rt) return node;
     nodes.set(dir, node);
@@ -598,9 +474,7 @@ export function createLive(deps: LiveDeps): Live {
   /** Корень и раскрытые каталоги под ним, чья цепочка родителей раскрыта; узлы, которым в этой цепочке места нет, забываются. Сначала родители. */
   async function loadVisible(rt: Rt): Promise<void> {
     const root = rt.spec.path;
-    const wanted = [...state.expanded]
-      .filter((d) => d.startsWith(`${root}/`))
-      .sort((a, b) => a.length - b.length);
+    const wanted = [...state.expanded].filter((d) => d.startsWith(`${root}/`)).sort((a, b) => a.length - b.length);
     const visible = new Set<string>([root]);
     try {
       await ensureNode(rt, root);
@@ -615,7 +489,7 @@ export function createLive(deps: LiveDeps): Live {
       const parent = nodes.get(parentOf(dir));
       if (parent === undefined) continue;
       // Родитель раскрыт, а записи нет или это уже не каталог: забыть.
-      if (parent.entries.get(baseOf(dir))?.kind !== "dir") {
+      if (parent.entries.get(baseOf(dir))?.kind !== 'dir') {
         state.expanded.delete(dir);
         continue;
       }
@@ -623,12 +497,11 @@ export function createLive(deps: LiveDeps): Live {
         await ensureNode(rt, dir);
         visible.add(dir);
       } catch (error) {
-        if (isCode(error, "NotFound")) state.expanded.delete(dir);
-        else deps.log(`${dir}: ${message(error)}`, "warn");
+        if (isCode(error, 'NotFound')) state.expanded.delete(dir);
+        else deps.log(`${dir}: ${message(error)}`, 'warn');
       }
     }
-    for (const node of [...nodes.values()])
-      if (node.rt === rt && !visible.has(node.dir)) nodes.delete(node.dir);
+    for (const node of [...nodes.values()]) if (node.rt === rt && !visible.has(node.dir)) nodes.delete(node.dir);
   }
 
   /** Приводит корень к состоянию области: свёрнут - ни слежения, ни узлов; раскрыт - слежение, затем чтение. */
@@ -675,10 +548,7 @@ export function createLive(deps: LiveDeps): Live {
         ).then(
           (sub) => sub,
           (error: unknown) => {
-            deps.log(
-              `подписка на ${provider.pluginId}: ${message(error)}`,
-              "warn",
-            );
+            deps.log(`подписка на ${provider.pluginId}: ${message(error)}`, 'warn');
             return undefined;
           },
         ),
@@ -694,14 +564,9 @@ export function createLive(deps: LiveDeps): Live {
 
   // --- операции ---
 
-  async function open(
-    given: readonly RootSpec[],
-    next: ScopeState,
-  ): Promise<void> {
+  async function open(given: readonly RootSpec[], next: ScopeState): Promise<void> {
     // Путь корня не повторяется: две строки одного корня делили бы одно состояние раскрытия и сворачивания (FR-4004); остаётся первая.
-    const specs = given.filter(
-      (spec, i) => given.findIndex((s) => s.path === spec.path) === i,
-    );
+    const specs = given.filter((spec, i) => given.findIndex((s) => s.path === spec.path) === i);
     state = next;
     specs.forEach((spec, i) => {
       if (state.seen.has(spec.path)) return;
@@ -709,8 +574,7 @@ export function createLive(deps: LiveDeps): Live {
       if (i > 0) state.collapsed.add(spec.path);
     });
     const wanted = new Set(specs.map((s) => s.path));
-    for (const rt of [...roots.values()])
-      if (!wanted.has(rt.spec.path)) release(rt);
+    for (const rt of [...roots.values()]) if (!wanted.has(rt.spec.path)) release(rt);
     order = specs.map((s) => s.path);
     const fresh: Rt[] = [];
     for (const spec of specs) {
@@ -742,24 +606,13 @@ export function createLive(deps: LiveDeps): Live {
 
   async function expand(dir: string): Promise<void> {
     const rt = rootOf(dir);
-    if (rt === undefined)
-      throw new Error("files.expand: каталог вне корней дерева");
-    if (dir === rt.spec.path)
-      throw new Error(
-        "files.expand: корень раскрывается командой files.toggle-root",
-      );
+    if (rt === undefined) throw new Error('files.expand: каталог вне корней дерева');
+    if (dir === rt.spec.path) throw new Error('files.expand: корень раскрывается командой files.toggle-root');
     const parent = nodes.get(parentOf(dir));
     const entry = parent?.entries.get(baseOf(dir));
-    if (entry === undefined)
-      throw new Error(
-        `files.expand: ${dir} не показан в дереве - раскройте родителя`,
-      );
-    if (entry.kind === "link")
-      throw new Error(
-        `files.expand: ${dir} - ссылка без читаемой цели, она не раскрывается`,
-      );
-    if (entry.kind !== "dir")
-      throw new Error(`files.expand: ${dir} - не каталог`);
+    if (entry === undefined) throw new Error(`files.expand: ${dir} не показан в дереве - раскройте родителя`);
+    if (entry.kind === 'link') throw new Error(`files.expand: ${dir} - ссылка без читаемой цели, она не раскрывается`);
+    if (entry.kind !== 'dir') throw new Error(`files.expand: ${dir} - не каталог`);
     state.expanded.add(dir);
     try {
       await ensureNode(rt, dir);
@@ -773,10 +626,7 @@ export function createLive(deps: LiveDeps): Live {
 
   function collapse(dir: string): Promise<void> {
     const rt = rootOf(dir);
-    if (rt === undefined || dir === rt.spec.path || !nodes.has(dir))
-      return Promise.reject(
-        new Error("files.collapse: нужен раскрытый каталог, не корень"),
-      );
+    if (rt === undefined || dir === rt.spec.path || !nodes.has(dir)) return Promise.reject(new Error('files.collapse: нужен раскрытый каталог, не корень'));
     // Вложенные раскрытые остаются в памяти области: при следующем раскрытии они раскрыты (FR-4001).
     state.expanded.delete(dir);
     dropSubtree(dir);
@@ -786,8 +636,7 @@ export function createLive(deps: LiveDeps): Live {
 
   async function toggleRoot(root: string): Promise<void> {
     const rt = roots.get(root);
-    if (rt === undefined)
-      throw new Error("files.toggle-root: такого корня в дереве нет");
+    if (rt === undefined) throw new Error('files.toggle-root: такого корня в дереве нет');
     if (collapsed(rt)) state.collapsed.delete(root);
     else state.collapsed.add(root);
     await sync(rt);
@@ -800,13 +649,8 @@ export function createLive(deps: LiveDeps): Live {
       // После отказа слежения «Обновить» пробует открыть его снова.
       await startWatch(rt);
       await loadVisible(rt);
-      for (const node of [...nodes.values()]
-        .filter((n) => n.rt === rt)
-        .sort((a, b) => a.dir.length - b.dir.length)) {
-        if (nodes.get(node.dir) === node)
-          await relist(node).catch((error: unknown) =>
-            deps.log(`${node.dir}: ${message(error)}`, "warn"),
-          );
+      for (const node of [...nodes.values()].filter((n) => n.rt === rt).sort((a, b) => a.dir.length - b.dir.length)) {
+        if (nodes.get(node.dir) === node) await relist(node).catch((error: unknown) => deps.log(`${node.dir}: ${message(error)}`, 'warn'));
       }
     }
     await Promise.all([...roots.values()].map((rt) => scheduleMarks(rt)));
@@ -829,9 +673,7 @@ export function createLive(deps: LiveDeps): Live {
     async settle() {
       await chain;
       await Promise.all([...nodes.values()].map((n) => n.work));
-      for (const rt of roots.values())
-        while (rt.queue.running)
-          await new Promise((resolve) => setTimeout(resolve, 2));
+      for (const rt of roots.values()) while (rt.queue.running) await new Promise((resolve) => setTimeout(resolve, 2));
     },
     followProviders,
     dispose() {

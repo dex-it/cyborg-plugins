@@ -25,7 +25,10 @@ const plugin: PluginModule = {
     delegate.bind(launcher);
     const input = createInput(registry);
     const bridge = createBridge(ctx, registry, launcher);
-    const sessions: SessionsV13 = { ...bridge.decorate(createContract(ctx, registry, launcher, input)), adoptRemote: (sessionId, remote) => delegate.adoptRemote(sessionId, remote) };
+    const sessions: SessionsV13 = {
+      ...bridge.decorate(createContract(ctx, registry, launcher, input, delegate.remoteOf)),
+      adoptRemote: (sessionId, remote) => delegate.adoptRemote(sessionId, remote),
+    };
     ctx.contracts.provide('cyborg.sessions', CONTRACT_VERSION, sessions);
     registerCommands(ctx, registry, launcher, input, bridge.opened);
     delegate.registerCommands();

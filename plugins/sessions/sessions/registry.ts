@@ -30,6 +30,33 @@ export class Registry {
     this.onListenerError = onListenerError;
   }
 
+  private activeId: string | null = null;
+  private readonly activeListeners = new Set<(sessionId: string | null) => void>();
+
+  /** Сессия вкладки, которую человек выбрал последней (`cyborg.sessions.active`); вкладок нет - `null`. */
+  active(): string | null {
+    return this.activeId;
+  }
+
+  /** Вид сообщил выбор вкладки; того же значения подряд слушатели не получают, слушатель с исключением соседям не мешает. */
+  setActive(sessionId: string | null): void {
+    if (sessionId !== null && !this.tabs.has(sessionId)) return;
+    if (this.activeId === sessionId) return;
+    this.activeId = sessionId;
+    for (const listener of [...this.activeListeners]) {
+      try {
+        listener(sessionId);
+      } catch (error) {
+        this.onListenerError(error);
+      }
+    }
+  }
+
+  onActive(listener: (sessionId: string | null) => void): Subscription {
+    this.activeListeners.add(listener);
+    return { dispose: () => void this.activeListeners.delete(listener) };
+  }
+
   add(tab: Tab): void {
     this.tabs.set(tab.sessionId, tab);
   }
@@ -61,6 +88,7 @@ export class Registry {
   /** Вкладку закрыл человек: сессии за ней нет, метки уходят вместе с ней. */
   remove(sessionId: string): void {
     this.tabs.delete(sessionId);
+    if (this.activeId === sessionId) this.setActive(null);
     this.labelsOf.delete(sessionId);
   }
 

@@ -3,7 +3,7 @@
   "id": "sessions",
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
-  "provides": { "cyborg.sessions": "1.3" },
+  "provides": { "cyborg.sessions": "1.4" },
   "requires": { "cyborg.projects": "^1" },
   "consumes": { "cyborg.agent": "^1", "cyborg.session-prompt": "^1", "cyborg.agent-tool": "^1" },
   "commands": {
@@ -17,6 +17,7 @@
     "sessions.running": {},
     "sessions.reopen": { "args": ["string"] },
     "sessions.restore": { "args": ["string"] },
+    "sessions.active": { "args": ["string?"] },
     "sessions.tabs": {},
     "sessions.close-tab": { "args": ["string"] },
     "sessions.new-request": {},

@@ -113,6 +113,8 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
 
   function select(doc: string | null): void {
     active = doc !== null && panes.has(doc) ? doc : null;
+    // Выбор вкладки - `cyborg.sessions.active` для дерева и поиска.
+    void run('sessions.active', ...(active === null ? [] : [active])).catch(() => undefined);
     for (const pane of panes.values()) {
       selectTab(pane.tab, pane.doc === active);
       hide(pane);

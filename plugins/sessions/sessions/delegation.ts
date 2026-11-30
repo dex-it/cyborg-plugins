@@ -74,6 +74,8 @@ const numberInTitle = (title: string): number | undefined => {
 export interface RemoteInfo {
   readonly host: string;
   readonly sid: string;
+  /** Каталоги клонов на хосте (рабочий первым), как их сообщил `remote-sessions`; пока неизвестны - нет. */
+  readonly roots?: readonly string[];
 }
 
 export class Delegation {
