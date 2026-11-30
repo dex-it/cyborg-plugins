@@ -6,7 +6,7 @@ import { dirname, within } from './posix.ts';
 // Читающие запросы ai-cyborg (`src/main/git.ts`): корень, ветка, файлы, содержимое HEAD, remote, ветки. Ошибка git (не репозиторий, нет коммита) - пустой ответ, как там.
 
 /** Запуск git в каталоге: аргументы после закреплённого начала. */
-export type Run = (args: readonly string[], cwd: string, options?: { readonly maxOutputBytes?: number; readonly env?: Readonly<Record<string, string>>; readonly timeoutMs?: number }) => Promise<ProcessResult>;
+export type Run = (args: readonly string[], cwd: string, options?: { readonly maxOutputBytes?: number; readonly env?: Readonly<Record<string, string>>; readonly timeoutMs?: number; readonly signal?: AbortSignal }) => Promise<ProcessResult>;
 
 /** Репозиторий с этим файлом больше не читается: текст больше предела - не показывать сравнение. */
 export const MAX_ORIGINAL_BYTES = 5 * 1024 * 1024;

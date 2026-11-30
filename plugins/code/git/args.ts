@@ -30,3 +30,19 @@ export const BRANCHES_ARGS = ['for-each-ref', '--sort=-committerdate', '--format
 export const SWITCH_RISK_ARGS = [...CONFIG, SWITCH_RISK_KEY] as const;
 /** Подмодули со своим непроверенным конфигом `switch` не трогает, даже если репозиторий задал `submodule.recurse`; `--` - дальше только имя ветки, не флаг. */
 export const SWITCH_ARGS = ['-c', 'submodule.recurse=false', 'switch', '--'] as const;
+
+// Поиск (`search`, M-12): `git grep` и `git diff` только читают. Запрос идёт одним аргументом `-e<запрос>`: он не равен ни одному запрещённому флагу и не становится флагом git.
+const GREP_BASE = ['grep', '-n', '-I', '--null', '--no-color'] as const;
+/** Репозиторий: отслеживаемые и новые файлы без игнорируемых. */
+export const GREP_REPO_ARGS = [...GREP_BASE, '--untracked'] as const;
+/** Каталог вне репозитория: файлы целиком без игнорируемых. */
+export const GREP_PLAIN_ARGS = [...GREP_BASE, '--no-index', '--exclude-standard'] as const;
+/**
+ * Изменения рабочего дерева и индекса против HEAD: только строки `+` и `-`, без внешнего diff и textconv. `core.quotePath=false` - пути не в ASCII без escape-последовательностей.
+ * Драйверы clean-фильтров этой команде перекрываются тем же `GIT_CONFIG_*`, что у `status` (`filters.ts`).
+ */
+export const DIFF_ARGS = ['-c', 'core.quotePath=false', 'diff', 'HEAD', '-U0', '--no-ext-diff', '--no-textconv', '--no-color', '--no-prefix', '--no-renames', '--ignore-submodules=all'] as const;
+/** Новые файлы без игнорируемых: все их строки поиск по изменениям считает добавленными. */
+export const UNTRACKED_ARGS = ['ls-files', '-z', '--others', '--exclude-standard'] as const;
+/** Флаги `git grep`, которыми запрос или чужой вызов мог бы запустить программу или сменить область поиска. */
+export const GREP_DENY = ['-O', '--open-files-in-pager', '-f', '--file', '--recurse-submodules', '--no-index', '--untracked', '--exclude-standard', '--no-exclude-standard'] as const;

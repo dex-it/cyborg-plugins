@@ -269,3 +269,58 @@ export interface GitV11 extends Git {
   /** Файлы под `root` относительно него, без игнорируемых `.gitignore`; `root` не в git - `null`. */
   files(root: string): Promise<string[] | null>;
 }
+
+// ---------- cyborg.git 1.2 ----------
+
+/** Запрос поиска по содержимому: подстрока (`-F`) или выражение PCRE (`-P`). */
+export interface GitGrepRequest {
+  readonly query: string;
+  readonly regex: boolean;
+  readonly caseSensitive: boolean;
+  readonly wholeWord: boolean;
+}
+
+/** Совпавшая строка: файл относительно `root`, номер строки рабочего файла, текст (до 1000 знаков). */
+export interface GitGrepHit {
+  readonly rel: string;
+  readonly line: number;
+  readonly text: string;
+}
+
+export interface GitGrepReply {
+  /** Не больше 500 совпадений. */
+  readonly hits: readonly GitGrepHit[];
+  /** Совпадений больше показанных или вывод git оборван пределом 16 МиБ. */
+  readonly truncated: boolean;
+  /** Причина, по которой поиска нет (негодное выражение, git без PCRE, срок 15 с). */
+  readonly error?: string;
+}
+
+/** Строка `+` или `-` изменений: у `+` номер - строка рабочего файла, у `-` - место удаления в нём. */
+export interface GitChangedLine {
+  readonly rel: string;
+  readonly line: number;
+  readonly sign: '+' | '-';
+  readonly text: string;
+}
+
+export interface GitChanges {
+  readonly lines: readonly GitChangedLine[];
+  /** Новые неигнорируемые файлы (первые 300): их строки читает потребитель, поиск считает их добавленными. */
+  readonly untracked: readonly string[];
+  /** Вывод `git diff` оборван пределом 16 МиБ. */
+  readonly truncated: boolean;
+  /** Причина, по которой изменений нет: `Не git-репозиторий`, `Нет коммита HEAD для сравнения`, срок. */
+  readonly error?: string;
+}
+
+/**
+ * `cyborg.git` 1.2: к `GitV11` добавлены члены поиска (решение M-12: `git grep` и `git diff` выполняет единственный владелец `process` на git, `search` права на программу не просит).
+ * Последний аргумент - `AbortSignal`: отмена убивает процесс git. Члены с путём объявлены с `guard` `fs.read` на первый аргумент.
+ */
+export interface GitV12 extends GitV11 {
+  /** Поиск по содержимому файлов корня: отслеживаемые и новые без игнорируемых, вне репозитория - каталог целиком. Срок 15 с, вывод до 16 МиБ. */
+  grep(root: string, request: GitGrepRequest, signal?: AbortSignal): Promise<GitGrepReply>;
+  /** Строки `+` и `-` рабочего дерева и индекса против HEAD (clean-фильтры, внешний diff и textconv репозитория не запускаются) и список новых файлов. */
+  changes(root: string, signal?: AbortSignal): Promise<GitChanges>;
+}

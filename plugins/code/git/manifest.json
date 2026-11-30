@@ -5,7 +5,7 @@
   "engines": { "cyborg": "^1" },
   "provides": {
     "cyborg.git": {
-      "version": "1.1",
+      "version": "1.2",
       "guard": {
         "root": { "fs.read": 0 },
         "branch": { "fs.read": 0 },
@@ -15,6 +15,8 @@
         "switch": { "fs.read": 0 },
         "remotes": { "fs.read": 0 },
         "files": { "fs.read": 0 },
+        "grep": { "fs.read": 0 },
+        "changes": { "fs.read": 0 },
         "onChange": { "fs.read": 0 }
       }
     },
@@ -91,6 +93,27 @@
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false", "switch", "--"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv", "--force", "-f", "--discard-changes", "--orphan", "--detach", "-d", "--merge", "-m", "--recurse-submodules", "--force-create"]
+      },
+      {
+        "program": "git",
+        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "grep", "-n", "-I", "--null", "--no-color", "--untracked"],
+        "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv", "-O", "--open-files-in-pager", "-f", "--file", "--recurse-submodules", "--no-index", "--untracked", "--exclude-standard", "--no-exclude-standard"]
+      },
+      {
+        "program": "git",
+        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "grep", "-n", "-I", "--null", "--no-color", "--no-index", "--exclude-standard"],
+        "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv", "-O", "--open-files-in-pager", "-f", "--file", "--recurse-submodules", "--no-index", "--untracked", "--exclude-standard", "--no-exclude-standard"]
+      },
+      {
+        "program": "git",
+        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false", "diff", "HEAD", "-U0", "--no-ext-diff", "--no-textconv", "--no-color", "--no-prefix", "--no-renames", "--ignore-submodules=all"],
+        "env": ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_*", "GIT_CONFIG_VALUE_*", "LC_ALL"],
+        "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
+      },
+      {
+        "program": "git",
+        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "ls-files", "-z", "--others", "--exclude-standard"],
+        "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       }
     ]
   }

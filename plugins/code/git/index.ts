@@ -1,6 +1,7 @@
 import type { GitStatus, PluginContext, PluginModule, Remote, Subscription, TreeMark } from '@cyborg-harness/contracts';
-import type { GitV11, SessionsV12 } from '@cyborg-plugins/contracts';
+import type { GitV12, SessionsV12 } from '@cyborg-plugins/contracts';
 import { SAFE_ARGS, STATUS_ARGS } from './args.ts';
+import { gitChanges, gitGrep, requestProblem } from './search.ts';
 import { createFollower } from './follow.ts';
 import { filterOverrides, NOT_A_REPOSITORY, type FilterHost } from './filters.ts';
 import { gitBranch, gitBranches, gitFiles, gitHeadContent, gitRemotes, gitRoot, BIG_OUTPUT, type Run } from './queries.ts';
@@ -36,6 +37,7 @@ const plugin: PluginModule = {
         timeoutMs: options.timeoutMs ?? READ_TIMEOUT_MS,
         ...(options.maxOutputBytes !== undefined && { maxOutputBytes: options.maxOutputBytes }),
         ...(options.env && { env: options.env }),
+        ...(options.signal && { signal: options.signal }),
       });
     const host: FilterHost = {
       git: (args, cwd, env) => run(args, cwd, env && { env }),
@@ -99,7 +101,10 @@ const plugin: PluginModule = {
       return sessions.uses(root);
     }
 
-    const contract: GitV11 = {
+    /** Сигнал отмены приходит последним аргументом; не сигнал (пустой объект, undefined) - вызов без отмены. */
+    const signalOf = (value: unknown): AbortSignal | undefined => (typeof value === 'object' && value !== null && typeof (value as AbortSignal).aborted === 'boolean' && typeof (value as AbortSignal).addEventListener === 'function' ? (value as AbortSignal) : undefined);
+
+    const contract: GitV12 = {
       root: (dir) => gitRoot(run, text(dir, 'root')),
       branch: (root) => gitBranch(run, text(root, 'branch')),
       status: (repo) => status(text(repo, 'status')),
@@ -117,6 +122,12 @@ const plugin: PluginModule = {
         }
         return gitSwitch(run, root, branch);
       },
+      grep(root, request, signal) {
+        const problem = requestProblem(request);
+        if (problem !== null) throw new Error(`Некорректные аргументы git.grep: ${problem}`);
+        return gitGrep(run, text(root, 'grep'), request, signalOf(signal));
+      },
+      changes: (root, signal) => gitChanges(run, host, text(root, 'changes'), signalOf(signal)),
       remotes: (root) => gitRemotes(run, text(root, 'remotes')),
       files: (root) => gitFiles(run, text(root, 'files')),
       // onChange обязан вернуть Subscription сразу (контракт синхронный по форме), а слежение заводится асинхронно: dispose до готовности снимает его по готовности.
@@ -126,7 +137,7 @@ const plugin: PluginModule = {
         return { dispose: () => void pending.then((s) => s.dispose(), () => undefined) };
       },
     };
-    ctx.contracts.provide('cyborg.git', '1.1', contract);
+    ctx.contracts.provide('cyborg.git', '1.2', contract);
 
     // Оповещение дерева идёт о тех корнях, о которых оно уже спрашивало отметки: слежение за .git встаёт при первом marks(root) и живёт до выгрузки плагина.
     const decoration = new Set<(root: string) => void>();
