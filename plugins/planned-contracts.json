@@ -4,7 +4,7 @@
     "cyborg.project-settings": {"members": ["section", "load", "validate", "save", "onChange"]},
     "cyborg.editor": {"members": ["open", "openWithValidation"]},
     "cyborg.sessions": {"members": ["onChange", "reveal", "create", "send", "paste", "labels", "setLabels", "find", "uses"]},
-    "cyborg.git": {"members": ["status", "onChange", "root", "branch", "headContent", "branches", "switch", "remotes", "files"]},
+    "cyborg.git": {"members": ["status", "onChange", "root", "branch", "headContent", "branches", "switch", "remotes", "files", "grep", "changes"]},
     "cyborg.session-prompt": {"members": ["fragment", "order"]},
     "cyborg.agent": {"members": ["facts", "launch", "watch", "ended", "history"]},
     "cyborg.agent-tool": {"members": ["tools", "call"]},
@@ -13,7 +13,6 @@
   "plugins": {
     "next-actions": {"provides": {"cyborg.agent-tool": "1.0", "cyborg.session-prompt": "1.0"}},
     "viewer": {"provides": {"cyborg.editor": "1.0"}, "optional": {"cyborg.git": "^1"}},
-    "search": {"requires": {"cyborg.projects": "^1"}, "optional": {"cyborg.git": "^1"}},
     "trackers": {"provides": {"cyborg.project-settings": "1.0"}, "requires": {"cyborg.projects": "^1", "cyborg.sessions": "^1", "cyborg.git": "^1"}},
     "claude-extensions": {"optional": {"cyborg.projects": "^1"}},
     "command-buttons": {"requires": {"cyborg.sessions": "^1"}, "optional": {"cyborg.git": "^1", "cyborg.editor": "^1"}},

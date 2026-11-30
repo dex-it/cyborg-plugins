@@ -93,7 +93,14 @@ export class FakeElement {
   removeEventListener(type: string, handler: Handler): void {
     this.listeners.set(type, (this.listeners.get(type) ?? []).filter((h) => h !== handler));
   }
-  append(...nodes: FakeElement[]): void {
+  append(...items: (FakeElement | string)[]): void {
+    // Строка - текстовый узел, как у настоящего `append`.
+    const nodes = items.map((item) => {
+      if (typeof item !== 'string') return item;
+      const textNode = new FakeElement('#text');
+      textNode.textContent = item;
+      return textNode;
+    });
     for (const node of nodes) {
       if (node.tagName === FRAGMENT) {
         const inner = node.children;
@@ -154,6 +161,10 @@ export class FakeElement {
     return event;
   }
   /** Поиск по id в поддереве. */
+  /** Текст поддерева: собственный и текстовых узлов потомков по порядку. */
+  get text(): string {
+    return this.textContent + this.children.map((c) => c.text).join('');
+  }
   find(id: string): FakeElement {
     const found = this.findAll((e) => e.id === id)[0];
     if (!found) throw new Error(`элемента #${id} нет; есть: ${this.findAll(() => true).map((e) => e.id || e.className || e.tagName).join(', ')}`);

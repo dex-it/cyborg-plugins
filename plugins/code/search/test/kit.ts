@@ -3,7 +3,8 @@
 // Вид строится на `UiContext` поверх настоящего ядра: команды - `kernel.runOwn`, закрытие окна - `kernel.closeModal`; DOM подменён (test/dom.ts).
 
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { PluginContext, UiContext } from '@cyborg-harness/contracts';
 import { memoryStore, startKernel, type InlinePlugin, type StartKernelOptions, type TestKernel } from '@cyborg-harness/testing';
@@ -156,7 +157,9 @@ export interface Rig extends AsyncDisposable {
 
 export async function rig(options: RigOptions = {}): Promise<Rig> {
   const box = toolbox({});
-  const wrapped = wrapGit(box.root, options.slow ?? []);
+  // Журнал обёртки лежит вне каталога набора: он - корень окна, и аргументы запусков не должны находиться поиском.
+  const aux = mkdtempSync(path.join(tmpdir(), 'cyborg-search-aux-'));
+  const wrapped = wrapGit(aux, options.slow ?? []);
   const plain = realpathSync(box.root);
   const viewer = fakeViewer();
   const logs: string[] = [];
@@ -194,6 +197,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     [Symbol.asyncDispose]: async () => {
       await kernel[Symbol.asyncDispose]();
       box[Symbol.dispose]();
+      rmSync(aux, { recursive: true, force: true });
     },
   };
 }
