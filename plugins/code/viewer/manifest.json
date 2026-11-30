@@ -1,0 +1,30 @@
+{
+  "$schema": "../../../node_modules/@cyborg-harness/contracts/manifest.schema.json",
+  "id": "viewer",
+  "version": "1.0.0",
+  "engines": { "cyborg": "^1" },
+  "provides": { "cyborg.editor": "1.0" },
+  "optional": { "cyborg.git": "^1" },
+  "commands": {
+    "viewer.open": { "args": ["record"], "callers": "plugins", "guard": { "fs.read": "0.path" } },
+    "viewer.tabs": {},
+    "viewer.close-tab": { "args": ["string"] },
+    "viewer.read": { "args": ["string"] },
+    "viewer.head": { "args": ["string"] },
+    "viewer.open-url": { "args": ["string"] },
+    "viewer.open-system": { "args": ["string"] },
+    "viewer.validate": { "args": ["string", "any?"] }
+  },
+  "documents": { "file": { "area": "main", "order": 200 } },
+  "permissions": {
+    "fs.read": ["workspace"],
+    "shell": ["workspace", "http:", "https:"]
+  },
+  "ui": {
+    "views": {
+      "main": { "module": "./ui/main.js", "area": "main", "order": 200 },
+      "editor": { "module": "./ui/editor.js", "area": "modal" }
+    },
+    "inlineStyles": true
+  }
+}
