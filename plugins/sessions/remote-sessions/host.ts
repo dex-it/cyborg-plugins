@@ -23,6 +23,8 @@ export interface HostDeps {
   instance: string;
   /** Задан токен Claude: вход claude на хосте не требуется. */
   claudeToken?: () => Promise<boolean>;
+  /** Хост ответил на hello и назвал место на диске: для предупреждения о нехватке места (`remote:disk-low`). */
+  onDisk?: (host: string, disk: { free: number; total: number }) => void;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -78,6 +80,7 @@ export class Host {
       this.config = typeof hello.config === 'string' ? hello.config : null;
       const disk = hello.disk as { free?: unknown; total?: unknown } | null | undefined;
       this.disk = disk && Number.isFinite(disk.free) && Number.isFinite(disk.total) ? { free: Number(disk.free), total: Number(disk.total) } : null;
+      if (this.disk) this.deps.onDisk?.(this.deps.host, this.disk);
       const sessions = Number(hello.sessions ?? 0);
       const compatible = hello.proto === PROTO;
       if ((hello.version === bundle.version && compatible) || (sessions > 0 && compatible)) {

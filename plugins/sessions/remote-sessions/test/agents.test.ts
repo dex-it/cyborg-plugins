@@ -2,6 +2,7 @@
 // `remote-sessions` и демон; локальный руководитель - сессия `agent-claude-code` под поддельным pty, удалённый агент - подставной `claude` под настоящим демоном и ssh -R.
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { Rig } from './kit.ts';
 import { lead, realize, remoteMcp, sessionsRig, until, type Mcp, type Proc, type Realized } from './tunnel-kit.ts';
@@ -10,6 +11,7 @@ interface Peer {
   id: number;
   self?: boolean;
   host?: string;
+  link?: string;
   parent?: number;
   child?: boolean;
   state: string;
@@ -88,6 +90,26 @@ describe('удалённые агенты по MCP: spawn_agent, report_done, se
     appendFileSync(agent.events, `${JSON.stringify({ hook_event_name: 'UserPromptSubmit' })}\n`);
     await until('новый круг: итог снова можно сдать', async () => (await agent.mcp.tool('report_done', { status: 'blocked', summary: 'нужен человек' })).isError === false);
     await until('второй итог доставлен', () => delivered(boss.proc).includes('blocked'));
+  });
+
+  it('list_sessions: пока хост не отвечает опросу событий, вкладка удалённого агента отмечена link: offline, локальная - нет; хост вернулся - отметка снята (M-05b)', async () => {
+    await using r = await sessionsRig();
+    assert.ok(r.repos);
+    const boss = await lead(r, r.repos.work.dir);
+    const agent = await spawnRemote(r, boss, 'sp-link');
+    const link = async (): Promise<string | undefined> => (await peersOf(boss.mcp)).find((p) => p.id === agent.number)?.link;
+    assert.equal(await link(), undefined, 'связь есть - отметки нет');
+    assert.deepEqual(await r.call('remote-sessions.links'), []);
+    // Хост перестаёт отвечать (ssh отказывает кодом 255, как при обрыве сети): следующий опрос событий это замечает.
+    appendFileSync(path.join(r.box.bin, 'fake.env'), 'FAKE_SSH_FAIL=dev1\n');
+    await until('отметка offline', async () => (await link()) === 'offline');
+    assert.deepEqual(await r.call('remote-sessions.links'), [agent.sid]);
+    const peers = await peersOf(boss.mcp);
+    assert.equal(peers.find((p) => p.self)?.link, undefined, 'локальная вкладка связи с хостом не имеет');
+    assert.equal(peers.find((p) => p.id === agent.number)?.host, 'dev1');
+    appendFileSync(path.join(r.box.bin, 'fake.env'), 'FAKE_SSH_FAIL=\n');
+    await until('отметка снята', async () => (await link()) === undefined);
+    assert.deepEqual(await r.call('remote-sessions.links'), []);
   });
 
   it('удалённая сессия не открывает и не закрывает сессии на этой машине: open_session, close_session, spawn_agent, close_agent ей недоступны', async () => {
