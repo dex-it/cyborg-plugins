@@ -17,3 +17,25 @@ html, body { height: 100%; }
 .monaco-host { position: relative; flex: 1; min-height: 0; }
 .problems { flex: none; max-height: 72px; min-height: 20px; margin: 0; padding: 4px 12px; overflow: auto; list-style: none; color: var(--cy-danger, #c33); }
 #buttons { flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--cy-border); }
+.file-unsaved { color: var(--cy-warning, var(--cy-danger, #b80)); font-size: 12px; }
+.pane > .md-view { height: 100%; }
+/* Отрендеренный Markdown: колонка для чтения (`.md-view` ai-cyborg). Цвета - токены темы окна. */
+.md-view { box-sizing: border-box; height: 100%; overflow: auto; padding: 20px 28px 40px; font: 14px / 1.6 var(--cy-font, system-ui, sans-serif); color: var(--cy-fg); outline: none; }
+.md-view > * { max-width: 860px; }
+.md-view h1, .md-view h2 { padding-bottom: 0.3em; border-bottom: 1px solid var(--cy-border); }
+.md-view h1, .md-view h2, .md-view h3, .md-view h4 { margin: 1.4em 0 0.6em; line-height: 1.25; }
+.md-view > :first-child { margin-top: 0; }
+.md-view a { color: var(--cy-accent, var(--cy-fg)); text-decoration: none; cursor: pointer; }
+.md-view a:hover { text-decoration: underline; }
+.md-view code { padding: 0.15em 0.35em; font: 0.9em var(--cy-font-mono, monospace); background: var(--cy-bg-hover, rgba(127, 127, 127, 0.15)); border-radius: 4px; }
+.md-view pre { overflow: auto; padding: 12px 14px; background: var(--cy-bg-side, rgba(127, 127, 127, 0.08)); border: 1px solid var(--cy-border); border-radius: 6px; }
+.md-view pre code { padding: 0; background: none; }
+.md-view blockquote { margin: 0 0 1em; padding: 0 1em; color: var(--cy-fg-muted, var(--cy-fg)); border-left: 3px solid var(--cy-border); }
+.md-view table { border-collapse: collapse; margin: 0 0 1em; }
+.md-view th, .md-view td { padding: 5px 12px; border: 1px solid var(--cy-border); }
+.md-view th { background: var(--cy-bg-side, rgba(127, 127, 127, 0.08)); }
+.md-view img { max-width: 100%; }
+.md-view img.md-blocked { display: inline-block; min-width: 24px; min-height: 1em; outline: 1px dashed var(--cy-border); }
+.md-view hr { border: none; border-top: 1px solid var(--cy-border); }
+.md-view li > input[type='checkbox'] { margin: 0 0.4em 0 -1.2em; }
+.md-view ul:has(> li > input[type='checkbox']) { list-style: none; }
