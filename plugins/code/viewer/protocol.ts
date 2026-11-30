@@ -6,6 +6,9 @@ export interface ReadReply {
   readonly error?: string;
 }
 
+/** Ответ `viewer.write` (канал `fs:write` ai-cyborg): записано, диск разошёлся с версией, от которой шла правка (без `force` запись не сделана), либо причина отказа записи. */
+export type WriteReply = { readonly saved: true } | { readonly conflict: true } | { readonly error: string };
+
 /** Вкладка просмотра: документ окна и файл в нём. `line` - строка, к которой надо перейти (один раз: главная часть отдаёт её первому прочитавшему). */
 export interface TabInfo {
   readonly doc: string;

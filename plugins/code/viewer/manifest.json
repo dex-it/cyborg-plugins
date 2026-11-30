@@ -32,6 +32,21 @@
         "string"
       ]
     },
+    "viewer.write": {
+      "args": [
+        "record"
+      ]
+    },
+    "viewer.unsaved": {
+      "args": [
+        "number"
+      ]
+    },
+    "viewer.root": {
+      "args": [
+        "string"
+      ]
+    },
     "viewer.head": {
       "args": [
         "string"
@@ -72,6 +87,9 @@
   },
   "permissions": {
     "fs.read": [
+      "workspace"
+    ],
+    "fs.write": [
       "workspace"
     ],
     "shell": [

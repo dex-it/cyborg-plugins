@@ -25,14 +25,14 @@ const manifest = JSON.parse(readFileSync(path.join(PLUGIN_DIR, 'manifest.json'),
 const tabs = (t: { run: (c: string, ...a: unknown[]) => Promise<unknown> }): Promise<TabInfo[]> => t.run('viewer.tabs') as Promise<TabInfo[]>;
 
 describe('плагин viewer: состав', () => {
-  it('проверка состава без замечаний; права - читать workspace и открывать в системе http, https и файлы workspace; процессов, записи и pty нет', async () => {
+  it('проверка состава без замечаний; права - читать и писать workspace (без workspace.git) и открывать в системе http, https и файлы workspace; pty нет', async () => {
     const report = await checkPlugin(PLUGIN_DIR, { ignore: ['dist'], declarationPackages: ['@cyborg-plugins/contracts'] });
     assert.deepEqual(report.problems, []);
-    assert.deepEqual(Object.keys(manifest.permissions).sort(), ['env', 'fs.read', 'process', 'shell']);
+    assert.deepEqual(Object.keys(manifest.permissions).sort(), ['env', 'fs.read', 'fs.write', 'process', 'shell']);
     assert.deepEqual(manifest.permissions['fs.read'], ['workspace']);
+    assert.deepEqual(manifest.permissions['fs.write'], ['workspace'], 'запись в workspace, но не в .git: workspace.git не названо');
     assert.deepEqual(manifest.permissions['shell'], ['workspace', 'http:', 'https:']);
     assert.equal(manifest.permissions['pty'], undefined);
-    assert.equal(manifest.permissions['fs.write'], undefined);
   });
 
   it('право process - ровно эти программы с закреплёнными аргументами: osascript с постоянным скриптом, три скрипта sh и девять эмуляторов; тексты равны константам кода', () => {
@@ -74,8 +74,8 @@ describe('плагин viewer: состав', () => {
     assert.equal(manifest.documents['file']?.area, 'main');
   });
 
-  it('каналы fs:read, file:runnable и file:run владеет viewer: команды есть в манифесте, у запуска один аргумент - путь, и они закрыты другим плагинам', () => {
-    assert.deepEqual(CHANNELS, { 'fs:read': 'viewer.read', 'file:runnable': 'viewer.runnable', 'file:run': 'viewer.run' });
+  it('каналы fs:read, fs:write, edits:unsaved, file:runnable и file:run владеет viewer: команды есть в манифесте, у запуска один аргумент - путь, и они закрыты другим плагинам', () => {
+    assert.deepEqual(CHANNELS, { 'fs:read': 'viewer.read', 'fs:write': 'viewer.write', 'edits:unsaved': 'viewer.unsaved', 'file:runnable': 'viewer.runnable', 'file:run': 'viewer.run' });
     for (const command of ['viewer.runnable', 'viewer.run']) {
       assert.deepEqual(manifest.commands[command], { args: ['string'] }, command);
     }
