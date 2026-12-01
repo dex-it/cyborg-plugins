@@ -86,6 +86,8 @@ export interface StatusPart {
 export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart {
   let current: StatusProject | null = null;
   let cardOpen = false;
+  /** Данные собираются, только когда у «Статуса» есть читатель: вид-кнопка спросил состояние либо открыта карточка. Без вида выборок и таймера нет. */
+  let active = false;
   let lastIndicator = '';
   let keys: ReadonlySet<string> = new Set();
   const starting = new Set<string>();
@@ -146,11 +148,19 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
       env.log(`проект для «Статуса» не прочитан: ${messageOf(error)}`, 'warn');
       current = null;
     }
+    if (active) hub.projectChanged();
+  }
+
+  /** Первый читатель включает сбор: с него начинается опрос текущего проекта. */
+  function wake(): void {
+    if (active) return;
+    active = true;
     hub.projectChanged();
   }
 
   const open = async (): Promise<void> => {
     if (cardOpen || !current) return;
+    wake();
     cardOpen = true;
     hub.opened();
     await syncKeys();
@@ -174,11 +184,13 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
   };
 
   env.reg(STATUS_COMMANDS.card, async () => {
+    wake();
     await syncKeys();
     return state();
   });
   env.reg(STATUS_COMMANDS.open, open);
   env.reg(STATUS_COMMANDS.reload, async () => {
+    wake();
     await hub.refresh('reload');
   });
   env.reg(STATUS_COMMANDS.details, async (key): Promise<DetailsAnswer> => {

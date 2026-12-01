@@ -21,7 +21,7 @@ interface Rig {
   run<T = unknown>(name: string, ...args: unknown[]): Promise<T>;
 }
 
-async function rig(own: { mrs?: Mr[]; review?: Mr[]; issues?: JiraIssue[] } = {}): Promise<Rig> {
+async function rig(own: { mrs?: Mr[]; review?: Mr[]; issues?: JiraIssue[] } = {}, options: { read?: boolean } = {}): Promise<Rig> {
   const commands: Rig['commands'] = new Map();
   const posts: Rig['posts'] = [];
   const modals: Rig['modals'] = [];
@@ -82,8 +82,7 @@ async function rig(own: { mrs?: Mr[]; review?: Mr[]; issues?: JiraIssue[] } = {}
   };
   const part = activateStatusHub(env, host);
   await part.projectChanged();
-  await settle();
-  return {
+  const result: Rig = {
     part, commands, posts, modals, fetches, started, state,
     closeModal: () => closeModal(),
     run: async (name, ...args) => {
@@ -92,6 +91,12 @@ async function rig(own: { mrs?: Mr[]; review?: Mr[]; issues?: JiraIssue[] } = {}
       return (await handler(...args)) as never;
     },
   };
+  // Вид-кнопка спрашивает состояние при монтировании: с этого начинается сбор данных.
+  if (options.read !== false) {
+    await result.run(STATUS_COMMANDS.card);
+    await settle();
+  }
+  return result;
 }
 
 describe('Статус: главная часть (FR-11002, FR-11003)', () => {
@@ -161,6 +166,19 @@ describe('Статус: главная часть (FR-11002, FR-11003)', () => {
     await r.part.projectChanged();
     const none = (await r.run(STATUS_COMMANDS.card)) as CardState;
     assert.equal(none.indicator.visible, false);
+  });
+});
+
+describe('Статус: сбор начинается с читателя', () => {
+  it('без вида выборок нет: проект выбран, а ни одного вызова gh, glab и jira; первый запрос состояния их запускает', async () => {
+    const r = await rig({ mrs: [mr()], issues: [issue('A-1')] }, { read: false });
+    await r.part.projectChanged();
+    await settle();
+    assert.deepEqual(r.fetches, []);
+    assert.deepEqual(r.posts, []);
+    await r.run(STATUS_COMMANDS.card);
+    await settle();
+    assert.deepEqual(r.fetches, ['jira:false', 'mrs:author:false', 'mrs:review:false']);
   });
 });
 

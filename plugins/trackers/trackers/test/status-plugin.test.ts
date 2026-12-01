@@ -76,6 +76,18 @@ describe('Статус: данные на подставных gh и jira (эт�
     t.clean();
   });
 
+  it('без вида «Статус» трекеры не опрашивает: проект выбран, а вызовов gh и jira нет; первый запрос состояния начинает сбор', async () => {
+    using r = repo({ remote: REMOTE });
+    await using t = await rig({ tools: { gh: { items: 4 }, glab: false } });
+    await setup(t, r.dir);
+    await pause(500);
+    // Проверка входа при старте (M-13) идёт всегда; выборок - списка Jira и списков PR - нет.
+    const fetched = (): { jira: string[]; gh: string[] } => ({ jira: t.box.log('jira').filter((l) => l.startsWith('issue')), gh: t.box.log('gh').filter((l) => /pulls|search/.test(l)) });
+    assert.deepEqual(fetched(), { jira: [], gh: [] });
+    await loaded(t);
+    assert.ok(fetched().jira.length > 0 && fetched().gh.length > 0, JSON.stringify(fetched()));
+  });
+
   it('один результат на все выборки: чтения индикатора и карточки, открытие карточки не вызывают gh, glab и jira повторно', async () => {
     using r = repo({ remote: REMOTE });
     await using t = await rig({ tools: { gh: { items: 4 }, glab: false } });
