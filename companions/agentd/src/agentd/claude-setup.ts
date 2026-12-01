@@ -94,6 +94,17 @@ const exists = (file: string): boolean => {
 };
 
 /** Файлы зеркала в ~/.claude: чужой прежний файл один раз сохраняется рядом, снятые из зеркала удаляются. */
+/** НОВОЕ (M-05e): каталоги, опустевшие после снятия зеркала, убираются вверх до `stop` - хост остаётся без пустых `hooks`, `skills` и других, которых не было до включения. */
+function pruneEmptyDirs(dir: string, stop: string): void {
+  for (let d = dir; d.startsWith(stop + path.sep) && d !== stop; d = path.dirname(d)) {
+    try {
+      fs.rmdirSync(d);
+    } catch {
+      return;
+    }
+  }
+}
+
 export function applyFiles(root: string, ch: ClaudeHome, msg: ConfigMsg): void {
   if (typeof msg.hash !== 'string' || !/^[0-9a-f]{64}$/.test(msg.hash) || !Array.isArray(msg.files)) throw new Error('некорректная настройка Claude');
   const prev = new Set(readManifest(root)?.files ?? []);
@@ -112,6 +123,7 @@ export function applyFiles(root: string, ch: ClaudeHome, msg: ConfigMsg): void {
     const target = path.join(ch.configDir, rel);
     fs.rmSync(target, { force: true });
     if (exists(target + ORIG)) fs.renameSync(target + ORIG, target);
+    else pruneEmptyDirs(path.dirname(target), ch.configDir);
   }
   writeAtomic(manifestFile(root), JSON.stringify({ hash: msg.hash, files: next }), 0o600);
 }

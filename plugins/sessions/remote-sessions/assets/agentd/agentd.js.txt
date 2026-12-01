@@ -2029,7 +2029,7 @@ exec claude --settings "$CYBORG_SETTINGS" --mcp-config "$CYBORG_MCP" ${args.map(
       import_node_fs6.default.rmSync(import_node_path6.default.join(sess.dir, "mcp.json"), { force: true });
       const result = keep ? { removed: [], kept: this.clonesOf(sess.sid).map((c) => ({ path: c.path, reason: "\u043E\u0441\u0442\u0430\u0432\u043B\u0435\u043D \u043F\u043E keep" })) } : await this.cleanClones(sess, force);
       sess.meta.closing = void 0;
-      if (!sess.proc || sess.exited || sess.gone) {
+      if (!sess.proc || (sess.exited || sess.gone) && !reason && !sess.meta.ended) {
         this.markDone(sess);
         this.sessions.delete(sess.sid);
       }
@@ -2116,15 +2116,16 @@ exec claude --settings "$CYBORG_SETTINGS" --mcp-config "$CYBORG_MCP" ${args.map(
     import_node_fs6.default.chmodSync(file, 384);
   }
   /** Настоящий путь внутри каталога сессии: ссылка наружу и «..» отвергаются; missing - отведённый клон, которого агент ещё не сделал. */
+  /** НОВОЕ (M-05e): путь хоста в тексте ошибки заменяется путём от корня клона; пути каталога демона - `~/.cyborg`. */
   scrubPaths(sess, text) {
-    const esc2 = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const esc = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const work = [import_node_path6.default.join(this.root, "work", sess.sid)];
     try {
       work.push(import_node_fs6.default.realpathSync(work[0]));
     } catch {
     }
     let out = String(text);
-    for (const w of work.sort((a, b) => b.length - a.length)) out = out.replace(new RegExp(esc2(w) + "/[^/'\"\\s]+/?", "g"), "").split(w).join(".");
+    for (const w of work.sort((a, b) => b.length - a.length)) out = out.replace(new RegExp(`${esc(w)}/[^/'"\\s]+/?`, "g"), "").split(w).join(".");
     return out.split(this.root).join("~/.cyborg");
   }
   clonePath(sess, target) {
@@ -2156,7 +2157,8 @@ exec claude --settings "$CYBORG_SETTINGS" --mcp-config "$CYBORG_MCP" ${args.map(
   async fsOp(sess, op, target) {
     const reply = await this.fsOp0(sess, op, target);
     if (typeof reply.error === "string") reply.error = this.scrubPaths(sess, reply.error);
-    if (reply.value && typeof reply.value.error === "string") reply.value.error = this.scrubPaths(sess, reply.value.error);
+    const value = reply.value;
+    if (value && typeof value === "object" && typeof value.error === "string") value.error = this.scrubPaths(sess, value.error);
     return reply;
   }
   async fsOp0(sess, op, target) {
@@ -2186,7 +2188,7 @@ exec claude --settings "$CYBORG_SETTINGS" --mcp-config "$CYBORG_MCP" ${args.map(
 };
 function outputTail(sess) {
   try {
-    const text = Buffer.concat(sess.ring).toString("utf8").replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]|\x1b\][^\x07]*\x07|\x1b./g, "").replace(/\r/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+    const text = Buffer.concat(sess.ring).toString("utf8").replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b./g, "").replace(/\r/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
     return text.split("\n").map((l) => l.trim()).filter(Boolean).slice(-4).join(" | ").slice(-400);
   } catch {
     return "";
