@@ -4,6 +4,7 @@ import { createCliRunner } from './cli.ts';
 import { Pool, POOL_SIZE } from './pool.ts';
 import { projectSettings, readByProject, SourceSettings, type SettingsStore } from './settings.ts';
 import { messageOf, type TrackersEnv } from './env.ts';
+import { activateMrs } from './mrs.ts';
 import { activateStatus } from './status.ts';
 import { activateTasks } from './tasks.ts';
 import { TrackersService } from './service.ts';
@@ -76,6 +77,7 @@ const plugin: PluginModule = {
     // Части плагина: каждая в своём файле и регистрирует свои команды.
     activateStatus(env);
     activateTasks(env);
+    activateMrs(env);
 
     // Проверка входа при старте: один раз, не дожидаясь открытия панели; повтора по таймеру нет (FR-1019).
     void service.warmAuth().catch((error: unknown) => ctx.log(`проверка входа при старте не удалась: ${messageOf(error)}`, 'warn'));

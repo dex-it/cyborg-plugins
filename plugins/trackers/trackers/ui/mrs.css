@@ -1,0 +1,81 @@
+/* Вид «MR и PR»: на токенах темы окна (--cy-*), цвета руками не заданы. */
+
+.tasks-header {
+  display: flex;
+  align-items: center;
+  gap: var(--cy-gap);
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--cy-border);
+}
+
+.tasks-header h2 {
+  margin: 0;
+  font-size: 1em;
+}
+
+.tasks-header .spacer {
+  flex: 1;
+}
+
+.tasks-body {
+  overflow-y: auto;
+  padding: 4px 6px;
+}
+
+.tasks-note,
+.tasks-error {
+  margin: 6px 0;
+}
+
+.tasks-note {
+  color: var(--cy-muted);
+}
+
+.tasks-error {
+  color: var(--cy-danger, var(--cy-fg));
+}
+
+.task-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--cy-gap);
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--cy-border);
+}
+
+.task-row.returned {
+  background: var(--cy-surface);
+}
+
+.task-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.task-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-number {
+  border: 0;
+  background: none;
+  color: var(--cy-accent, var(--cy-fg));
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
+
+.task-meta {
+  color: var(--cy-muted);
+  font-size: 0.9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-actions {
+  display: flex;
+  gap: 4px;
+}
