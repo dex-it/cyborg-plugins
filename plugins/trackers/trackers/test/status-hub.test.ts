@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { FRESH_MS, REFRESH_MS, StatusHub, withDetails, type StatusSources } from '../status-hub.ts';
+import { applyMrDetails as withDetails } from '../mrs-view-model.ts';
+import { FRESH_MS, REFRESH_MS, StatusHub, type StatusSources } from '../status-hub.ts';
 import type { JiraListResult, MrDetailsResult, MrFilterKind, MrListResult, StatusProject } from '../status-input.ts';
 import { issue, jiraOf, listOf, mr, project } from './status-kit.ts';
 

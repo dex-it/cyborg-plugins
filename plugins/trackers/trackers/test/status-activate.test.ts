@@ -46,7 +46,7 @@ async function rig(own: { mrs?: Mr[]; review?: Mr[]; issues?: JiraIssue[] } = {}
   const host: StatusHost = {
     sources,
     project: async () => state.project,
-    hasSession: (key) => state.sessions.has(key),
+    sessionKeys: async () => new Set(state.sessions),
     async startMr(_p, m, intent: MrIntent) {
       started.push(`mr:${m.key}:${intent}`);
       await state.hold;

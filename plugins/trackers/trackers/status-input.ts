@@ -1,69 +1,14 @@
 // Входные данные карточки «Статус»: то, что отдают выборки MR/PR (M-14) и Jira (M-15). Типы описаны здесь структурно и совпадают с их типами по полям, которые читает карточка:
 // «Статус» ничего не запрашивает сам, он принимает готовые результаты (ai-cyborg: src/main/mrs.ts, src/main/jira.ts, src/renderer/status.ts).
 
-export type TrackerKind = 'github' | 'gitlab';
-export type MrState = 'open' | 'merged' | 'closed';
-/** review - чужой MR; rework - замечания к своему; ci - упавший пайплайн своего MR (FR-11009). */
-export type MrIntent = 'review' | 'rework' | 'ci';
+import type { MrFilter, MrListResult } from './mrs-model.ts';
 
-export interface Mr {
-  kind: TrackerKind;
-  host: string;
-  path: string;
-  number: number;
-  key: string;
-  title: string;
-  author: string;
-  sourceBranch: string;
-  targetBranch: string;
-  draft: boolean;
-  state: MrState;
-  /** Слово пайплайна («упал», «идёт», «ожидает», «успешен»); null - не получен. */
-  pipeline: string | null;
-  approvals: string | null;
-  url: string;
-  createdAt: string;
-  updatedAt: string;
-  /** Автор - пользователь хоста: действие «Доработать» вместо «Ревью». */
-  own: boolean;
-  /** В MR есть открытые замечания; undefined и null - не известно. */
-  comments?: boolean | null | undefined;
-  repos: string[];
-}
+// MR и PR - типы выборки M-14 (mrs-model.ts) без копий.
+export type { Mr, MrDetail, MrDetailsResult, MrIntent, MrListResult, MrState } from './mrs-model.ts';
+export type { TrackerKind } from './refs.ts';
 
-/** Источник в ответе списка: у каждого своя ошибка либо примечание. */
-export interface MrSourceResult {
-  kind: TrackerKind;
-  host: string;
-  path: string;
-  error?: string;
-  note?: string;
-}
-
-export interface MrListResult {
-  mrs: Mr[];
-  sources: MrSourceResult[];
-  tracked: Mr[];
-  enabled: { github: boolean; gitlab: boolean };
-  error?: string;
-  /** Номер выборки для деталей; null - деталей не будет. */
-  detailsId: number | null;
-  awaiting: string[];
-}
-
-export interface MrDetail {
-  key: string;
-  pipeline: string | null;
-  approvals: string | null;
-  comments?: boolean | null | undefined;
-}
-
-export interface MrDetailsResult {
-  details: MrDetail[];
-  tracked: Mr[];
-}
-
-export type MrFilterKind = 'author' | 'review';
+/** Выборки «Статуса»: свои MR и MR на ревью. */
+export type MrFilterKind = Extract<MrFilter, 'author' | 'review'>;
 
 export type JiraCategory = 'new' | 'indeterminate' | 'done' | '';
 

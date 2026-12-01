@@ -1,3 +1,4 @@
+import { mrNumber } from './mrs-view-model.ts';
 import { hasCodeHost, hasStatusSources, type JiraDetails, type JiraIssue, type Mr, type MrIntent, type Snapshot, type StatusProject } from './status-input.ts';
 import {
   ATTENTION_TEXT, attentionOf, byAttention, groupIssues, jiraOnlyLevel, levelOf, LEVEL_TEXT, mrActions, mrsOfIssue, pipelineTone, reviewQueue, usable,
@@ -30,8 +31,6 @@ export function timeOf(value: string): number {
 
 /** Записей MR в разделе: сообщение канала виду не больше 64 КиБ, а выборка GitHub отдаёт до 200 MR (MAX_DETAILED ai-cyborg); с причиной внимания идут первыми, поэтому отсекается спокойный хвост. */
 export const MAX_MR_ROWS = 40;
-
-export const mrNumber = (kind: Mr['kind'], number: number): string => `${kind === 'github' ? '#' : '!'}${number}`;
 
 /** Индикатор в полосе сессий: цвет, счётчик и подсказка (FR-11004); без источников кнопки нет. */
 export interface Indicator {

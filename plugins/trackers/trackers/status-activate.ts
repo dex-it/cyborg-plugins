@@ -43,8 +43,8 @@ export interface StatusHost {
   sources: StatusSources;
   /** Выбранный проект со своими источниками; не выбран - null. */
   project(): Promise<StatusProject | null>;
-  /** Открыта ли сессия по ключу MR либо `jira:KEY`. */
-  hasSession(key: string): boolean;
+  /** Ключи записей проекта, по которым открыта сессия: ключ MR либо `jira:KEY` (метки сессий у `sessions`). */
+  sessionKeys(project: StatusProject): Promise<ReadonlySet<string>>;
   /** Сессия по MR: намерение `review`, `rework` либо `ci`; повторное действие ведёт к уже открытой. */
   startMr(project: StatusProject, mr: Mr, intent: MrIntent): Promise<void>;
   /** Сессия по задаче Jira; репозиторий - связанного MR, иначе единственный либо выбранный человеком. */
@@ -87,6 +87,7 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
   let current: StatusProject | null = null;
   let cardOpen = false;
   let lastIndicator = '';
+  let keys: ReadonlySet<string> = new Set();
   const starting = new Set<string>();
 
   const hub = new StatusHub({
@@ -95,7 +96,10 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
     now: env.now,
     visible: env.focused,
     every: env.every,
-    changed: () => push(),
+    changed: () => {
+      push();
+      void syncKeys().then((moved) => moved && push());
+    },
   });
 
   // Снимок прежнего проекта виду не показывается: после смены проекта до первого ответа данных нет.
@@ -107,7 +111,7 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
     const data = snapshot();
     return {
       indicator: indicatorOf(current, data),
-      card: buildCard({ project: current, data, loading: hub.loading(), now: env.now(), hasSession: host.hasSession }),
+      card: buildCard({ project: current, data, loading: hub.loading(), now: env.now(), hasSession: (key) => keys.has(key) }),
     };
   };
   const post = (view: string, message: ToStatusView | ToCardView): void => void env.channel(view).post(message).catch((error: unknown) => env.log(`вид ${view} не принял сообщение: ${messageOf(error)}`, 'warn'));
@@ -119,6 +123,20 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
       post(STATUS_VIEW, { type: 'indicator', indicator });
     }
     if (cardOpen) post(STATUS_CARD_VIEW, { type: 'card', card });
+  }
+
+  /** Какие записи уже ведут к сессии; true - набор изменился. Служба сессий недоступна - прежний набор. */
+  async function syncKeys(): Promise<boolean> {
+    if (!current) return false;
+    const project = current;
+    const next = await host.sessionKeys(project).catch((error: unknown) => {
+      env.log(`сессии записей «Статуса» не прочитаны: ${messageOf(error)}`, 'warn');
+      return keys;
+    });
+    if (current !== project) return false;
+    const moved = next.size !== keys.size || [...next].some((k) => !keys.has(k));
+    keys = next;
+    return moved;
   }
 
   async function projectChanged(): Promise<void> {
@@ -135,6 +153,7 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
     if (cardOpen || !current) return;
     cardOpen = true;
     hub.opened();
+    await syncKeys();
     const { card } = state();
     // Окно не ждём: команда вида вернулась бы только после закрытия. Закрыто - перерисовка карточке больше не нужна.
     void env
@@ -154,7 +173,10 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
     return snapshot()?.jira?.issues.find((issue) => issue.key === key);
   };
 
-  env.reg(STATUS_COMMANDS.card, () => state());
+  env.reg(STATUS_COMMANDS.card, async () => {
+    await syncKeys();
+    return state();
+  });
   env.reg(STATUS_COMMANDS.open, open);
   env.reg(STATUS_COMMANDS.reload, async () => {
     await hub.refresh('reload');
@@ -199,7 +221,7 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
     return host.openJira(current.id, issue.key);
   });
 
-  const sessions = host.onSessions?.(() => push());
+  const sessions = host.onSessions?.(() => void syncKeys().then((moved) => moved && push()));
   return {
     hub,
     projectChanged,

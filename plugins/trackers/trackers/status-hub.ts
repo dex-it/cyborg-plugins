@@ -1,3 +1,4 @@
+import { applyMrDetails } from './mrs-view-model.ts';
 import {
   hasCodeHost, hasStatusSources,
   type JiraListResult, type MrDetailsResult, type MrFilterKind, type MrListResult, type Snapshot, type StatusProject,
@@ -36,23 +37,6 @@ export interface StatusHubDeps {
 const failedList = (message: string): MrListResult => ({ mrs: [], sources: [], tracked: [], enabled: { github: false, gitlab: false }, error: message, detailsId: null, awaiting: [] });
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
-/** Список с пришедшими деталями; порядок строк прежний, MR без записи - «—». d = null - детали не получены. */
-export function withDetails(result: MrListResult, d: MrDetailsResult | null): MrListResult {
-  const byKey = new Map((d?.details ?? []).map((x) => [x.key, x]));
-  return {
-    ...result,
-    mrs: result.mrs.map((m) => ({
-      ...m,
-      pipeline: byKey.get(m.key)?.pipeline ?? null,
-      approvals: byKey.get(m.key)?.approvals ?? null,
-      comments: byKey.get(m.key)?.comments ?? m.comments,
-    })),
-    tracked: d?.tracked ?? [],
-    detailsId: null,
-    awaiting: [],
-  };
-}
 
 export class StatusHub {
   private data: Snapshot | null = null;
@@ -115,7 +99,7 @@ export class StatusHub {
     }
     if (list.detailsId === null) return list;
     const details = await this.deps.sources.mrDetails(list.detailsId).catch(() => null);
-    return withDetails(list, details);
+    return applyMrDetails(list, details);
   }
 
   /**
