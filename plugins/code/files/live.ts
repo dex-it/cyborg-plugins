@@ -1,4 +1,4 @@
-import type { Disposable, OsFs, Remote, TreeDecoration, TreeMarkKind } from '@cyborg-harness/contracts';
+import type { Disposable, OsFs, Remote, TreeDecoration, TreeMark, TreeMarkKind } from '@cyborg-harness/contracts';
 import { HIDDEN, isCode, listDir, sortEntries, type Entry } from './listing.ts';
 import type { Mark, RootView, ViewEntry } from './protocol.ts';
 
@@ -52,6 +52,8 @@ export interface LiveDeps {
   /** Ветка корня; не git, нет `cyborg.git` или он не ответил - `null`. */
   branch(root: string): Promise<string | null>;
   switchable(root: string): boolean;
+  /** Отметки корня удалённого клона (с хоста); не удалённый корень - `undefined`, отметки дают поставщики. */
+  remoteMarks?(root: string): Promise<TreeMark[]> | undefined;
   /** Что-то изменилось: вид просит `files.view`. */
   changed(): void;
 }
@@ -230,13 +232,26 @@ export function createLive(deps: LiveDeps): Live {
     const [branch] = await Promise.all([
       deps.branch(at).catch(() => null),
       (async () => {
+        const add = (list: readonly TreeMark[]): void => {
+          for (const m of list) {
+            const path = m.path.replace(/\/$/, '');
+            const old = next.get(path);
+            if (old === undefined || STRENGTH.indexOf(m.kind) < STRENGTH.indexOf(old)) next.set(path, m.kind);
+          }
+        };
+        // Корень удалённого клона: статус читает хост (поставщики отметок ходят в локальный git, путь хоста им закрыт шлюзом).
+        const remote = deps.remoteMarks?.(at);
+        if (remote !== undefined) {
+          try {
+            add(await remote);
+          } catch (error) {
+            deps.log(`отметки клона ${at}: ${message(error)}`, 'warn');
+          }
+          return;
+        }
         for (const provider of deps.providers()) {
           try {
-            for (const m of await provider.impl.marks(at)) {
-              const path = m.path.replace(/\/$/, '');
-              const old = next.get(path);
-              if (old === undefined || STRENGTH.indexOf(m.kind) < STRENGTH.indexOf(old)) next.set(path, m.kind);
-            }
+            add(await provider.impl.marks(at));
           } catch (error) {
             deps.log(`отметки от ${provider.pluginId}: ${message(error)}`, 'warn');
           }

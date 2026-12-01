@@ -3,7 +3,7 @@ import type { RemoteSessionBinding } from '@cyborg-plugins/contracts';
 import { collectTools, readActions, type ToolSource } from './agent-tools.ts';
 import { installAssets } from './assets.generated.ts';
 import { ChildSessions } from './child-sessions.ts';
-import { Delegation, type Lineage } from './delegation.ts';
+import { Delegation, type Lineage, type RemoteInfo } from './delegation.ts';
 import { Handoffs } from './handoff.ts';
 import type { Launcher, LauncherHooks } from './launcher.ts';
 import { MCP_PATH, mcpHandler, type McpBackend } from './mcp.ts';
@@ -30,6 +30,8 @@ export interface Delegate {
   readonly hooks: LauncherHooks;
   /** Удалённая сессия `sessionId` (id запуска) привязана к вкладке: токен демона принят вместо выданного, вкладка помечена удалённой. */
   adoptRemote(sessionId: string, remote: RemoteSessionBinding): Promise<void>;
+  /** Удалённая сессия вкладки: хост, сессия на нём и клоны. */
+  remoteOf(sessionId: string): RemoteInfo | undefined;
   /** Сессия закрыта человеком или плагином: токен отозван, очередь снята. */
   forget(sessionId: string): void;
   /** Launcher создаётся с `hooks`, а поручение вкладке открывает сессии им же: связь замыкается после создания. */
@@ -258,8 +260,15 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       if (typeof remote.host !== 'string' || remote.host === '' || typeof sid !== 'string' || typeof remote.token !== 'string') throw new Error('привязка удалённой сессии: нужны host, sid и token');
       if (!/^[0-9a-f-]{8,64}$/.test(sid)) throw new Error('привязка удалённой сессии: sid не годится');
       if (!tokens.adopt(sessionId, remote.token)) throw new Error('токен удалённой сессии не принят: у сессии нет выданного токена, токен не той формы или он чужой');
-      delegation.setRemote(sessionId, { host: remote.host, sid });
+      delegation.setRemote(sessionId, {
+        host: remote.host,
+        sid,
+        ...(Array.isArray(remote.roots) && {
+          roots: remote.roots.filter((r): r is string => typeof r === 'string' && r.startsWith('/')),
+        }),
+      });
     },
+    remoteOf: (sessionId) => delegation.remoteOf(sessionId),
     forget: (sessionId) => delegation.forget(sessionId),
     bind: (l) => void (launcher = l),
     start: async () => void (await assets()),

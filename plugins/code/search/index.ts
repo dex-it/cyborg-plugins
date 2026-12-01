@@ -1,4 +1,4 @@
-import type { PluginContext, PluginModule, Remote } from '@cyborg-harness/contracts';
+import type { PluginContext, PluginModule, Remote, Sessions } from '@cyborg-harness/contracts';
 import type { GitV12 } from '@cyborg-plugins/contracts';
 import { validateSearchRequest } from './args.ts';
 import { walkFiles, MAX_LIST_FILES } from './files.ts';
@@ -28,11 +28,41 @@ const plugin: PluginModule = {
 
     /** Окно, которое видит человек: билет отсекает ответы закрытого или переоткрытого окна. */
     let ticket = 0;
-    let session: { readonly ticket: number; readonly roots: readonly RootInfo[]; entries: FileEntry[] | null; truncated: boolean; loading: Promise<LoadReply> | null } | null = null;
+    let session: {
+      readonly ticket: number;
+      readonly roots: readonly RootInfo[];
+      readonly remotes: ReadonlyMap<string, string>;
+      entries: FileEntry[] | null;
+      truncated: boolean;
+      loading: Promise<LoadReply> | null;
+    } | null = null;
     let lastQuery = '';
     let opening = false;
 
     const git = (): Remote<GitV12> | undefined => ctx.contracts.get('cyborg.git', 1) as Remote<GitV12> | undefined;
+
+    /**
+     * Активная вкладка удалённая (`cyborg.sessions` 1.4: `active`, `list`, `SessionInfo.remote`, FR-17006): корни окна - её клоны на хосте, поиск идёт командами `remote-sessions.*`
+     * (пути хоста шлюзу и `cyborg.git` закрыты). Иначе - прежние корни проекта.
+     */
+    async function remoteRoots(): Promise<{
+      roots: RootInfo[];
+      remotes: Map<string, string>;
+    } | null> {
+      const sessions = ctx.contracts.get('cyborg.sessions', 1) as Remote<Sessions> | undefined;
+      if (typeof sessions?.list !== 'function' || typeof sessions.active !== 'function') return null;
+      const active = await sessions.active();
+      const tab = active === null ? undefined : (await sessions.list()).find((i) => i.id === active && i.remote !== undefined);
+      if (tab?.remote === undefined || tab.remote.roots.length === 0) return null;
+      const remotes = new Map(tab.remote.roots.map((root) => [root, tab.remote?.resumeId ?? ''] as const));
+      return {
+        roots: tab.remote.roots.map((path) => ({
+          path,
+          label: path.slice(path.lastIndexOf('/') + 1) || path,
+        })),
+        remotes,
+      };
+    }
 
     async function rootsOf(): Promise<RootInfo[]> {
       const projects = ctx.contracts.get('cyborg.projects', 1);
@@ -45,11 +75,16 @@ const plugin: PluginModule = {
     }
     const rootAt = (s: NonNullable<typeof session>, path: string): RootInfo | undefined => s.roots.find((r) => r.path === path);
 
-    async function listRoot(root: string): Promise<{ files: string[]; truncated: boolean }> {
+    const remoteOf = (s: { readonly remotes: ReadonlyMap<string, string> }, root: string): string | undefined => s.remotes.get(root);
+
+    async function listRoot(root: string, resumeId?: string): Promise<{ files: string[]; truncated: boolean }> {
       stats.files++;
       const g = git();
       let files: string[] | null = null;
-      if (typeof g?.files === 'function') files = await g.files(root).catch(() => null);
+      if (resumeId !== undefined) {
+        const far = await ctx.commands.run('remote-sessions.fs', resumeId, 'files', root);
+        files = Array.isArray(far) ? far.filter((f): f is string => typeof f === 'string') : [];
+      } else if (typeof g?.files === 'function') files = await g.files(root).catch(() => null);
       if (files === null) {
         stats.walks++;
         files = await walkFiles(fs, root);
@@ -59,7 +94,14 @@ const plugin: PluginModule = {
 
     function load(s: NonNullable<typeof session>): Promise<LoadReply> {
       s.loading ??= (async () => {
-        const lists = await Promise.all(s.roots.map((r) => listRoot(r.path).catch(() => ({ files: [] as string[], truncated: false }))));
+        const lists = await Promise.all(
+          s.roots.map((r) =>
+            listRoot(r.path, s.remotes.get(r.path)).catch(() => ({
+              files: [] as string[],
+              truncated: false,
+            })),
+          ),
+        );
         s.entries = lists.flatMap((l, root) => l.files.map((rel) => ({ root, rel })));
         s.truncated = lists.some((l) => l.truncated);
         return { count: s.entries.length, truncated: s.truncated };
@@ -70,7 +112,25 @@ const plugin: PluginModule = {
     const emptyReply: SearchReply = { hits: [], truncated: false };
 
     /** Поиск по содержимому: `git grep` через контракт, подсветка по запросу. */
-    async function searchText(request: SearchRequest, signal: AbortSignal): Promise<SearchReply> {
+    /** Поиск в клоне на хосте: совпадения (и подсветку) считает демон теми же командами, что у локальной сессии; сюда приходят готовые строки. */
+    async function searchRemote(resumeId: string, mode: 'text' | 'changes', request: SearchRequest, signal: AbortSignal): Promise<SearchReply> {
+      if (mode === 'text') stats.grep++;
+      else stats.changes++;
+      const reply = (await ctx.commands.run('remote-sessions.search', resumeId, mode, { root: request.root, query: request.query, options: request.options })) as SearchReply & {
+        cancelled?: true;
+      };
+      if (signal.aborted) return emptyReply;
+      const hits: LineHit[] = reply.hits.map((h) => lineHit(h.rel, h.line, h.text, h.range, h.sign));
+      return {
+        hits,
+        truncated: reply.truncated,
+        ...(reply.cancelled && { cancelled: true as const }),
+        ...(reply.error !== undefined && { error: reply.error }),
+      };
+    }
+
+    async function searchText(request: SearchRequest, signal: AbortSignal, resumeId?: string): Promise<SearchReply> {
+      if (resumeId !== undefined) return searchRemote(resumeId, 'text', request, signal);
       const g = git();
       if (typeof g?.grep !== 'function') return { ...emptyReply, error: NEED_GIT };
       stats.grep++;
@@ -115,7 +175,8 @@ const plugin: PluginModule = {
     }
 
     /** Поиск по строкам `+` и `-` изменений рабочего дерева против HEAD (то, что показывает просмотр файла) и по новым файлам. */
-    async function searchChanges(request: SearchRequest, signal: AbortSignal): Promise<SearchReply> {
+    async function searchChanges(request: SearchRequest, signal: AbortSignal, resumeId?: string): Promise<SearchReply> {
+      if (resumeId !== undefined) return searchRemote(resumeId, 'changes', request, signal);
       const g = git();
       if (typeof g?.changes !== 'function') return { ...emptyReply, error: NEED_GIT };
       stats.changes++;
@@ -148,7 +209,12 @@ const plugin: PluginModule = {
       lastQuery = request.query;
       const work = kind === 'text' ? searchText : searchChanges;
       // Новый запрос того же вида и корня отменяет прежний и его процесс git: отменённый отвечает `cancelled`.
-      const reply = await runner.run<SearchReply>(`${kind}:${request.root}`, (signal) => work(request, signal), emptyReply).catch((error: unknown): SearchReply => ({ ...emptyReply, error: messageOf(error) }));
+      const reply = await runner
+        .run<SearchReply>(`${kind}:${request.root}`, (signal) => work(request, signal, remoteOf(s, request.root)), emptyReply)
+        .catch((error: unknown): SearchReply => ({
+          ...emptyReply,
+          error: messageOf(error),
+        }));
       return reply.cancelled || current(id) !== null ? reply : STALE;
     }
 
@@ -180,14 +246,29 @@ const plugin: PluginModule = {
     async function open(mode: Mode): Promise<void> {
       if (opening) return;
       opening = true;
-      const roots = await rootsOf().catch(() => []);
+      const far = await remoteRoots().catch((error: unknown) => {
+        ctx.log(`cyborg.sessions: ${messageOf(error)}`, 'warn');
+        return null;
+      });
+      const roots = far?.roots ?? (await rootsOf().catch(() => []));
       const mine = ++ticket;
-      session = { ticket: mine, roots, entries: null, truncated: false, loading: null };
+      session = {
+        ticket: mine,
+        roots,
+        remotes: far?.remotes ?? new Map<string, string>(),
+        entries: null,
+        truncated: false,
+        loading: null,
+      };
       stats.opened++;
       const data: OpenData = { ticket: mine, mode, roots, query: lastQuery };
       try {
-        const choice = (await ctx.views.modal('search', { title: TITLES[mode], data, size: { width: 720, height: 520 } })) as Choice | undefined;
-        if (choice !== undefined && typeof choice.path === 'string') await openFile(choice);
+        const choice = (await ctx.views.modal('search', {
+          title: TITLES[mode],
+          data,
+          size: { width: 720, height: 520 },
+        })) as Choice | undefined;
+        if (choice !== undefined && typeof choice.path === 'string') await openFile(choice, session?.ticket === mine ? session.remotes : new Map());
       } catch (error) {
         ctx.log(`окно поиска: ${messageOf(error)}`, 'warn');
       } finally {
@@ -199,9 +280,18 @@ const plugin: PluginModule = {
     }
 
     /** Открытие файла - дело просмотра (`viewer`, M-10): команда `viewer.open` открыта плагинам, строка передаётся полем `line`. */
-    async function openFile(choice: Choice): Promise<void> {
+    async function openFile(choice: Choice, remotes: ReadonlyMap<string, string>): Promise<void> {
       try {
-        await ctx.commands.run('viewer.open', { path: choice.path, ...(choice.line !== undefined && { line: choice.line }) });
+        const line = choice.line !== undefined ? { line: choice.line } : {};
+        // Файл клона на хосте открывает `viewer.open-remote` (путь хоста шлюзу закрыт, сессию называет окно поиска).
+        const root = [...remotes.keys()].find((r) => choice.path === r || choice.path.startsWith(`${r.replace(/\/+$/, '')}/`));
+        if (root !== undefined)
+          await ctx.commands.run('viewer.open-remote', {
+            path: choice.path,
+            resumeId: remotes.get(root),
+            ...line,
+          });
+        else await ctx.commands.run('viewer.open', { path: choice.path, ...line });
       } catch (error) {
         ctx.log(`файл не открыт: ${messageOf(error)}`, 'warn');
       }

@@ -212,6 +212,8 @@ export interface RemoteSessionBinding {
   readonly sid: string;
   /** Токен MCP, который демон хоста записал в конфиг сессии: сервер `sessions` принимает его вместо выданного. 43 знака base64url. */
   readonly token: string;
+  /** С 1.4: каталоги клонов на хосте (абсолютные, рабочий первым): `sessions` отдаёт их потребителям в `SessionInfo.remote.roots`. */
+  readonly roots?: readonly string[];
 }
 
 /**

@@ -57,14 +57,21 @@ describe('плагин viewer: состав', () => {
 
   it('отдаёт cyborg.editor 1.0, git берёт необязательно (без него вид без сравнения); соседей не требует', () => {
     assert.deepEqual(manifest.provides, { 'cyborg.editor': '1.0' });
-    assert.deepEqual(manifest.optional, { 'cyborg.git': '^1' });
+    assert.deepEqual(manifest.optional, { 'cyborg.git': '^1', 'cyborg.sessions': '^1' }, 'сессии - необязательно: клоны удалённой вкладки (FR-17006)');
     assert.equal(manifest.requires, undefined);
   });
 
   it('открыта плагинам только команда открытия, и с проверкой права читать путь у вызывающего; остальные - человеку (виду)', () => {
     const open = Object.entries(manifest.commands).filter(([, spec]) => spec.callers === 'plugins');
-    assert.deepEqual(open.map(([name]) => name), ['viewer.open']);
-    assert.deepEqual(manifest.commands['viewer.open']?.guard, { 'fs.read': '0.path' });
+    assert.deepEqual(
+      open.map(([name]) => name),
+      ['viewer.open', 'viewer.open-remote'],
+    );
+    assert.deepEqual(manifest.commands['viewer.open']?.guard, {
+      'fs.read': '0.path',
+    });
+    // Путь хоста шлюзу закрыт: у `viewer.open-remote` права читать путь нет, зато плагин сверяет путь с клонами названной сессии (`cyborg.sessions.list`) и читает через демон (только чтение).
+    assert.equal(manifest.commands['viewer.open-remote']?.guard, undefined);
   });
 
   it('вид один в основной области, окно редактора - модальное; инлайн-стили разрешены (Monaco); документ - вкладка файла в основной области', () => {

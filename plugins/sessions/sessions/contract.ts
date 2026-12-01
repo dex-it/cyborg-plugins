@@ -5,11 +5,17 @@ import type { Input } from './input.ts';
 import type { Launcher } from './launcher.ts';
 import type { Registry } from './registry.ts';
 
-/** Версия контракта: 1.1 - `onChange`, `reveal`; 1.2 добавляет `create`, `send`, `paste`, метки (`labels`, `setLabels`, `find`) и `uses`; 1.3 - `adoptRemote` (M-05). */
-export const CONTRACT_VERSION = '1.3';
+/** Версия контракта: 1.1 - `onChange`, `reveal`; 1.2 добавляет `create`, `send`, `paste`, метки (`labels`, `setLabels`, `find`) и `uses`; 1.3 - `adoptRemote` (M-05); 1.4 - `list`, `active`, `onActive` (M-05d, FR-17006). */
+export const CONTRACT_VERSION = '1.4';
 
 /** Что приходит от чужого плагина, проверяется: типы через границу плагинов не гарантированы. */
-export function createContract(ctx: PluginContext, registry: Registry, launcher: Launcher, input: Input): SessionsV12 {
+export function createContract(
+  ctx: PluginContext,
+  registry: Registry,
+  launcher: Launcher,
+  input: Input,
+  remoteOf: (sessionId: string) => { readonly sid: string; readonly roots?: readonly string[] } | undefined = () => undefined,
+): SessionsV12 {
   const idOf = (value: unknown): string => {
     const id = validateSessionId(value);
     if (id === null) throw new Error('id сессии не годится');
@@ -47,6 +53,23 @@ export function createContract(ctx: PluginContext, registry: Registry, launcher:
       return Promise.resolve(registry.setLabels(idOf(sessionId), parsed));
     },
     find: (kind, key) => Promise.resolve(typeof key === 'string' ? registry.find(kindOf(kind), key) : null),
+    // Вкладки этого запуска в порядке открытия: удалённая (привязана `adoptRemote`) несёт `remote`: сессию на хосте и каталоги клонов, которые сообщил `remote-sessions`.
+    list: () =>
+      Promise.resolve(
+        registry.all().map((tab) => {
+          const far = remoteOf(tab.sessionId);
+          return {
+            id: tab.sessionId,
+            title: tab.title,
+            cwd: tab.dirs[0] ?? '',
+            ...(far !== undefined && {
+              remote: { resumeId: far.sid, roots: [...(far.roots ?? [])] },
+            }),
+          };
+        }),
+      ),
+    active: () => Promise.resolve(registry.active()),
+    onActive: (listener) => registry.onActive(listener),
     uses: (root) => Promise.resolve(typeof root === 'string' && registry.uses(root)),
   };
 }

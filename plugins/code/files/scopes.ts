@@ -2,6 +2,7 @@ import type { PluginContext, Remote, SessionEvent, Subscription } from '@cyborg-
 import type { GitV11, SessionsV12 } from '@cyborg-plugins/contracts';
 import { newScopeState, type RootSpec, type ScopeState } from './live.ts';
 import type { ScopeInfo } from './protocol.ts';
+import type { RemoteSide } from './remote.ts';
 
 // Области дерева. В ai-cyborg у каждой сессии своё дерево и оно сменяется вместе с активной вкладкой; в плагинах активная вкладка плагину неизвестна (контракт `cyborg.sessions` её не отдаёт),
 // поэтому областей две разновидности: проект (репозитории проекта, когда сессий нет) и сессия. Сессию плагин узнаёт по событиям `cyborg.sessions.onChange`: любое событие заводит её, `cwd` ведёт её корень
@@ -10,6 +11,8 @@ import type { ScopeInfo } from './protocol.ts';
 
 export const PROJECT = 'project';
 export const SESSION_PREFIX = 'session:';
+/** Область удалённой вкладки: её клоны на хосте (`cyborg.sessions` 1.4, FR-17006). */
+export const REMOTE_PREFIX = 'remote:';
 
 const basename = (path: string): string => path.replace(/\/+$/, '').split('/').pop() ?? path;
 const inside = (dir: string, repo: string): boolean => dir === repo || dir.startsWith(`${repo}/`);
@@ -46,12 +49,16 @@ export interface Scopes {
   dispose(): void;
 }
 
-export function createScopes(ctx: PluginContext, changed: () => void): Scopes {
+export function createScopes(ctx: PluginContext, changed: () => void, remote: RemoteSide): Scopes {
   const tracks = new Map<string, Track>();
   const states = new Map<string, ScopeState>();
   let seq = 0;
   let repos = new Set<string>();
-  const subs: { sessions: Subscription | undefined; projects: Subscription | undefined } = { sessions: undefined, projects: undefined };
+  const subs: {
+    sessions: Subscription | undefined;
+    projects: Subscription | undefined;
+    active: Subscription | undefined;
+  } = { sessions: undefined, projects: undefined, active: undefined };
   let disposed = false;
 
   const projects = () => ctx.contracts.get('cyborg.projects', 1);
@@ -145,8 +152,16 @@ export function createScopes(ctx: PluginContext, changed: () => void): Scopes {
       }
     } else if (s === undefined && subs.sessions !== undefined) {
       subs.sessions = undefined;
+      subs.active = undefined;
       tracks.clear();
       changed();
+    }
+    if (s !== undefined && subs.active === undefined && typeof s.onActive === 'function') {
+      try {
+        subs.active = await s.onActive(() => void remote.refresh().then(() => changed()));
+      } catch (error) {
+        ctx.log(`cyborg.sessions.onActive: ${messageOf(error)}`, 'warn');
+      }
     }
     const p = projects();
     if (p !== undefined && subs.projects === undefined) {
@@ -164,7 +179,8 @@ export function createScopes(ctx: PluginContext, changed: () => void): Scopes {
   }
 
   const liveTracks = async (): Promise<Track[]> => {
-    const all = [...tracks.values()];
+    // Удалённая вкладка идёт областью `remote:`: её cwd - путь хоста, локальный git его не читает.
+    const all = [...tracks.values()].filter((t) => !remote.tabs.some((r) => r.id === t.id));
     await Promise.all(all.map((t) => t.ready));
     return all.filter((t) => tracks.get(t.id) === t && (t.root ?? t.repo) !== undefined);
   };
@@ -175,16 +191,55 @@ export function createScopes(ctx: PluginContext, changed: () => void): Scopes {
       ctx.subscriptions.add(ctx.contracts.onChange('cyborg.sessions', () => void subscribe()), ctx.contracts.onChange('cyborg.projects', () => void subscribe()));
     },
     async list() {
-      const selected = await projects()?.selected().catch(() => null);
-      const infos: ScopeInfo[] = [{ id: PROJECT, label: selected?.name ?? 'Проект', title: 'Репозитории проекта' }];
+      await remote.refresh();
+      const selected = await projects()
+        ?.selected()
+        .catch(() => null);
+      const infos: ScopeInfo[] = [
+        {
+          id: PROJECT,
+          label: selected?.name ?? 'Проект',
+          title: 'Репозитории проекта',
+        },
+      ];
       const live = (await liveTracks()).sort((a, b) => a.seq - b.seq);
-      for (const t of live) infos.push({ id: SESSION_PREFIX + t.id, label: t.title, title: t.cwd ?? t.root ?? t.repo ?? t.title });
+      for (const t of live)
+        infos.push({
+          id: SESSION_PREFIX + t.id,
+          label: t.title,
+          title: t.cwd ?? t.root ?? t.repo ?? t.title,
+        });
+      for (const tab of remote.tabs)
+        infos.push({
+          id: REMOTE_PREFIX + tab.id,
+          label: tab.title,
+          title: tab.roots[0] ?? tab.title,
+        });
       const newest = live[live.length - 1];
-      return { infos, auto: newest === undefined ? PROJECT : SESSION_PREFIX + newest.id };
+      // Активная вкладка удалённая - дерево её клонов; иначе прежнее правило (сессия последнего события).
+      const activeRemote = remote.activeRemote();
+      return {
+        infos,
+        auto: activeRemote !== null ? REMOTE_PREFIX + activeRemote : newest === undefined ? PROJECT : SESSION_PREFIX + newest.id,
+      };
     },
     async rootsOf(scope) {
       const p = projects();
       await loadRepos();
+      if (scope.startsWith(REMOTE_PREFIX)) {
+        await remote.refresh();
+        const tab = remote.tabs.find((t) => t.id === scope.slice(REMOTE_PREFIX.length));
+        if (tab === undefined) return { specs: [], hint: 'Сессия закончилась.' };
+        if (tab.roots.length === 0) return { specs: [], hint: 'Клоны удалённой сессии ещё не готовы.' };
+        return {
+          specs: tab.roots.map((path) => ({
+            path,
+            label: basename(path),
+            hint: 'клон на хосте',
+          })),
+          hint: null,
+        };
+      }
       if (scope !== PROJECT) {
         const t = tracks.get(scope.slice(SESSION_PREFIX.length));
         await t?.ready;
@@ -225,6 +280,7 @@ export function createScopes(ctx: PluginContext, changed: () => void): Scopes {
     dispose() {
       disposed = true;
       subs.sessions?.dispose();
+      subs.active?.dispose();
       subs.projects?.dispose();
       tracks.clear();
     },

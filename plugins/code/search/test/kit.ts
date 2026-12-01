@@ -56,10 +56,24 @@ export function fakeViewer(): { plugin: InlinePlugin; opened: { path: string; li
   return {
     opened,
     plugin: {
-      manifest: { id: 'viewer', version: '1.0.0', engines: { cyborg: '^1' }, commands: { 'viewer.open': { args: ['record'], callers: 'plugins', guard: { 'fs.read': '0.path' } } }, permissions: { 'fs.read': ['workspace'] } },
+      manifest: {
+        id: 'viewer',
+        version: '1.0.0',
+        engines: { cyborg: '^1' },
+        commands: {
+          'viewer.open': {
+            args: ['record'],
+            callers: 'plugins',
+            guard: { 'fs.read': '0.path' },
+          },
+          'viewer.open-remote': { args: ['record'], callers: 'plugins' },
+        },
+        permissions: { 'fs.read': ['workspace'] },
+      },
       module: {
         activate(ctx: PluginContext) {
           ctx.commands.register('viewer.open', (request) => void opened.push(request as { path: string; line?: number }));
+          ctx.commands.register('viewer.open-remote', (request) => void opened.push(request as { path: string; line?: number }));
           return undefined;
         },
       },

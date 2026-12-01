@@ -10,13 +10,13 @@ const task = (key: string, title = 'Дерево файлов') => ({ key, title
 
 const needs = (id: string, range: string): InlinePlugin => ({ manifest: { id, version: '1.0.0', engines: { cyborg: '^1' }, requires: { 'cyborg.sessions': range } }, module: { activate: () => undefined } });
 
-test('поставщик отдаёт версию 1.3 и все члены каталога контрактов', async () => {
-  await using r = await rig({ extra: [needs('needs-13', '^1.3'), needs('needs-14', '^1.4')] });
-  // Версия: потребитель, которому нужна 1.3, получает поставщика; которому нужна 1.4, - нет.
+test('поставщик отдаёт версию 1.4 и все члены каталога контрактов', async () => {
+  await using r = await rig({ extra: [needs('needs-13', '^1.4'), needs('needs-15', '^1.5')] });
+  // Версия: потребитель, которому нужна 1.4, получает поставщика; которому нужна 1.5, - нет.
   assert.ok(r.kernel.active.includes('needs-13'));
-  assert.ok(!r.kernel.active.includes('needs-14'));
-  assert.deepEqual(r.kernel.journal.filter((e) => e.kind === 'rejected').map((e) => e.pluginId), ['needs-14'], 'отвергнут только тот, кому нужна 1.4');
-  for (const member of ['onChange', 'reveal', 'create', 'send', 'paste', 'labels', 'setLabels', 'find', 'uses', 'adoptRemote']) {
+  assert.ok(!r.kernel.active.includes('needs-15'));
+  assert.deepEqual(r.kernel.journal.filter((e) => e.kind === 'rejected').map((e) => e.pluginId), ['needs-15'], 'отвергнут только тот, кому нужна 1.5');
+  for (const member of ['onChange', 'reveal', 'create', 'send', 'paste', 'labels', 'setLabels', 'find', 'uses', 'adoptRemote', 'list', 'active', 'onActive']) {
     assert.equal(typeof (r.sessions as unknown as Record<string, unknown>)[member], 'function', member);
   }
 });

@@ -9,7 +9,8 @@
     "cyborg.editor": "1.0"
   },
   "optional": {
-    "cyborg.git": "^1"
+    "cyborg.git": "^1",
+    "cyborg.sessions": "^1"
   },
   "commands": {
     "viewer.open": {
@@ -20,6 +21,12 @@
       "guard": {
         "fs.read": "0.path"
       }
+    },
+    "viewer.open-remote": {
+      "args": [
+        "record"
+      ],
+      "callers": "plugins"
     },
     "viewer.tabs": {},
     "viewer.close-tab": {

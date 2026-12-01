@@ -3,6 +3,7 @@ import type { GitV11 } from '@cyborg-plugins/contracts';
 import { createLive } from './live.ts';
 import { cleanPath, listDir } from './listing.ts';
 import type { BranchList, ChangedMessage, ScopeInfo, ViewReply } from './protocol.ts';
+import { createRemote } from './remote.ts';
 import { createScopes, PROJECT } from './scopes.ts';
 
 // Дерево файлов сессии: владелец `cyborg.tree-decoration` (рисует то, что отдают `git` и другие), корни - из `cyborg.projects` и каталогов сессий (`cyborg.sessions`).
@@ -17,7 +18,9 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 
 const plugin: PluginModule = {
   activate(ctx: PluginContext) {
-    const { fs } = ctx.os;
+    const remote = createRemote(ctx);
+    // Пути клонов удалённой вкладки читает хост (`remote-sessions.fs`), остальные - шлюз ядра.
+    const fs = remote.route(ctx.os.fs);
     const channel = ctx.views.channel('tree');
     const epoch = Date.now();
     let version = 0;
@@ -35,17 +38,20 @@ const plugin: PluginModule = {
       });
     };
 
-    const scopes = createScopes(ctx, touch);
+    const scopes = createScopes(ctx, touch, remote);
     const git = (): Remote<GitV11> | undefined => ctx.contracts.get('cyborg.git', 1) as Remote<GitV11> | undefined;
     const live = createLive({
       fs,
       log: (text, level) => ctx.log(text, level),
       providers: () => ctx.contracts.all('cyborg.tree-decoration', 1),
       async branch(root) {
+        const far = remote.branch(root);
+        if (far !== undefined) return far;
         const g = git();
         return typeof g?.branch === 'function' ? await g.branch(root) : null;
       },
       switchable: (root) => scopes.projectRepos.has(root),
+      remoteMarks: (root) => remote.marks(root),
       changed: touch,
     });
 
@@ -108,19 +114,28 @@ const plugin: PluginModule = {
     ctx.commands.register('files.open', async (file) => {
       const target = underRoot(file, 'files.open');
       try {
-        return await ctx.commands.run('viewer.open', { path: target });
+        // Файл клона на хосте: шлюз ядра путь хоста не читает, поэтому просмотру отдаётся сессия на хосте (`viewer.open-remote`), а не путь под `fs.read`.
+        const far = remote.find(target);
+        return far === undefined
+          ? await ctx.commands.run('viewer.open', { path: target })
+          : await ctx.commands.run('viewer.open-remote', {
+              path: target,
+              resumeId: far.resumeId,
+            });
       } catch (error) {
         throw new Error(`файл не открыт: ${messageOf(error)}`);
       }
     });
     ctx.commands.register('files.branches', async (root): Promise<BranchList> => {
       const target = underRoot(root, 'files.branches');
+      if (remote.find(target) !== undefined) throw new Error('смена ветки недоступна: клон на хосте удалённой сессии только для чтения');
       const g = git();
       if (typeof g?.branches !== 'function') throw new Error('смена ветки недоступна: нужен плагин git с cyborg.git 1.1');
       return g.branches(target);
     });
     ctx.commands.register('files.switch', async (root, branch) => {
       const target = underRoot(root, 'files.switch');
+      if (remote.find(target) !== undefined) throw new Error('смена ветки недоступна: клон на хосте удалённой сессии только для чтения');
       const g = git();
       if (typeof g?.switch !== 'function') throw new Error('смена ветки недоступна: нужен плагин git с cyborg.git 1.1');
       return g.switch(target, String(branch));

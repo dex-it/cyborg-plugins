@@ -3,6 +3,7 @@ import type { Editor, EditRequest, EditResult, GitV11 } from '@cyborg-plugins/co
 import { sendImage } from './image.ts';
 import type { EditorData, ImageReply, ReadReply, TabInfo, ViewMessage, WriteReply } from './protocol.ts';
 import { readTextLimited } from './read.ts';
+import { createRemote, REMOTE_READ_ONLY } from './remote.ts';
 import { RunApprovals } from './run-approvals.ts';
 import { createRunner, type RunReply } from './run-file.ts';
 import { hostOf, showNotRun } from './run-host.ts';
@@ -36,6 +37,7 @@ const plugin: PluginModule = {
   activate(ctx: PluginContext) {
     const { fs } = ctx.os;
     const channel = ctx.views.channel('main');
+    const remote = createRemote(ctx);
     /** Строка, к которой вид перейдёт один раз при показе вкладки (поиск открывает файл на найденной строке). */
     const lines = new Map<string, number>();
     let chain: Promise<unknown> = Promise.resolve();
@@ -57,6 +59,18 @@ const plugin: PluginModule = {
     }
 
     // Открытие файла: тот же файл уже открыт - вкладка выбирается, а не дублируется. Права на путь у вызывающего проверяет ядро (`guard`).
+    async function openDoc(path: string, line: number | undefined): Promise<{ doc: string }> {
+      const doc =
+        (await files()).find((f) => f.path === path)?.doc ??
+        (await ctx.documents.open(FILE, {
+          title: baseName(path),
+          data: { path },
+        }));
+      if (line !== undefined) lines.set(doc, line);
+      await ctx.documents.reveal(doc).catch(() => undefined);
+      tell({ type: 'reveal', doc });
+      return { doc };
+    }
     ctx.commands.register('viewer.open', (request) =>
       serial(async () => {
         const spec = isRecord(request) ? request : {};
@@ -64,11 +78,17 @@ const plugin: PluginModule = {
         const line = lineOf(spec.line);
         const stat = await fs.stat(path);
         if (stat.kind !== 'file') throw new Error(`viewer.open: ${path} - не файл`);
-        const doc = (await files()).find((f) => f.path === path)?.doc ?? (await ctx.documents.open(FILE, { title: baseName(path), data: { path } }));
-        if (line !== undefined) lines.set(doc, line);
-        await ctx.documents.reveal(doc).catch(() => undefined);
-        tell({ type: 'reveal', doc });
-        return { doc };
+        return openDoc(path, line);
+      }),
+    );
+    // Файл клона на хосте удалённой сессии (FR-17006): путь хоста шлюзу ядра закрыт, поэтому команда без `guard` `fs.read`; вместо него - проверка, что путь лежит под клонами названной сессии
+    // (`cyborg.sessions.list`), а чтение и границу клонов держит демон на хосте. Только для плагинов.
+    ctx.commands.register('viewer.open-remote', (request) =>
+      serial(async () => {
+        const spec = isRecord(request) ? request : {};
+        const path = cleanPath(spec.path, 'viewer.open-remote');
+        if (typeof spec.resumeId !== 'string' || !(await remote.owns(spec.resumeId, path))) throw new Error('viewer.open-remote: путь не лежит в клонах этой удалённой сессии');
+        return openDoc(path, lineOf(spec.line));
       }),
     );
     ctx.commands.register('viewer.tabs', async (): Promise<TabInfo[]> => {
@@ -93,12 +113,16 @@ const plugin: PluginModule = {
     );
 
     // Канал `fs:read`: текст файла с пределами. Любой файл в `workspace`, а не только открытый: границу держит шлюз.
-    ctx.commands.register('viewer.read', (file): Promise<ReadReply> => readTextLimited(fs, cleanPath(file, 'viewer.read')));
+    ctx.commands.register('viewer.read', async (file): Promise<ReadReply> => {
+      const path = cleanPath(file, 'viewer.read');
+      const far = await remote.find(path);
+      return far === undefined ? readTextLimited(fs, path) : remote.read(far.resumeId, path).catch((error: unknown) => ({ error: messageOf(error) }));
+    });
     // Канал `fs:write` (FR-16004): перезапись существующего Markdown вида `{ file, content, base, force? }`. Записи идут по одной: сверка с диском и запись не перемежаются с другой записью плагина.
     ctx.commands.register('viewer.write', (request): Promise<WriteReply> => {
       const spec = isRecord(request) ? request : {};
       const checked = typeof spec.file === 'string' ? { ...spec, file: cleanPath(spec.file, 'viewer.write') } : spec;
-      return serial(() => writeMarkdown(fs, checked));
+      return serial(async () => (typeof checked.file === 'string' && (await remote.find(checked.file)) !== undefined ? { error: REMOTE_READ_ONLY } : writeMarkdown(fs, checked)));
     });
     // Канал `edits:unsaved` (`on`, FR-16006): вид сообщает, сколько файлов с несохранённой правкой, главная часть передаёт число ядру (`ctx.window.setUnsaved`), и ядро при закрытии окна,
     // выходе и смене воркспейса спрашивает человека. Выгрузка плагина и перезапуск хоста счёт снимают: при подъёме вид просят сообщить число заново (`resync`).
@@ -112,12 +136,18 @@ const plugin: PluginModule = {
     // Картинка документа (FR-16002): путь уже посчитан видом внутри дерева документа, право читать его проверяет шлюз. Куски идут сообщениями, ответ - их число.
     ctx.commands.register('viewer.image', (file, id): Promise<ImageReply> => {
       if (typeof id !== 'string' || id === '' || id.length > 64) throw new Error('viewer.image: нужен идентификатор строкой');
-      return sendImage(fs, (message) => channel.post(message), cleanPath(file, 'viewer.image'), id);
+      const path = cleanPath(file, 'viewer.image');
+      return remote.find(path).then((far) => {
+        if (far !== undefined) throw new Error(REMOTE_READ_ONLY);
+        return sendImage(fs, (message) => channel.post(message), path, id);
+      });
     });
     // Корень дерева файла для ссылок документа: корень репозитория по `cyborg.git`, без него - каталог файла.
     ctx.commands.register('viewer.root', async (file): Promise<string> => {
       const path = cleanPath(file, 'viewer.root');
       const dir = path.slice(0, path.lastIndexOf('/')) || '/';
+      const far = await remote.find(path);
+      if (far !== undefined) return (await remote.root(far.resumeId, dir).catch(() => null)) ?? dir;
       const g = git();
       if (typeof g?.root !== 'function') return dir;
       try {
@@ -130,6 +160,8 @@ const plugin: PluginModule = {
     // Содержимое файла в HEAD: у `git` (канал `git:headContent`); без поставщика или члена - `null`, вид показывает файл без сравнения.
     ctx.commands.register('viewer.head', async (file): Promise<string | null> => {
       const path = cleanPath(file, 'viewer.head');
+      const far = await remote.find(path);
+      if (far !== undefined) return remote.head(far.resumeId, path).catch(() => null);
       const g = git();
       if (typeof g?.headContent !== 'function') return null;
       try {
@@ -155,7 +187,9 @@ const plugin: PluginModule = {
     // «Открыть в системе»: программой по умолчанию; исполняемый файл ядро не открывает.
     ctx.commands.register('viewer.open-system', async (file) => {
       if (typeof ctx.os.shell?.openPath !== 'function') throw new Error('viewer.open-system: нет права shell');
-      await ctx.os.shell.openPath(cleanPath(file, 'viewer.open-system'));
+      const path = cleanPath(file, 'viewer.open-system');
+      if ((await remote.find(path)) !== undefined) throw new Error(REMOTE_READ_ONLY);
+      await ctx.os.shell.openPath(path);
     });
 
     // Запуск файла (фича 18): оба канала принимают только путь (FR-18009), остальное решает плагин. Команды закрыты другим плагинам: запускает человек из вида.
@@ -171,10 +205,16 @@ const plugin: PluginModule = {
       },
       (message) => ctx.log(message, 'warn'),
     );
-    ctx.commands.register('viewer.runnable', async (file): Promise<boolean> => (runner === undefined ? false : runner.runnable(file)));
+    ctx.commands.register('viewer.runnable', async (file): Promise<boolean> =>
+      runner === undefined || (typeof file === 'string' && (await remote.find(file)) !== undefined) ? false : runner.runnable(file),
+    );
     // Ошибка ответа и исключение показываются окном «Файл не запущен» (FR-18008); успех и отмена окна не просят.
     ctx.commands.register('viewer.run', async (file): Promise<RunReply> => {
       if (runner === undefined) return { error: 'Запуск файла недоступен: нет права process' };
+      if (typeof file === 'string' && (await remote.find(file)) !== undefined)
+        return {
+          error: 'Запуск файла недоступен: файл на хосте удалённой сессии',
+        };
       let reply: RunReply;
       try {
         reply = await runner.run(file, approvals);
