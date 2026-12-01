@@ -1,6 +1,6 @@
 // Дымовой тест поставки бандла task-trackers (B-03): настоящие плагины репозитория -> настоящая сборка бандла (cyborg-plugin delivery) ->
 // ядро на настоящих процессах-хостах поднимает поставку, каждый из десяти плагинов (с code-workspace) получает `activated`, а виды трекеров отвечают:
-// MR и PR, «Статус» (карточка и индикатор), Jira, вход gh и glab. Подставные только программы `gh`, `glab`, `jira`, терминал и репозиторий-фикстура с remote
+// задачи, MR и PR, «Статус» (карточка и индикатор), Jira, вход gh и glab. Подставные только программы `gh`, `glab`, `jira`, терминал и репозиторий-фикстура с remote
 // (`fakePty`, память секретов): живых трекеров, сети, живого claude и Electron здесь нет. Нужен `npm run harness:link`; без него тест пропускается.
 
 import assert from 'node:assert/strict';
@@ -128,7 +128,7 @@ describe('бандл task-trackers: сборка и поставка на нас
       // Виды трекеров лежат в поставке: у каждого объявленного вида есть собранный модуль.
       const trackers = JSON.parse(readFileSync(path.join(root, 'trackers', 'manifest.json'), 'utf8')) as { ui?: { views?: Record<string, TrackersView> } };
       const views = Object.entries(trackers.ui?.views ?? {});
-      assert.ok(views.length >= 3, `виды trackers: ${views.map(([id]) => id).join(', ')}`);
+      assert.deepEqual(views.map(([id]) => id).sort(), ['mrs', 'status', 'status-card', 'tasks']);
       for (const [id, view] of views) assert.ok(existsSync(path.join(root, 'trackers', view.module)), `в поставке нет модуля вида ${id}: ${view.module}`);
 
       const manifests = MEMBERS.map((id) => JSON.parse(readFileSync(path.join(root, id, 'manifest.json'), 'utf8')) as { id: string });
@@ -170,6 +170,11 @@ describe('бандл task-trackers: сборка и поставка на нас
         assert.equal(status.github.user, 'fake-user');
         const jira = (await own('trackers.jira.status')) as { state: string };
         assert.equal(jira.state, 'ready', JSON.stringify(jira));
+
+        // Вид «Задачи»: открытые задачи GitHub по remote репозитория через подставной gh.
+        const tasks = (await own('trackers.tasks.list', 'p1', false, [], false)) as { tasks: { key: string; title: string }[]; sources: { kind: string; path: string; error?: string }[]; error?: string };
+        assert.deepEqual(tasks.sources.map((s) => `${s.kind}:${s.path}`), ['github:acme/demo'], JSON.stringify(tasks));
+        assert.ok(tasks.tasks.length > 0 && !tasks.error, JSON.stringify(tasks));
 
         // Вид «MR и PR»: список открытых PR с GitHub через подставной gh.
         const mrs = (await kernel.run('trackers.mrs.list', 'p1', 'all', [], false)) as { mrs: { title: string; kind: string }[]; sources: { kind: string; path: string }[] };
