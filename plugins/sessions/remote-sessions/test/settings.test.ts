@@ -33,15 +33,15 @@ describe('cyborg.project-settings: хосты проекта', () => {
     await using r = await open();
     const section = await r.settings.section();
     assert.equal(section.id, 'ssh');
-    assert.deepEqual(section.fields.map((f) => [f.id, f.kind]), [['hosts', 'list']]);
+    assert.deepEqual(section.fields.map((f) => [f.id, f.kind]), [['hosts', 'list'], ['voiceHosts', 'list']]);
     assert.match(section.title, /SSH/);
   });
 
   it('значения: у нового проекта пусто, у сохранённого - его алиасы; повторы и мусор в данных отброшены', async () => {
     await using r = await open({ hosts: { p1: ['dev1', 'dev1', '-x', 'b c', 'dev2'] } });
-    assert.deepEqual(await r.settings.load(null), { hosts: [] });
-    assert.deepEqual(await r.settings.load('нет'), { hosts: [] });
-    assert.deepEqual(await r.settings.load('p1'), { hosts: ['dev1', 'dev2'] });
+    assert.deepEqual(await r.settings.load(null), { hosts: [], voiceHosts: [] });
+    assert.deepEqual(await r.settings.load('нет'), { hosts: [], voiceHosts: [] });
+    assert.deepEqual(await r.settings.load('p1'), { hosts: ['dev1', 'dev2'], voiceHosts: [] });
   });
 
   it('validate: ведущий «-», пробел, больше 32 - ошибки по строке; строка через запятую годится', async () => {
@@ -58,11 +58,36 @@ describe('cyborg.project-settings: хосты проекта', () => {
     await using r = await open({ hosts: { p2: ['other'] } });
     await r.settings.save('p1', { hosts: ['dev1', 'dev2'] });
     assert.deepEqual(stored(r.config), { p1: ['dev1', 'dev2'], p2: ['other'] });
-    assert.deepEqual(await r.settings.load('p1'), { hosts: ['dev1', 'dev2'] });
+    assert.deepEqual(await r.settings.load('p1'), { hosts: ['dev1', 'dev2'], voiceHosts: [] });
     await r.settings.save('p1', { hosts: [] });
     assert.deepEqual(stored(r.config), { p2: ['other'] });
     await assert.rejects(r.settings.save('p1', { hosts: ['-x'] }), /«-»/);
     await assert.rejects(r.settings.save('p1', { hosts: Array(33).fill('h') }), /не больше 32/);
     assert.deepEqual(stored(r.config), { p2: ['other'] }, 'отказ ничего не записал');
+  });
+});
+
+/** Хосты голоса, как они лежат в слое воркспейса. */
+const storedVoice = (config: { docs: Map<string, Record<string, unknown>> }): unknown => (config.docs.get('workspace')?.['remote-sessions'] as { voiceHosts?: unknown } | undefined)?.voiceHosts;
+
+describe('cyborg.project-settings: хосты голосового ввода (voiceHosts)', () => {
+  it('voiceHosts при сохранении - только из hosts; форма алиаса та же, что у hosts', async () => {
+    await using r = await open();
+    await r.settings.save('p1', { hosts: ['a', 'b'], voiceHosts: ['b', 'c'] });
+    assert.deepEqual(await r.settings.load('p1'), { hosts: ['a', 'b'], voiceHosts: ['b'] });
+    assert.deepEqual(storedVoice(r.config), { p1: ['b'] });
+    // Хост голоса вне hosts: поля в итоге нет, голос выключен.
+    await r.settings.save('p1', { hosts: ['a'], voiceHosts: ['c'] });
+    assert.deepEqual(storedVoice(r.config), {});
+    assert.deepEqual(await r.settings.load('p1'), { hosts: ['a'], voiceHosts: [] });
+    // Негодный алиас - отказ, как у hosts.
+    await assert.rejects(r.settings.save('p1', { hosts: ['a'], voiceHosts: ['-oX'] }), /«-»/);
+    assert.match((await r.settings.validate('p1', { hosts: ['a'], voiceHosts: ['-oX'] }))[0] ?? '', /«-»/);
+  });
+
+  it('из файла voiceHosts вне hosts отбрасываются; поля нет - голосовой ввод выключен', async () => {
+    await using r = await open({ hosts: { p1: ['a', 'b'], q: ['a'] }, voiceHosts: { p1: ['b', 'z'] } });
+    assert.deepEqual((await r.settings.load('p1')).voiceHosts, ['b']);
+    assert.deepEqual((await r.settings.load('q')).voiceHosts, []);
   });
 });
