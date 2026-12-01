@@ -65,6 +65,8 @@ export interface RigOptions {
   readonly extra?: readonly (string | InlinePlugin)[];
   /** Окружение процесса ядра поверх PATH и HOME: проверка, что секреты окружения плагин не передаёт программам. */
   readonly env?: Record<string, string>;
+  /** Приложение отвечает на `ctx.views.reveal` отказом: так выглядит просьба, которую окно не приняло. */
+  readonly revealFails?: boolean;
 }
 
 export interface Rig extends AsyncDisposable {
@@ -73,6 +75,8 @@ export interface Rig extends AsyncDisposable {
   readonly config: MemoryStore;
   readonly state: MemoryStore;
   readonly logs: string[];
+  /** Что ядро передало окну и виду, в порядке событий: `reveal:<плагин>/<вид>` (`ctx.views.reveal`) и `message:<плагин>/<вид>` (`ctx.views.channel(...).post`). */
+  readonly shown: string[];
   /** Журнал ядра без отказов и сбоев (иначе падает). */
   clean(): void;
   run(command: string, ...args: unknown[]): Promise<unknown>;
@@ -102,12 +106,19 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   );
   const state = memoryStore();
   const logs: string[] = [];
+  const shown: string[] = [];
   const kernel = await startKernel({
     config: config.store,
     state: state.store,
     plugins: [PLUGIN_DIR, PROJECTS_DIR, GIT_DIR, ...(options.extra ?? [])],
     os: { env: { PATH: box.env.PATH ?? '', HOME: box.root, ...options.env }, ...options.os },
-    load: { bundled: ['trackers', 'projects', 'git'], onLog: (pluginId, message) => void (pluginId === 'trackers' && logs.push(message)) },
+    load: { bundled: ['trackers', 'projects', 'git'], onLog: (pluginId, message) => void (pluginId === 'trackers' && logs.push(message)),
+      onViewReveal: (pluginId, view) => {
+        if (options.revealFails) throw new Error('окно закрыто');
+        shown.push(`reveal:${pluginId}/${view}`);
+      },
+      onViewMessage: (pluginId, view) => void shown.push(`message:${pluginId}/${view}`),
+    },
   });
   const run = (command: string, ...args: unknown[]): Promise<unknown> => kernel.run(command, ...args);
   const own = (command: string, ...args: unknown[]): Promise<unknown> => kernel.runOwn('trackers', command, ...args);
@@ -129,6 +140,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     config,
     state,
     logs,
+    shown,
     clean() {
       // `projects` при сохранении пробует realpath ещё не выбранного каталога: отказ шлюза записан в журнал, к трекерам он не относится.
       const bad = kernel.journal.filter((e) => !(e.pluginId === 'projects' && e.kind === 'denied') && (e.kind === 'failed' || e.kind === 'invalid' || e.kind === 'rejected' || e.kind === 'denied'));

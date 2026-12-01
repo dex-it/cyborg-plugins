@@ -21,6 +21,21 @@ export interface TasksProject {
   readonly hint: readonly string[] | null;
 }
 
+/**
+ * Область вида «Задачи» просит показать окно (`ctx.views.reveal`, ядро с `1.0.0-rc.9`). На старом ядре члена нет, приложение без области молча ничего не делает,
+ * под замком окна ядро отказывает: возврат к строке от этого не ломается, строка подсвечивается в виде в любом случае. `true` - просьба принята.
+ */
+async function showArea(ctx: TrackersEnv['ctx']): Promise<boolean> {
+  if (typeof ctx.views.reveal !== 'function') return false;
+  try {
+    await ctx.views.reveal('tasks');
+    return true;
+  } catch (error) {
+    ctx.log(`область «Задачи» не показана: ${messageOf(error)}`, 'warn');
+    return false;
+  }
+}
+
 /** Задачи GitHub и GitLab: список, описание, открытие в браузере, старт сессии по задаче (M-13). Команды открыты видам плагина и человеку, чужим плагинам - нет; исключение - `trackers.tasks.reveal`. */
 export function activateTasks(env: TrackersEnv): void {
   const { ctx, service, run, reg } = env;
@@ -72,13 +87,14 @@ export function activateTasks(env: TrackersEnv): void {
   });
   // Задачи проекта с живой сессией: кнопка в строке называется «К сессии» (FR-1013).
   reg('trackers.tasks.bound', (projectId) => liveKeys(env.sessions(), String(projectId)));
-  // Возврат из сессии к строке списка (FR-1031): метка строки и показ в виде. Открыта плагинам: кнопку «К #N в списке» ведёт `sessions`.
-  reg('trackers.tasks.reveal', (key) => {
+  // Возврат из сессии к строке списка (FR-1031): сначала область «Задачи» (`ctx.views.reveal`), потом метка строки в виде. Открыта плагинам: кнопку «К #N в списке» ведёт `sessions`.
+  reg('trackers.tasks.reveal', async (key) => {
     const text = String(key);
     const at = text.indexOf('\u0000');
-    if (at < 0) return { posted: false };
+    if (at < 0) return { posted: false, shown: false };
+    const shown = await showArea(ctx);
     poke({ type: 'reveal', projectId: text.slice(0, at), key: text.slice(at + 1) });
-    return { posted: true };
+    return { posted: true, shown };
   });
   // Сессии открываются, выходят и закрываются: виду пора перечитать, по каким задачам они есть.
   let timer: ReturnType<typeof setTimeout> | undefined;

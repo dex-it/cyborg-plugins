@@ -144,4 +144,24 @@ describe('FR-1031: возврат из сессии к строке списка
     assert.ok(t.rowOf(2).className.includes('returned'));
     t.send({ type: 'reveal', projectId: 'p1', key: 'нет такой' });
   });
+
+  it('область могла быть скрыта вкладкой колонки: после показа прокрутка к строке повторяется, а после dispose - нет', async (tc) => {
+    const proto = FakeNode.prototype as unknown as { scrollIntoView?: () => void };
+    let scrolls = 0;
+    proto.scrollIntoView = () => void scrolls++;
+    tc.after(() => void delete proto.scrollIntoView);
+    const t = await setup(tc);
+    const key = 'github:github.com/o/r#2';
+    t.send({ type: 'reveal', projectId: 'p1', key });
+    assert.equal(scrolls, 1, 'сразу');
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(scrolls, 2, 'и ещё раз, когда окно выбрало вкладку');
+    t.send({ type: 'reveal', projectId: 'p2', key });
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(scrolls, 2, 'чужой проект не прокручивает');
+    t.send({ type: 'reveal', projectId: 'p1', key });
+    t.handle?.dispose();
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(scrolls, 3, 'выгруженный вид повтор не делает');
+  });
 });

@@ -304,3 +304,36 @@ describe('FR-1017: каналы ai-cyborg заменены командами', 
     }
   });
 });
+
+describe('FR-1031: возврат из сессии к строке списка показывает область «Задачи»', () => {
+  const key = (n: number) => `p1\u0000github:github.com/acme/demo#${n}`;
+
+  it('trackers.tasks.reveal просит ядро показать вид tasks своего плагина раньше, чем шлёт виду метку строки; повтор доходит снова', async () => {
+    using r = repo({ remote: 'git@github.com:acme/demo.git' });
+    await using t = await rig({ tools: { gh: { items: 3 } }, projects: [{ id: 'p1', repos: [r.dir], trackers: { github: true, gitlab: false } }] });
+    t.shown.length = 0;
+    assert.deepEqual(await t.own('trackers.tasks.reveal', key(2)), { posted: true, shown: true });
+    const at = t.shown.indexOf('reveal:trackers/tasks');
+    assert.ok(at >= 0 && t.shown.slice(at + 1).includes('message:trackers/tasks'), `сначала область, потом строка: скрытую область прокрутка не видит (${t.shown.join(', ')})`);
+    await t.own('trackers.tasks.reveal', key(2));
+    assert.deepEqual(t.shown.filter((e) => e.startsWith('reveal:')), ['reveal:trackers/tasks', 'reveal:trackers/tasks'], 'просьба не схлопывается: человек мог уйти на другую вкладку');
+    t.clean();
+  });
+
+  it('ключ без проекта - ничего не показано и не отправлено', async () => {
+    await using t = await rig();
+    t.shown.length = 0;
+    assert.deepEqual(await t.own('trackers.tasks.reveal', 'без-разделителя'), { posted: false, shown: false });
+    assert.deepEqual(t.shown, []);
+    t.clean();
+  });
+
+  it('окно отклонило просьбу показать область - строка всё равно подсвечивается, причина в журнале плагина, а не падение', async () => {
+    await using t = await rig({ revealFails: true });
+    t.shown.length = 0;
+    assert.deepEqual(await t.own('trackers.tasks.reveal', key(1)), { posted: true, shown: false });
+    assert.ok(!t.shown.some((e) => e.startsWith('reveal:')) && t.shown.slice(-1)[0] === 'message:trackers/tasks', t.shown.join(', '));
+    assert.ok(t.logs.some((line) => line.includes('область «Задачи» не показана: ') && line.includes('окно закрыто')), t.logs.join('\n'));
+    t.clean();
+  });
+});
