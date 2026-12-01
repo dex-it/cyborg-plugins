@@ -1,0 +1,18 @@
+{
+  "type": "object",
+  "properties": {
+    "byProject": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "github": { "type": "boolean" },
+          "gitlab": { "type": "boolean" }
+        },
+        "required": ["github", "gitlab"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
