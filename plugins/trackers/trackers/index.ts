@@ -7,6 +7,7 @@ import { messageOf, type TrackersEnv } from './env.ts';
 import { activateMrs } from './mrs.ts';
 import { activateStatus } from './status.ts';
 import { activateTasks } from './tasks.ts';
+import { activateStatusPart } from './status-wire.ts';
 import { activateJira } from './jira.ts';
 import { JiraService } from './jira-service.ts';
 import { TrackersService } from './service.ts';
@@ -82,6 +83,7 @@ const plugin: PluginModule = {
     activateTasks(env);
     activateJira(env, jira);
     activateMrs(env);
+    activateStatusPart(env);
 
     // Проверка входа при старте: один раз, не дожидаясь открытия панели; повтора по таймеру нет (FR-1019).
     void service.warmAuth().catch((error: unknown) => ctx.log(`проверка входа при старте не удалась: ${messageOf(error)}`, 'warn'));
