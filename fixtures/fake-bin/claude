@@ -44,8 +44,8 @@ trickle() {
     printf "FLOOD-DONE %d\n", n
   }'
 }
-# FAKE_CLAUDE_FAIL=<текст> - claude падает при старте: текст в stderr, код выхода 1 (неверный ключ, нет входа).
-if [ -n "$FAKE_CLAUDE_FAIL" ]; then printf '%s\n' "$FAKE_CLAUDE_FAIL" >&2; exit 1; fi
+# FAKE_CLAUDE_FAIL=<текст> - claude падает при старте: текст в stderr, код выхода 1 (неверный ключ, нет входа); секунда ожидания даёт вкладке подключиться раньше выхода.
+if [ -n "$FAKE_CLAUDE_FAIL" ]; then sleep 1; printf '%s\n' "$FAKE_CLAUDE_FAIL" >&2; exit 1; fi
 printf '{"hook_event_name":"SessionStart","cwd":"%s"}\n' "$PWD" >> "$CYBORG_EVENTS"
 echo "fake-claude ready"
 echo "ARGS: $*"
