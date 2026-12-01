@@ -60,7 +60,7 @@
         "program": "ssh",
         "args": ["-tt", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "ExitOnForwardFailure=yes", "-R"],
         "env": ["SSH_AUTH_SOCK"],
-        "deny": ["-o", "-F", "-J", "-L", "-D", "-R", "-w", "-W", "-S", "-E", "-M", "-N", "-i", "-l", "-p", "-b", "-c", "-m", "-O", "-Q", "-e", "-I", "-B"]
+        "deny": ["-o", "-F", "-J", "-L", "-D", "-w", "-W", "-S", "-E", "-M", "-N", "-i", "-l", "-p", "-b", "-c", "-m", "-O", "-Q", "-e", "-I", "-B"]
       }
     ]
   },
