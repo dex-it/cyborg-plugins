@@ -260,7 +260,9 @@
       "~/.claude/bin",
       "~/.claude/plugins/known_marketplaces.json",
       "~/.claude.json"
-    ]
+    ],
+    "serve.socket": true,
+    "ui.microphone": true
   },
   "config": {
     "version": 1,
@@ -333,6 +335,11 @@
         "module": "./ui/mirror.js",
         "area": "modal",
         "title": "Настройка Claude на хостах"
+      },
+      "voice": {
+        "module": "./ui/voice.js",
+        "area": "toolbar",
+        "title": "Голос"
       }
     }
   }

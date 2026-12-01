@@ -11,6 +11,16 @@
         "maxItems": 32
       }
     },
+    "voiceHosts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 32
+      }
+    },
     "autopickup": {
       "type": "boolean"
     }
