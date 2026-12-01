@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createLimiter, runLimited } from '../mrs/limiter.ts';
+import { createLimiter, runLimited } from '../mrs-limiter.ts';
 import {
   approvalsText,
   filterMrs,
@@ -18,7 +18,7 @@ import {
   validateMrListArgs,
   validateMrStart,
   type ParsedMr,
-} from '../mrs/model.ts';
+} from '../mrs-model.ts';
 import { taskKey } from '../refs.ts';
 
 // Чистая часть MR: перенос первой половины test/mrs.test.ts ai-cyborg (разбор, сводки, фильтры, ключи, проверка аргументов, пул задач) с теми же утверждениями.

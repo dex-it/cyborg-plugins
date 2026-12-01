@@ -1,6 +1,6 @@
-import { DEFAULT_PROMPTS, fillPrompt, type PromptId } from '../prompts.ts';
-import { MAX_TRACKED } from '../list.ts';
-import { validateRef, type TaskRef, type TrackerKind, type TrackerSettings } from '../refs.ts';
+import { DEFAULT_PROMPTS, fillPrompt, type PromptId } from './prompts.ts';
+import { MAX_TRACKED } from './list.ts';
+import { validateRef, type TaskRef, type TrackerKind, type TrackerSettings } from './refs.ts';
 
 // Модель MR и PR: ссылка, строка списка, разбор ответов gh и glab, фильтры, сводки пайплайна и апрувов, проверка аргументов каналов и первое сообщение сессии.
 // Перенесено из src/main/mrs.ts ai-cyborg без изменения правил (FR-2001 - FR-2016, NFR-2001).

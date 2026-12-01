@@ -1,5 +1,5 @@
-import type { Mr, MrDetailsResult, MrFilter, MrIntent, MrListResult } from './model.ts';
-import type { TrackerKind } from '../refs.ts';
+import type { Mr, MrDetailsResult, MrFilter, MrIntent, MrListResult } from './mrs-model.ts';
+import type { TrackerKind } from './refs.ts';
 
 // Модель вида «MR и PR» без DOM: подписи, действия, строка под названием, слияние деталей со списком (src/renderer/mr-model.ts ai-cyborg, FR-2006, FR-2010, FR-2013).
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { Mr, MrListResult } from '../mrs/model.ts';
+import type { Mr, MrListResult } from '../mrs-model.ts';
 import {
   applyMrDetails,
   keepKnownDetails,
@@ -12,7 +12,7 @@ import {
   mrSessionLabel,
   mrStatusText,
   mrTooltip,
-} from '../mrs/view-model.ts';
+} from '../mrs-view-model.ts';
 
 // Модель вида MR без DOM: перенос блоков «MR: заголовки и действия», `applyMrDetails`, `keepKnownDetails` из test/model.test.ts и `MrMetaSlots` из test/flow.test.ts ai-cyborg, утверждения те же.
 
