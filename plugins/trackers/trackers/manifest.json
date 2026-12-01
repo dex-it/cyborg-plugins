@@ -9,10 +9,16 @@
   "commands": {
     "trackers.status": {},
     "trackers.sources": { "args": ["string"] },
-    "trackers.stats": {}
+    "trackers.stats": {},
+    "trackers.tasks.list": { "args": ["string", "boolean", "array", "boolean"] },
+    "trackers.tasks.details": { "args": ["number", "record"] },
+    "trackers.tasks.session-details": { "args": ["record"] },
+    "trackers.tasks.open": { "args": ["record"] },
+    "trackers.tasks.project": {}
   },
   "permissions": {
     "fs.read": ["workspace"],
+    "shell": ["https:"],
     "process": [
       {
         "program": "gh",
@@ -33,5 +39,10 @@
       }
     ]
   },
-  "config": { "version": 1, "schema": "./config.schema.json" }
+  "config": { "version": 1, "schema": "./config.schema.json" },
+  "ui": {
+    "views": {
+      "tasks": { "module": "./ui/tasks.js", "area": "sidebar", "order": 400, "title": "Задачи" }
+    }
+  }
 }
