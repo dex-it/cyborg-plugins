@@ -1,3 +1,4 @@
+import { timeOf } from './jira-keys.ts';
 import { mrNumber } from './mrs-view-model.ts';
 import { hasCodeHost, hasStatusSources, type JiraDetails, type JiraIssue, type Mr, type MrIntent, type Snapshot, type StatusProject } from './status-input.ts';
 import {
@@ -21,12 +22,6 @@ export function ago(time: number, now: number): string {
   if (delta < DAY) return `${Math.floor(delta / HOUR)} ч`;
   if (delta < 7 * DAY) return `${Math.floor(delta / DAY)} дн`;
   return new Date(time).toLocaleDateString('ru-RU');
-}
-
-/** Время из jira-cli (`+0300` без двоеточия) в миллисекунды; не разобралось - 0. После слияния M-15 заменяется импортом `timeOf` из jira-keys.ts. */
-export function timeOf(value: string): number {
-  const ms = Date.parse(value.replace(/([+-]\d\d)(\d\d)$/, '$1:$2'));
-  return Number.isNaN(ms) ? 0 : ms;
 }
 
 /** Записей MR в разделе: сообщение канала виду не больше 64 КиБ, а выборка GitHub отдаёт до 200 MR (MAX_DETAILED ai-cyborg); с причиной внимания идут первыми, поэтому отсекается спокойный хвост. */

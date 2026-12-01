@@ -1,6 +1,7 @@
 // Входные данные карточки «Статус»: то, что отдают выборки MR/PR (M-14) и Jira (M-15). Типы описаны здесь структурно и совпадают с их типами по полям, которые читает карточка:
 // «Статус» ничего не запрашивает сам, он принимает готовые результаты (ai-cyborg: src/main/mrs.ts, src/main/jira.ts, src/renderer/status.ts).
 
+import type { JiraListResult } from './jira-cli.ts';
 import type { MrFilter, MrListResult } from './mrs-model.ts';
 
 // MR и PR - типы выборки M-14 (mrs-model.ts) без копий.
@@ -10,46 +11,8 @@ export type { TrackerKind } from './refs.ts';
 /** Выборки «Статуса»: свои MR и MR на ревью. */
 export type MrFilterKind = Extract<MrFilter, 'author' | 'review'>;
 
-export type JiraCategory = 'new' | 'indeterminate' | 'done' | '';
-
-export interface JiraIssue {
-  key: string;
-  summary: string;
-  status: string;
-  category: JiraCategory;
-  type: string;
-  priority: string;
-  assignee: string | null;
-  reporter: string | null;
-  created: string;
-  updated: string;
-  labels: string[];
-  description: string;
-}
-
-export interface JiraComment {
-  author: string;
-  created: string;
-  text: string;
-}
-
-export interface JiraDetails {
-  issue: JiraIssue;
-  comments: JiraComment[];
-  total: number;
-}
-
-export interface JiraListResult {
-  issues: JiraIssue[];
-  /** В выборке ровно предельное число задач: возможно, есть ещё. */
-  truncated: boolean;
-  problem?: string;
-  error?: string;
-  /** Проекты, по которым запрос не удался, когда по другим он удался: «KEY: причина». */
-  notes?: string[];
-}
-
-export type JiraDetailsResult = { details: JiraDetails } | { problem?: string; error: string };
+// Jira - типы M-15 (jira-cli.ts) без копий.
+export type { JiraCategory, JiraComment, JiraDetails, JiraDetailsResult, JiraIssue, JiraListResult } from './jira-cli.ts';
 
 /** Проект, как его видит «Статус»: источники кода, Jira и репозитории. */
 export interface StatusProject {

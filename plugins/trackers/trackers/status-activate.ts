@@ -9,17 +9,17 @@ import { mrsOfIssue } from './status-model.ts';
 
 export const STATUS_COMMANDS = {
   /** Индикатор и карточка по последнему снимку. */
-  card: 'trackers.status-card',
+  card: 'trackers.status.card',
   /** Открыть карточку (окно `status-card`). */
-  open: 'trackers.status-open',
+  open: 'trackers.status.open',
   /** «Обновить»: вход трекеров перепроверяется. */
-  reload: 'trackers.status-reload',
+  reload: 'trackers.status.reload',
   /** Детали раскрытой задачи Jira. */
-  details: 'trackers.status-details',
+  details: 'trackers.status.details',
   /** Начать сессию по MR (`review`, `rework`, `ci`) либо задаче Jira. */
-  start: 'trackers.status-start',
+  start: 'trackers.status.start',
   /** Открыть MR или задачу Jira в браузере. */
-  browse: 'trackers.status-browse',
+  browse: 'trackers.status.browse',
 } as const;
 
 export const STATUS_VIEW = 'status';
@@ -53,8 +53,6 @@ export interface StatusHost {
   /** Только `http` и `https`: проверку адреса делает служба. */
   openMr(mr: Mr): Promise<void>;
   openJira(projectId: string, key: string): Promise<{ error?: string }>;
-  /** Сессии открылись или закрылись: кнопки «К сессии» перерисовываются. */
-  onSessions?(listener: () => void): { dispose(): void };
 }
 
 /** Среда главной части: `ctx` плагина или подставная. */
@@ -77,6 +75,8 @@ export interface StatusPart {
   hub: StatusHub;
   /** Выбранный проект или его источники изменились. */
   projectChanged(): Promise<void>;
+  /** Открылась или закрылась сессия: кнопки «К сессии» перечитываются. */
+  sessionsChanged(): Promise<void>;
   /** Окно получило или потеряло фокус. */
   focusChanged(focused: boolean): void;
   state(): CardState;
@@ -184,7 +184,7 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
   env.reg(STATUS_COMMANDS.details, async (key): Promise<DetailsAnswer> => {
     const issue = issueByKey(key);
     if (!issue || !current) return { error: 'Задачи нет в последнем списке: обновите карточку.' };
-    const result = await host.jiraDetails(current.id, issue.key).catch((error: unknown): JiraDetailsResult => ({ error: messageOf(error) }));
+    const result = await host.jiraDetails(current.id, issue.key).catch((error: unknown): JiraDetailsResult => ({ problem: 'error', error: messageOf(error) }));
     return 'details' in result ? { view: issueDetailView(result.details, env.now()) } : { error: result.error };
   });
   env.reg(STATUS_COMMANDS.start, async (kind, key, intent): Promise<void> => {
@@ -205,6 +205,7 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
         const data = snapshot();
         await host.startJira(project, issue, mrsOfIssue(issue, [...(data?.mine?.mrs ?? []), ...(data?.review?.mrs ?? [])])[0]);
       } else throw new Error('Неизвестный род записи.');
+      if (await syncKeys()) push();
     } finally {
       starting.delete(id);
     }
@@ -221,16 +222,17 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
     return host.openJira(current.id, issue.key);
   });
 
-  const sessions = host.onSessions?.(() => void syncKeys().then((moved) => moved && push()));
   return {
     hub,
     projectChanged,
+    async sessionsChanged() {
+      if (await syncKeys()) push();
+    },
     focusChanged(focused) {
       if (focused) hub.windowShown();
     },
     state,
     dispose() {
-      sessions?.dispose();
       hub.dispose();
     },
   };

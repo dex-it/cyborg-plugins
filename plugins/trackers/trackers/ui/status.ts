@@ -32,14 +32,14 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   });
   // Сообщения, посланные до открытия вида, он не получает: состояние спрашивает командой.
   void ctx.commands
-    .run('trackers.status-card')
+    .run('trackers.status.card')
     .then((state) => paint((state as CardState).indicator))
     .catch((error: unknown) => (button.title = `Статус: ${messageOf(error)}`));
   button.addEventListener('click', () => {
     if (opening) return;
     opening = true;
     void ctx.commands
-      .run('trackers.status-open')
+      .run('trackers.status.open')
       .catch((error: unknown) => (button.title = `Статус: ${messageOf(error)}`))
       .finally(() => void (opening = false));
   });

@@ -34,7 +34,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   /** Действие над записью: окно закрывается, когда служба приняла (сессия открыта либо человек выбрал репозиторий); отказ остаётся в карточке. */
   const start = (kind: 'mr' | 'jira', key: string, intent?: string): void => {
     failure = '';
-    void run('trackers.status-start', kind, key, ...(intent ? [intent] : []))
+    void run('trackers.status.start', kind, key, ...(intent ? [intent] : []))
       .then(() => close())
       .catch(fail);
   };
@@ -44,7 +44,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     expanded.add(row.key);
     if (!details.has(row.key)) {
       details.set(row.key, 'loading');
-      void run('trackers.status-details', row.key)
+      void run('trackers.status.details', row.key)
         .then((answer) => details.set(row.key, 'view' in (answer as DetailsAnswer) ? (answer as { view: IssueDetailView }).view : { error: (answer as { error: string }).error }))
         .catch((error: unknown) => details.set(row.key, { error: messageOf(error) }))
         .finally(() => !disposed && render());
@@ -70,7 +70,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     }
     const browse = cy('cy-button', { textContent: 'Открыть в Jira' });
     browse.addEventListener('click', () => {
-      void run('trackers.status-browse', 'jira', row.key).then((result) => {
+      void run('trackers.status.browse', 'jira', row.key).then((result) => {
         const error = (result as { error?: string }).error;
         if (error) errors.set(row.key, `Браузер не открылся: ${error}`);
         else errors.delete(row.key);
@@ -130,7 +130,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     const main = el('div', { className: 'status-main' });
     const title = el('div', { className: 'status-title' });
     const link = el('button', { className: 'status-link', textContent: row.number, title: 'Открыть в браузере' });
-    link.addEventListener('click', () => void run('trackers.status-browse', 'mr', row.key).catch(fail));
+    link.addEventListener('click', () => void run('trackers.status.browse', 'mr', row.key).catch(fail));
     title.append(link, el('span', { textContent: ` ${row.title}` }));
     const meta = el('div', { className: 'status-meta' });
     meta.append(el('span', { className: `chip tone-${row.pipeline.tone}`, textContent: row.pipeline.text }));
@@ -170,7 +170,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     dot.dataset.level = card.level;
     title.append(dot, el('span', { textContent: card.project }));
     const reload = cy('cy-button', { textContent: reloadLabel(card.loading), disabled: card.loading });
-    reload.addEventListener('click', () => void run('trackers.status-reload').catch(fail));
+    reload.addEventListener('click', () => void run('trackers.status.reload').catch(fail));
     head.append(title, el('span', { className: 'card-spacer' }), el('span', { className: 'card-time', textContent: card.updated }), reload);
     const content = el('div', { className: 'card-body' });
     if (card.pending) content.append(el('p', { className: 'status-note', textContent: 'Загрузка…' }));

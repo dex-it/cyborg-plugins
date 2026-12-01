@@ -17,7 +17,8 @@ export type RefreshTrigger = 'project' | 'open' | 'timer' | 'reload';
 /** Выборки трекеров: готовые службы M-13 - M-15, по одному вызову на выборку. */
 export interface StatusSources {
   listMrs(projectId: string, filter: MrFilterKind, recheck: boolean): Promise<MrListResult>;
-  mrDetails(detailsId: number): Promise<MrDetailsResult | null>;
+  /** Вторая фаза выборки; проект нужен службе, чтобы обновить заголовки вкладок сессий по MR. */
+  mrDetails(detailsId: number, projectId: string): Promise<MrDetailsResult | null>;
   listJira(projectId: string, recheck: boolean): Promise<JiraListResult>;
 }
 
@@ -98,7 +99,7 @@ export class StatusHub {
       return failedList(messageOf(error));
     }
     if (list.detailsId === null) return list;
-    const details = await this.deps.sources.mrDetails(list.detailsId).catch(() => null);
+    const details = await this.deps.sources.mrDetails(list.detailsId, projectId).catch(() => null);
     return applyMrDetails(list, details);
   }
 
