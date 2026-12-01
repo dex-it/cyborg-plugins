@@ -213,7 +213,7 @@ function listenTunnel(t) {
   process.on("exit", quit);
   return server;
 }
-async function attach(sid2, instance2, size, tunnel2, fwd2) {
+async function attach(sid2, instance2, size, tunnel2, fwd2, mic2) {
   if (tunnel2) await new Promise((resolve) => listenTunnel(tunnel2).once("listening", resolve));
   const socket = await connect();
   const send = (msg) => void socket.write(JSON.stringify(msg) + "\n");
@@ -261,7 +261,7 @@ async function attach(sid2, instance2, size, tunnel2, fwd2) {
   }));
   socket.on("close", () => process.exit(exitCode ?? 0));
   socket.on("error", () => process.exit(1));
-  send({ type: "hello", proto: PROTO, instance: instance2, ...tunnel2 ? { fwd: tunnel2.fwd } : fwd2 ? { fwd: fwd2 } : {}, rid: 1 });
+  send({ type: "hello", proto: PROTO, instance: instance2, ...tunnel2 ? { fwd: tunnel2.fwd } : fwd2 ? { fwd: fwd2 } : {}, ...mic2 ? { mic: mic2 } : {}, rid: 1 });
   send({ type: "attach", sid: sid2, outFrom: 0, evFrom: Number.MAX_SAFE_INTEGER, rid: 2 });
   send({ type: "resize", sid: sid2, cols: cols2(), rows: rows2() });
   process.stdout.on("resize", () => send({ type: "resize", sid: sid2, cols: cols2(), rows: rows2() }));
@@ -275,9 +275,10 @@ var [, , mode, sid, instance, cols, rows] = process.argv.filter((a) => !a.starts
 var fwd = flag("fwd");
 var upstream = flag("upstream");
 var mcpPort = Number(flag("mcp-port"));
+var mic = flag("mic");
 var tunnel = fwd && upstream && mcpPort > 0 && mcpPort < 65536 ? { fwd, upstream, port: mcpPort } : void 0;
 if (mode === "rpc") void rpc();
-else if (mode === "attach" && sid && instance) void attach(sid, instance, cols && rows ? { cols: Number(cols), rows: Number(rows) } : void 0, tunnel, tunnel ? void 0 : fwd || void 0);
+else if (mode === "attach" && sid && instance) void attach(sid, instance, cols && rows ? { cols: Number(cols), rows: Number(rows) } : void 0, tunnel, tunnel ? void 0 : fwd || void 0, mic || void 0);
 else {
   process.stderr.write("client.js rpc | attach <sid> <instance> [cols rows]\n");
   process.exit(2);
