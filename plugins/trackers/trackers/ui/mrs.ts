@@ -19,6 +19,7 @@ import {
   sourceLabel,
   type SortKey,
 } from '../mrs-view-model.ts';
+import { readChoice, statePrefs } from './prefs.ts';
 
 // Вид «MR и PR» (src/renderer/mrs.ts ai-cyborg, FR-2006 - FR-2012): строки MR с пайплайном и апрувами, фильтр «я», сортировка, «Ревью» либо «Доработать» и «К сессии», пустые состояния.
 // Данные и действия - у главной части (`trackers.mrs.*`): вид рисует и просит. Список приходит сразу, детали - вторым вызовом (в строке «…» до них); фоновое обновление не затирает известное.
@@ -32,11 +33,6 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text 
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-interface Saved {
-  filter?: unknown;
-  sort?: unknown;
-}
-
 interface BoundRef {
   sessionId: string;
   key: string;
@@ -49,11 +45,14 @@ export interface MrsDeps {
 
 const FILTERS = MR_FILTER_OPTIONS.map((o) => o.key);
 const SORTS = MR_SORT_OPTIONS.map((o) => o.key);
+/** Ключи настроек вида - как в ai-cyborg. */
+const FILTER_KEY = 'cyborg.mrs.filter';
+const SORT_KEY = 'cyborg.mrs.sort';
 
 export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}): Disposable {
   const now = deps.now ?? Date.now;
   const run = (command: string, ...args: unknown[]): Promise<unknown> => ctx.commands.run(command, ...args);
-  const saved = (typeof ctx.state.value === 'object' && ctx.state.value !== null ? ctx.state.value : {}) as Saved;
+  const prefs = statePrefs(ctx);
   const filter = el('select') as HTMLSelectElement;
   const sort = el('select') as HTMLSelectElement;
   const reload = el('button', '', 'Обновить') as HTMLButtonElement;
@@ -68,10 +67,9 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
       select.append(node);
     }
   }
-  filter.value = FILTERS.includes(saved.filter as MrFilter) ? (saved.filter as MrFilter) : 'all';
-  let sortKey: SortKey = SORTS.includes(saved.sort as SortKey) ? (saved.sort as SortKey) : 'updated';
+  filter.value = readChoice(prefs, FILTER_KEY, FILTERS, 'all');
+  let sortKey: SortKey = readChoice(prefs, SORT_KEY, SORTS, 'updated');
   sort.value = sortKey;
-  const remember = (): void => void ctx.state.set({ filter: filter.value, sort: sortKey }).catch(() => undefined);
   const filterLabel = el('label', 'tasks-filter');
   filterLabel.append(document.createTextNode('Показать '), filter);
   const sortLabel = el('label', 'tasks-filter');
@@ -296,10 +294,10 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
     );
   }
 
-  filter.addEventListener('change', remember);
+  filter.addEventListener('change', () => prefs.write(FILTER_KEY, filter.value));
   sort.addEventListener('change', () => {
     sortKey = sort.value as SortKey;
-    remember();
+    prefs.write(SORT_KEY, sortKey);
     render();
   });
   wireRefresh({ filter, reload }, (force, trigger) => refresh(force, trigger), deps.timers);
