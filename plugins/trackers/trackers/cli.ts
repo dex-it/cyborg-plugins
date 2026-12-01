@@ -14,6 +14,8 @@ export interface CliResult {
 
 export type CliName = 'gh' | 'glab';
 export type CliRunner = (cmd: CliName, args: readonly string[], signal?: AbortSignal) => Promise<CliResult>;
+/** Тот же раннер для `jira` (M-15): пул, срок, предел вывода и отмена общие; `jira` - отдельный тип, чтобы подставным gh и glab не знать о Jira. */
+export type JiraCliRunner = (cmd: 'jira', args: readonly string[], signal?: AbortSignal) => Promise<CliResult>;
 export type ProcessRun = (program: string, args: readonly string[], options?: ProcessOptions) => Promise<ProcessResult>;
 
 /** Предел одного вызова gh/glab (NFR-1003): время ожидания и размер ответа. 64 МиБ - тот же потолок, что у ядра и у ai-cyborg; перелёт ядро отдаёт признаком `truncated`, а не оборванным JSON. */
@@ -38,9 +40,9 @@ const codeOf = (error: unknown): string | undefined => {
  * Раннер поверх `process.run`. cwd - каталог вне репозиториев (glab не выводит хост из текущего); отказы ядра и срока переводятся в состояния результата,
  * а не в исключения: нет программы - `missing`, срок - `timeout`, вывод сверх предела - `overflow`, отмена - `cancelled`.
  */
-export function createCliRunner(run: ProcessRun, options: { cwd: string; pool: Pool; limits?: typeof CLI_LIMITS }): CliRunner {
+export function createCliRunner(run: ProcessRun, options: { cwd: string; pool: Pool; limits?: typeof CLI_LIMITS }): CliRunner & JiraCliRunner {
   const limits = options.limits ?? CLI_LIMITS;
-  return async (cmd, args, signal) => {
+  return async (cmd: CliName | 'jira', args: readonly string[], signal?: AbortSignal): Promise<CliResult> => {
     let res: ProcessResult;
     try {
       res = await options.pool.run(() => run(cmd, args, { cwd: options.cwd, env: CLI_ENV, timeoutMs: limits.timeoutMs, maxOutputBytes: limits.maxBuffer, ...(signal && { signal }) }), signal);

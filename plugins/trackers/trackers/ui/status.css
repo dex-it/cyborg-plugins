@@ -1,0 +1,70 @@
+/* Кнопка «Статус» полосы сессий и карточка: на токенах темы окна (--cy-*); цвета уровней - запасные, если тема своих не задаёт. */
+
+:root {
+  --status-bad: var(--cy-danger, #d64545);
+  --status-attention: var(--cy-warning, #d9a020);
+  --status-wait: var(--cy-accent, #3b82f6);
+  --status-ok: var(--cy-success, #3fa55b);
+  --status-unknown: var(--cy-muted, #8a8f98);
+}
+
+.status-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--status-unknown);
+  vertical-align: middle;
+}
+
+.status-dot[data-level='bad'] { background: var(--status-bad); }
+.status-dot[data-level='attention'] { background: var(--status-attention); }
+.status-dot[data-level='wait'] { background: var(--status-wait); }
+.status-dot[data-level='ok'] { background: var(--status-ok); }
+
+.status-count {
+  margin-left: 4px;
+  font-size: 0.85em;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  box-sizing: border-box;
+  padding: 8px;
+  gap: 8px;
+  font-size: var(--cy-font-size);
+  outline: none;
+}
+
+.card-head { display: flex; align-items: center; gap: 8px; }
+.card-title { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.card-spacer { flex: 1; }
+.card-time { color: var(--cy-muted); }
+.card-body { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+
+.status-summary { margin: 0; font-weight: 600; }
+.status-summary.level-bad { color: var(--status-bad); }
+.status-note { margin: 0; color: var(--cy-muted); white-space: pre-wrap; }
+.status-note.error { color: var(--status-bad); }
+.status-section h3 { margin: 4px 0; font-size: 1em; text-transform: uppercase; }
+.status-group { margin: 6px 0 2px; color: var(--cy-muted); }
+.status-item { border-bottom: 1px solid var(--cy-border); }
+.status-row { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; }
+.status-row.attention { border-left: 3px solid var(--status-attention); padding-left: 6px; }
+.status-main { flex: 1; min-width: 0; }
+.status-title { overflow-wrap: anywhere; }
+.status-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; color: var(--cy-muted); }
+.status-when { color: var(--cy-muted); }
+.status-actions { display: flex; flex-direction: column; gap: 4px; }
+.status-link { background: none; border: 0; padding: 0; color: var(--cy-accent); cursor: pointer; font: inherit; }
+.status-details { padding: 4px 0 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+.status-description, .status-comment { white-space: pre-wrap; overflow-wrap: anywhere; }
+.status-comment-head { color: var(--cy-muted); margin-top: 4px; }
+
+.chip { padding: 0 6px; border: 1px solid var(--cy-border); border-radius: var(--cy-radius, 4px); }
+.chip.tone-bad { color: var(--status-bad); border-color: var(--status-bad); }
+.chip.tone-wait, .chip.tone-progress { color: var(--status-wait); border-color: var(--status-wait); }
+.chip.tone-good { color: var(--status-ok); border-color: var(--status-ok); }
+.chip.tone-attention { color: var(--status-attention); border-color: var(--status-attention); }

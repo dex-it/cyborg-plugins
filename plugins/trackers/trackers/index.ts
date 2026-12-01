@@ -4,8 +4,12 @@ import { createCliRunner } from './cli.ts';
 import { Pool, POOL_SIZE } from './pool.ts';
 import { projectSettings, readByProject, SourceSettings, type SettingsStore } from './settings.ts';
 import { messageOf, type TrackersEnv } from './env.ts';
+import { activateMrs } from './mrs.ts';
 import { activateStatus } from './status.ts';
 import { activateTasks } from './tasks.ts';
+import { activateStatusPart } from './status-wire.ts';
+import { activateJira } from './jira.ts';
+import { JiraService } from './jira-service.ts';
 import { TrackersService } from './service.ts';
 import type { ProjectsState } from './refs.ts';
 
@@ -52,7 +56,8 @@ const plugin: PluginModule = {
       },
     });
     const settings: SourceSettings = new SourceSettings(store, () => service.resetAuth());
-    ctx.subscriptions.add(ctx.contracts.provide('cyborg.project-settings', '1.0', projectSettings(settings, () => service.status())));
+    const jira = new JiraService({ run, settings: (projectId) => settings.jiraOf(projectId) });
+    ctx.subscriptions.add(ctx.contracts.provide('cyborg.project-settings', '1.0', projectSettings(settings, () => service.status(), 4000, () => jira.status())));
 
     // Удалённый проект уносит свои источники; включённые - сброс входа (FR-1019).
     const sub = projects()?.onChange((change) => {
@@ -76,6 +81,9 @@ const plugin: PluginModule = {
     // Части плагина: каждая в своём файле и регистрирует свои команды.
     activateStatus(env);
     activateTasks(env);
+    activateJira(env, jira);
+    activateMrs(env);
+    activateStatusPart(env);
 
     // Проверка входа при старте: один раз, не дожидаясь открытия панели; повтора по таймеру нет (FR-1019).
     void service.warmAuth().catch((error: unknown) => ctx.log(`проверка входа при старте не удалась: ${messageOf(error)}`, 'warn'));
