@@ -11,7 +11,7 @@ import type { PluginContext } from '@cyborg-harness/contracts';
 import { startKernel, memoryStore, type InlinePlugin } from '@cyborg-harness/testing';
 import { CLI_LIMITS, createCliRunner, type CliResult } from '../cli.ts';
 import { Pool, POOL_SIZE } from '../pool.ts';
-import { alive, scratch, until } from './kit.ts';
+import { alive, onlyTools, scratch, until } from './kit.ts';
 
 const ARGS = ['api', '--hostname', 'github.com'];
 
@@ -90,8 +90,8 @@ async function probe(files: ReturnType<typeof scratch>): Promise<Probe & AsyncDi
     config: memoryStore().store,
     state: memoryStore().store,
     plugins: [plugin],
-    // PATH без каталогов разработчика: настоящих gh и glab в нём нет, программа «не установлена» только там, где её не подложил тест.
-    os: { env: { PATH: [path.join(files.dir, 'bin'), '/usr/bin', '/bin'].join(path.delimiter), HOME: files.dir } },
+    // PATH только с нужными скрипту программами: настоящих gh и glab в нём нет (на раннере Linux gh лежит в /usr/bin), «не установлена» - только то, чего не подложил тест.
+    os: { env: { PATH: [path.join(files.dir, 'bin'), onlyTools(files.dir, ['sh', 'sleep', 'head', 'tr', 'ls', 'wc', 'mkdir', 'rm'])].join(path.delimiter), HOME: files.dir } },
   });
   await kernel.waitForJournal({ kind: 'activated', pluginId: 'probe' });
   const read = (name: string): string[] => {
