@@ -41,7 +41,7 @@ description: "Результат спайка SP-01: какие контракт
 | `cyborg.git` | `root`, `branch`, `headContent`, `branches`, `switch`, `remotes`, `files`; плагин `git` (M-08) объявил их сам в `contracts/` как `GitV11` (контракт 1.1) | [#258](https://github.com/dex-it/cyborg-harness/issues/258) | M-08 (решено через `contracts/`), M-10, M-12, M-13 |
 | `cyborg.session-prompt` | явный порядок фрагментов (`order`) | [#259](https://github.com/dex-it/cyborg-harness/issues/259) | M-06 (дословность промпта) |
 | Долгоживущий процесс со стримингом | `ctx.os.process.run` ждёт завершения, `pty` смешивает потоки | [#260](https://github.com/dex-it/cyborg-harness/issues/260) | M-05 (SSH) |
-| Голосовой ввод | микрофон кадра вида, поток вид - главная часть, сокет-сервер | [#261](https://github.com/dex-it/cyborg-harness/issues/261) | часть M-05 |
+| Голосовой ввод | микрофон кадра вида, поток вид - главная часть, сокет-сервер | [#261](https://github.com/dex-it/cyborg-harness/issues/261) | часть M-05; решено в ядре rc.7 ([PR #274](https://github.com/dex-it/cyborg-harness/pull/274): `serve.socket`, `ui.microphone`), `remote-sessions` использует (#80) |
 
 Пока контракт не объявлен в пакете, плагин объявляет его тип сам через `declare module '@cyborg-harness/contracts'`, как делает шаблон плагина; общие объявления лежат в каталоге `contracts/` этого репозитория, откуда типы по мере готовности переезжают в пакет ядра.
 

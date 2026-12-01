@@ -105,7 +105,7 @@ description: "Решения владельца, блокировавшие пе
 
 ## 12. Голосовой ввод
 
-**Решение.** Голос (`mic:*`, `/voice`) переносится последним внутри M-05 ([#16](https://github.com/dex-it/cyborg-plugins/issues/16)). Если ядро не готово ([cyborg-harness#261](https://github.com/dex-it/cyborg-harness/issues/261)), он выносится в хвостовую задачу, а прочие возможности удалённых сессий не ждут.
+**Решение.** Голос (`mic:*`, `/voice`) переносится последним внутри M-05 ([#16](https://github.com/dex-it/cyborg-plugins/issues/16)). Если ядро не готово ([cyborg-harness#261](https://github.com/dex-it/cyborg-harness/issues/261)), он выносится в хвостовую задачу, а прочие возможности удалённых сессий не ждут. **Выполнено (2026-12-01, [#80](https://github.com/dex-it/cyborg-plugins/issues/80)):** ядро rc.7 дало `serve.socket` и `ui.microphone`, голос перенесён в `remote-sessions`; решения - в README плагина, «Решения M-05c».
 
 ## 13. MCP-сервер сессий: токены, поручение вкладке, плагин Claude Code
 
