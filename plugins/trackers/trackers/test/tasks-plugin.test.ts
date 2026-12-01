@@ -284,3 +284,20 @@ describe('NFR-1001: секрет не попадает в журнал, config, 
     t.clean();
   });
 });
+
+describe('FR-1017: каналы ai-cyborg заменены командами', () => {
+  it('каждый канал задач объявлен командой плагина с проверяемыми аргументами; чужим плагинам команды закрыты', async () => {
+    const { TASK_CHANNELS } = await import('../tasks.ts');
+    const manifest = JSON.parse(readFileSync(path.join(import.meta.dirname, '..', 'manifest.json'), 'utf8')) as { commands: Record<string, { args?: string[]; callers?: string }> };
+    assert.deepEqual(TASK_CHANNELS, {
+      'tasks:list': 'trackers.tasks.list',
+      'tasks:details': 'trackers.tasks.details',
+      'tasks:sessionDetails': 'trackers.tasks.session-details',
+      'tasks:open': 'trackers.tasks.open',
+    });
+    for (const command of Object.values(TASK_CHANNELS)) {
+      assert.ok(manifest.commands[command]?.args, `${command}: аргументы объявлены`);
+      assert.notEqual(manifest.commands[command]?.callers, 'plugins', command);
+    }
+  });
+});
