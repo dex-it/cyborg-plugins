@@ -27,7 +27,7 @@ export interface Mr {
   /** Автор - пользователь хоста: действие «Доработать» вместо «Ревью». */
   own: boolean;
   /** В MR есть открытые замечания; undefined и null - не известно. */
-  comments?: boolean | null;
+  comments?: boolean | null | undefined;
   repos: string[];
 }
 
@@ -55,7 +55,7 @@ export interface MrDetail {
   key: string;
   pipeline: string | null;
   approvals: string | null;
-  comments?: boolean | null;
+  comments?: boolean | null | undefined;
 }
 
 export interface MrDetailsResult {

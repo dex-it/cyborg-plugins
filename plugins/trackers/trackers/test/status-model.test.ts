@@ -50,14 +50,14 @@ describe('Статус: что просит внимания', () => {
     const quiet = mr();
     const items = attentionOf([quiet, both], []);
     assert.equal(items.length, 1);
-    assert.deepEqual(items[0].kinds, ['pipeline-failed', 'has-comments']);
+    assert.deepEqual(items[0]?.kinds, ['pipeline-failed', 'has-comments']);
   });
 
   it('чужой открытый не-черновик, где я ревьюер - ждёт ревью; черновик, закрытый и свой не считаются', () => {
     const wait = mr({ own: false });
     const items = attentionOf([], [wait, mr({ own: false, draft: true }), mr({ own: false, state: 'merged' }), mr({ own: true })]);
     assert.deepEqual(items.map((i) => i.mr), [wait]);
-    assert.deepEqual(items[0].kinds, ['review-requested']);
+    assert.deepEqual(items[0]?.kinds, ['review-requested']);
   });
 
   it('закрытый и влитый свой MR с упавшим пайплайном внимания не просят', () => {
