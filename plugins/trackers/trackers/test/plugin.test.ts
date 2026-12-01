@@ -16,16 +16,17 @@ interface Manifest {
 const manifest = JSON.parse(readFileSync(path.join(PLUGIN_DIR, 'manifest.json'), 'utf8')) as Manifest;
 
 describe('плагин trackers', () => {
-  it('проверка состава ядром без замечаний; права названы словами: файлы проектов и три правила process на gh и glab, токена и сети нет', async () => {
+  it('проверка состава ядром без замечаний; права названы словами: файлы проектов, открытие адресов https: и три правила process на gh и glab, токена и сети нет', async () => {
     const report = await checkPlugin(PLUGIN_DIR, { ignore: ['dist'], declarationPackages: ['@cyborg-plugins/contracts'] });
     assert.deepEqual(report.problems, []);
-    assert.equal(report.permissions.length, 2, report.permissions.join('; '));
+    assert.equal(report.permissions.length, 3, report.permissions.join('; '));
     assert.ok(report.permissions[0]?.startsWith('читает файлы'), report.permissions[0]);
-    const process = report.permissions[1] ?? '';
+    assert.ok(report.permissions[1]?.startsWith('открывает в системе: https:'), report.permissions[1]);
+    const process = report.permissions[2] ?? '';
     assert.match(process, /gh api --hostname github\.com/);
     assert.match(process, /glab api --hostname/);
     assert.match(process, /glab auth status/);
-    assert.deepEqual(Object.keys(manifest.permissions ?? {}).sort(), ['fs.read', 'process'], 'ни сети, ни секретов, ни записи файлов');
+    assert.deepEqual(Object.keys(manifest.permissions ?? {}).sort(), ['fs.read', 'process', 'shell'], 'ни сети, ни секретов, ни записи файлов');
   });
 
   it('NFR-1001 / FR-1016: правила process разрешают только чтение - gh и glab api без изменяющих флагов, `auth token` не разрешён', () => {
