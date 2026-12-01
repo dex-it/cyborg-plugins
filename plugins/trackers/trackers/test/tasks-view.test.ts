@@ -377,3 +377,19 @@ describe('FR-1008: пояснение вместо списка', () => {
     assert.equal(calls.list, 0);
   });
 });
+
+describe('FR-1018: данные задачи - текстом', () => {
+  it('название, метка и описание с разметкой попадают в textContent как есть; innerHTML и подобное в коде вида не встречаются', async () => {
+    const evil = '<img src=x onerror=alert(1)>';
+    const t = await setup(result(1, { ...mk(1, [evil]), title: evil }));
+    assert.ok(t.rowOf(1).text().includes(evil), 'название буквально');
+    assert.ok(t.barChips().some((c) => c.textContent === evil));
+    impl.details = async () => ({ description: evil });
+    t.rowOf(1).click();
+    await t.flush();
+    assert.ok(t.detailsOf(1)!.all().some((n) => n.className === 'task-description' && n.textContent === evil));
+    const { readFileSync } = await import('node:fs');
+    const code = readFileSync(new URL('../ui/tasks-view.ts', import.meta.url), 'utf8');
+    assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write\(|createContextualFragment|DOMParser/.test(code));
+  });
+});
