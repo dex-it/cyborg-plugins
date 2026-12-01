@@ -55,6 +55,8 @@ export interface RigOptions {
   settings?: Record<string, unknown>;
   /** Рядом настоящие `sessions` и `agent-claude-code` (локальная сессия-руководитель и сервер MCP): сценарии туннеля и инструментов. */
   withSessions?: boolean;
+  /** Сообщения главной части видам плагина `remote-sessions` (`ctx.views.channel(view).post`). */
+  onView?: (view: string, message: unknown) => void;
 }
 
 export interface Rig extends AsyncDisposable {
@@ -194,7 +196,10 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     plugins: [PLUGIN_DIR, projects, probe, ...(options.withSessions ? [SESSIONS_DIR, AGENT_DIR] : []), ...(options.extraPlugins ?? [])],
     config: config.store,
     state: state.store,
-    load: { onLog: (pluginId, message) => void (pluginId === 'remote-sessions' && logs.push(message)) },
+    load: {
+      onLog: (pluginId, message) => void (pluginId === 'remote-sessions' && logs.push(message)),
+      ...(options.onView && { onViewMessage: (pluginId: string, view: string, message: unknown) => void (pluginId === 'remote-sessions' && options.onView?.(view, message)) }),
+    },
     os: { env: { PATH, HOME: process.env.HOME ?? sshHome, SHELL: path.join(box.bin, 'shell'), ...options.env } },
   }).catch((error: unknown) => {
     cleanup();

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { accessSync, constants, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import net from 'node:net';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { FAKE_BIN, SLOW_GIT, claudeHome, fixturePath, fixtureRepo, toolbox } from '@cyborg-plugins/fixtures';
@@ -163,12 +165,43 @@ describe('shell и медленный git', () => {
 describe('ssh: хост - эта же машина', () => {
   it('исполняет команду локально, stdin и код выхода сквозные; опции и туннель разобраны; журнал ведётся', () => {
     using box = toolbox();
-    const r = box.run('ssh', ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-R', '/run/x.sock:/tmp/y.sock', '--', 'work-host', 'echo $((1+2))']);
+    const r = box.run('ssh', ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-R', `${box.sshHome}/run/x.sock:${box.sshHome}/y.sock`, '--', 'work-host', 'echo $((1+2))']);
     assert.equal(r.stdout.trim(), '3');
     assert.equal(box.run('ssh', ['--', 'h', 'cat'], { input: 'строка\n' }).stdout, 'строка\n');
     assert.equal(box.run('ssh', ['--', 'h', 'exit 7']).status, 7);
     assert.equal(box.log('ssh').length, 3);
-    assert.match(box.log('ssh')[0] ?? '', /-R \/run\/x\.sock:\/tmp\/y\.sock -- work-host echo/);
+    assert.match(box.log('ssh')[0] ?? '', /-R \S+\/run\/x\.sock:\S+\/y\.sock -- work-host echo/);
+  });
+
+  it('несколько ключей -R: unix -> unix (микрофон окна) и unix -> TCP работают разом, пока жив ssh', async () => {
+    using box = toolbox();
+    // Короткий путь: у unix-сокета на macOS предел около 104 знаков.
+    const short = mkdtempSync('/tmp/cyf-');
+    const unixServer = path.join(short, 'local.sock');
+    const echo = (tag: string) => (socket: net.Socket) => socket.on('data', (d) => socket.end(`${tag}:${String(d)}`));
+    const viaUnix = net.createServer(echo('unix'));
+    const viaTcp = net.createServer(echo('tcp'));
+    await new Promise<void>((resolve) => viaUnix.listen(unixServer, resolve));
+    await new Promise<void>((resolve) => viaTcp.listen(0, '127.0.0.1', resolve));
+    const port = (viaTcp.address() as net.AddressInfo).port;
+    const ask = `const net=require('node:net');const f=process.argv[1];const s=net.connect(f);s.on('data',d=>process.stdout.write(String(d)+'\\n'));s.on('connect',()=>s.write('hi'));`;
+    const run = (spec: string[]): Promise<string> =>
+      new Promise((resolve, reject) => {
+        const args = ['-T', ...spec.flatMap((r) => ['-R', r]), '--', 'work-host', `node -e "${ask}" ${short}/a.sock; node -e "${ask}" ${short}/b.sock`];
+        const child = spawn(path.join(FAKE_BIN, 'ssh'), args, { env: { ...process.env, ...box.env } });
+        let out = '';
+        child.stdout.on('data', (d) => (out += String(d)));
+        child.on('error', reject);
+        child.on('close', () => resolve(out));
+      });
+    try {
+      const out = await run([`${short}/a.sock:${unixServer}`, `${short}/b.sock:127.0.0.1:${String(port)}`]);
+      assert.deepEqual(lines(out), ['unix:hi', 'tcp:hi']);
+    } finally {
+      viaUnix.close();
+      viaTcp.close();
+      rmSync(short, { recursive: true, force: true });
+    }
   });
 
   it('установка по `sh -s` из stdin кладёт файлы в «дом хоста», а не в настоящий', () => {

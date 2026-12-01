@@ -65,6 +65,13 @@ export interface AgentDeps {
     },
   ): Promise<boolean>;
   log?(message: string, level?: 'warn'): void;
+  /** Голосовой ввод (FR голоса, #80): включён ли для хоста, сокет ядра для `ssh -R` и привязка sid -> вкладка. Нет - голоса нет. */
+  voice?: {
+    enabled(host: string): boolean;
+    socketPath(): Promise<string | null>;
+    attach(sid: string, sessionId: string): void;
+    detach(sessionId: string): void;
+  };
   pollMs?: number;
   /** Куда записывать связь вкладок с хостом. */
   links?: Links;
@@ -134,6 +141,8 @@ export function makeAgent(deps: AgentDeps): Agent {
       const id = randomHex(8);
       const upstream = `${host.home}/.cyborg/run/mcp-${id}.sock`;
       const fwd = `${host.home}/.cyborg/run/fwd-${id}.sock`;
+      const forwards: string[] = [];
+      let command = remote;
       if (request.tools && token !== undefined && port > 0 && port < 65536 && new TextEncoder().encode(upstream).length <= SUN_PATH_MAX) {
         if (
           await deps
@@ -145,14 +154,24 @@ export function makeAgent(deps: AgentDeps): Agent {
             })
             .catch((error: unknown) => (deps.log?.(`токен MCP удалённой сессии не принят: ${String(error)}`, 'warn'), false))
         ) {
-          return {
-            program: 'ssh',
-            args: [...SSH_PTY_PINNED.slice(0, -1), '-R', `${upstream}:127.0.0.1:${String(port)}`, '--', target.alias, `${remote} --fwd=${fwd} --upstream=${upstream} --mcp-port=${String(port)}`],
-            cwd: request.cwd,
-            env,
-          };
+          forwards.push('-R', `${upstream}:127.0.0.1:${String(port)}`);
+          command += ` --fwd=${fwd} --upstream=${upstream} --mcp-port=${String(port)}`;
         }
       } else if (request.tools) deps.log?.(`сессия ${target.sid.slice(0, 8)} идёт без MCP: нет токена демона или адрес сервера не 127.0.0.1`, 'warn');
+      // Голос: `ssh -R mic-<id>.sock:<сокет ядра>` выводит микрофон окна на хост, клиент attach называет сокет демону (hello.mic). Только для хостов с включённым голосом в свойствах проекта.
+      if (deps.voice?.enabled(target.alias)) {
+        const local = await deps.voice.socketPath();
+        const mic = `${host.home}/.cyborg/run/mic-${id}.sock`;
+        // «:» и пробел в пути ломают описание -R; длинный путь не влезает в sun_path на хосте.
+        if (local && /^[^:\s]+$/.test(local) && new TextEncoder().encode(mic).length <= SUN_PATH_MAX) {
+          forwards.push('-R', `${mic}:${local}`);
+          command += ` --mic=${mic}`;
+          deps.voice.attach(target.sid, request.sessionId);
+        } else deps.log?.(`сессия ${target.sid.slice(0, 8)} идёт без голоса: сокет ядра недоступен или путь не годится для ssh -R`, 'warn');
+      }
+      if (forwards.length > 0) {
+        return { program: 'ssh', args: [...SSH_PTY_PINNED.slice(0, -1), ...forwards, '--', target.alias, command], cwd: request.cwd, env };
+      }
       return { program: 'ssh', args: [...SSH_PTY_PINNED, target.alias, remote], cwd: request.cwd, env };
     },
 
@@ -215,6 +234,7 @@ export function makeAgent(deps: AgentDeps): Agent {
       const t = tracked.get(sessionId);
       if (t) deps.links?.forget(t.sid);
       tracked.delete(sessionId);
+      deps.voice?.detach(sessionId);
       if (exit.code === 127) return { kind: 'notFound', message: 'ssh не найден в PATH' };
       return null;
     },

@@ -5,6 +5,7 @@ import type { ProjectView } from './args.ts';
 import { collectGitAuth, type CliRunner } from './auth.ts';
 import { ASSETS } from './assets.generated.ts';
 import { Windows } from './windows.ts';
+import { Voice } from './voice.ts';
 import { hostProblems, readHosts, splitList, validateHosts } from './hosts.ts';
 import { Host } from './host.ts';
 import { buildMirror, previewOf, type ClaudeMirror, type MirrorConsent, type MirrorPreview } from './mirror.ts';
@@ -46,6 +47,13 @@ const SECTION: SettingsSection = {
       placeholder: 'dev1, build-box',
       hint: 'Алиасы из ~/.ssh/config, до 32 через запятую. Сессия клонирует репозитории проекта на хост и запускает там claude; вход по ключу через ssh-agent, без пароля.',
     },
+    {
+      id: 'voiceHosts',
+      kind: 'list',
+      label: 'Хосты с голосовым вводом',
+      placeholder: 'dev1',
+      hint: 'Из списка выше: на них микрофон этого компьютера пробрасывается для /voice в Claude Code. Каждая запись начинается после вашего согласия в диалоге Cyborg. Пусто - голос выключен. Нужен sshd с AllowStreamLocalForwarding.',
+    },
   ],
 };
 
@@ -59,12 +67,12 @@ function token43(): string {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const plugin: PluginModule = {
-  config: { defaults: { hosts: {}, autopickup: true } },
+  config: { defaults: { hosts: {}, voiceHosts: {}, autopickup: true } },
   state: { defaults: {} },
   async activate(ctx: PluginContext) {
     const { config, state } = ctx;
     // Разделы объявлены манифестом; без них (среда без хранилища слоёв) хосты и экземпляр живут в памяти до выгрузки.
-    const memory: { hosts: Record<string, unknown> } = { hosts: {} };
+    const memory: { hosts: Record<string, unknown>; voiceHosts: Record<string, unknown> } = { hosts: {}, voiceHosts: {} };
     const autopickup = (): boolean => (config ? config.get().autopickup !== false : true);
     const hostsDoc = (): unknown => (config ? config.get().hosts : memory.hosts);
     const process = ctx.os.process;
@@ -75,6 +83,17 @@ const plugin: PluginModule = {
     const hostsOf = (projectId: string): string[] => {
       const all = hostsDoc();
       return isRecord(all) ? readHosts(all[projectId]) : [];
+    };
+    const voiceDoc = (): unknown => (config ? config.get().voiceHosts : memory.voiceHosts);
+    // Хосты с голосом: подмножество хостов проекта (как voiceHosts в ai-cyborg: вне hosts отбрасываются), поля нет - голос выключен.
+    const voiceHostsOf = (projectId: string): string[] => {
+      const all = voiceDoc();
+      const hosts = hostsOf(projectId);
+      return isRecord(all) ? readHosts(all[projectId]).filter((h) => hosts.includes(h)) : [];
+    };
+    const voiceOn = (host: string): boolean => {
+      const all = hostsDoc();
+      return isRecord(all) && Object.keys(all).some((projectId) => voiceHostsOf(projectId).includes(host));
     };
     const allHosts = (): string[] => {
       const all = hostsDoc();
@@ -186,8 +205,38 @@ const plugin: PluginModule = {
     });
     const ui = windows;
 
+    // Голосовой ввод: сокет ядра (`serve.socket`), вид `voice` и привязка sid -> вкладка. Без права или без `cyborg.sessions` 1.4 голос выключен.
+    const tabs = new Map<string, string>();
+    const sessionsNow = (): Remote<SessionsV13> | undefined => ctx.contracts.get('cyborg.sessions', 1) as Remote<SessionsV13> | undefined;
+    const voice = new Voice({
+      ...(ctx.os.socket && { serve: (handler) => ctx.os.socket!.serve(handler) }),
+      channel: ctx.views.channel('voice'),
+      tab: (sid) => tabs.get(sid),
+      refuse: async (tab) => {
+        if (!(await ctx.window.focused())) return 'окно Cyborg не в фокусе';
+        const sessions = sessionsNow();
+        if (typeof sessions?.active !== 'function') return 'плагин sessions не сообщает активную вкладку (нужен cyborg.sessions 1.4)';
+        return (await sessions.active()) === tab ? null : 'вкладка этой сессии в Cyborg не активна';
+      },
+      log: (message, level) => ctx.log(message, level),
+    });
+    ctx.subscriptions.add(voice);
+    const watchActive = (): void => {
+      const sessions = sessionsNow();
+      if (typeof sessions?.onActive === 'function') void Promise.resolve(sessions.onActive((id) => voice.onActive(id))).then((sub) => ctx.subscriptions.add(sub)).catch(() => undefined);
+    };
+    watchActive();
+
     // cyborg.agent: запуск ssh в pty потребителя.
     const agent = makeAgent({
+      voice: {
+        enabled: voiceOn,
+        socketPath: () => voice.socketPath(),
+        attach: (sid, sessionId) => void tabs.set(sid, sessionId),
+        detach: (sessionId) => {
+          for (const [sid, tab] of tabs) if (tab === sessionId) tabs.delete(sid);
+        },
+      },
       links,
       ssh,
       service,
@@ -214,18 +263,30 @@ const plugin: PluginModule = {
     const listeners = new Set<(projectId: string) => void>();
     const settings: ProjectSettings = {
       section: async () => SECTION,
-      load: async (projectId) => ({ hosts: projectId === null ? [] : hostsOf(projectId) }),
-      validate: async (_projectId, values) => hostProblems(values.hosts),
+      load: async (projectId) => ({ hosts: projectId === null ? [] : hostsOf(projectId), voiceHosts: projectId === null ? [] : voiceHostsOf(projectId) }),
+      validate: async (_projectId, values) => [...hostProblems(values.hosts), ...hostProblems(values.voiceHosts)],
       save: async (projectId, values: SettingsValues) => {
         const list = typeof values.hosts === 'string' ? splitList(values.hosts) : values.hosts;
         const checked = validateHosts(list);
         if (checked === null) throw new Error(hostProblems(list).join('; ') || 'хосты не годятся');
+        const voiceList = typeof values.voiceHosts === 'string' ? splitList(values.voiceHosts) : values.voiceHosts;
+        const voiceChecked = validateHosts(voiceList);
+        if (voiceChecked === null) throw new Error(hostProblems(voiceList).join('; ') || 'хосты голоса не годятся');
         const current = hostsDoc();
         const all: Record<string, unknown> = isRecord(current) ? { ...current } : {};
         if (checked.length > 0) all[projectId] = checked;
         else delete all[projectId];
-        if (config) await config.set('workspace', { hosts: all });
-        else memory.hosts = all;
+        // Голос только на хостах проекта: остальные отбрасываются при сохранении.
+        const voiceNow = voiceDoc();
+        const voiceAll: Record<string, unknown> = isRecord(voiceNow) ? { ...voiceNow } : {};
+        const voiceKept = voiceChecked.filter((h) => checked.includes(h));
+        if (voiceKept.length > 0) voiceAll[projectId] = voiceKept;
+        else delete voiceAll[projectId];
+        if (config) await config.set('workspace', { hosts: all, voiceHosts: voiceAll });
+        else {
+          memory.hosts = all;
+          memory.voiceHosts = voiceAll;
+        }
         for (const l of listeners) l(projectId);
       },
       onChange: (listener): Subscription => {
