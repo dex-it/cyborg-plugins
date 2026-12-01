@@ -2,7 +2,7 @@
 // неверный тип - исключение, остальное решает JiraService. Только чтение (FR-11010): ни одной записи в Jira, токен и конфиг jira-cli плагин не читает.
 
 import type { CommandHandler, Disposable } from '@cyborg-harness/contracts';
-import { suggestBranches, type JiraDetailsResult, type JiraListResult, type JiraProjectsResult, type JiraStatus, type JiraSuggestion } from './jira.ts';
+import { suggestBranches, type JiraDetailsResult, type JiraListResult, type JiraProjectsResult, type JiraStatus, type JiraSuggestion } from './jira-cli.ts';
 import type { JiraService } from './jira-service.ts';
 
 /** Каналы ai-cyborg и команды плагина; проверяется тестом. */

@@ -28,7 +28,7 @@ import {
   type JiraSuggestion,
   type JiraStatus,
   type JiraUrlResult,
-} from './jira.ts';
+} from './jira-cli.ts';
 import { timeOf } from './jira-keys.ts';
 import type { JiraSettings } from './jira-settings.ts';
 

@@ -1,7 +1,7 @@
 // Начальный промпт сессии по задаче Jira (FR-11008). Перенесено из src/main/prompts.ts (`jira.start`, `fillPrompt`) и src/main/jira.ts (`jiraPrompt`, `validateJiraStart`) ai-cyborg.
 // В промпт попадает только проверенный ключ задачи: название, описание и автор (чужой текст) не попадают никогда.
 
-import { KEY_RE } from './jira.ts';
+import { KEY_RE } from './jira-cli.ts';
 
 /** Встроенный промпт `jira.start`: то, что приложение отправляло до появления файла настроек. Подстановка: `{jira_key}`. */
 export const JIRA_START_PROMPT =

@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { JiraCliResult } from '../jira.ts';
+import type { JiraCliResult } from '../jira-cli.ts';
 import { jiraCommands, JIRA_CHANNELS, registerJira } from '../jira-commands.ts';
 import { JiraService } from '../jira-service.ts';
 

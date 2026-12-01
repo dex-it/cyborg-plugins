@@ -27,7 +27,7 @@ import {
   suggestKeys,
   SUGGEST_REPOS,
   type JiraCliResult,
-} from '../jira.ts';
+} from '../jira-cli.ts';
 import { MAX_JIRA_PROJECTS, PROJECT_KEY, timeOf, typedKey } from '../jira-keys.ts';
 import { jiraPrompt, jiraStartPrompt, validateJiraStart } from '../jira-prompt.ts';
 import { JiraService, type JiraRunner } from '../jira-service.ts';
