@@ -4,7 +4,8 @@ import type { TasksProject } from '../tasks.ts';
 import type { TaskDetailsResult } from '../tasks-details.ts';
 import type { Task, TasksResult } from '../tasks-list.ts';
 import { refreshOnPanelEvent, SNAPSHOT_TICK_MS, type PanelEvent } from '../tasks-model.ts';
-import { TasksView, type Prefs, type TasksApi, type TasksViewHost, type ViewProject } from './tasks-view.ts';
+import { statePrefs } from './prefs.ts';
+import { TasksView, type TasksApi, type TasksViewHost, type ViewProject } from './tasks-view.ts';
 
 // Вид «Задачи»: монтирование. Данные - у главной части (`tasks.*`), проект - её же ответом `tasks.project`; о смене проекта главная часть сообщает виду сообщением канала.
 // Скрытая область не отмонтируется: фоновая выборка идёт только по устаревшему снимку и только пока вид показан (`document.hidden` фрейма об этом не знает).
@@ -28,22 +29,6 @@ const basename = (path: string): string => path.split('/').filter(Boolean).at(-1
 export function repoLabels(repos: readonly string[]): string[] {
   const names = repos.map(basename);
   return repos.map((repo, i) => (names.filter((n) => n === names[i]).length > 1 ? repo : (names[i] ?? repo)));
-}
-
-/** Настройки вида в памяти воркспейса (`ctx.state`), ключи - как в ai-cyborg (`cyborg.tasks.assigned`, `cyborg.tasks.sort`, `cyborg.tasks.labels:<проект>`). */
-export function statePrefs(ctx: Pick<UiContext, 'state'>): Prefs {
-  const stored = ctx.state.value;
-  const values: Record<string, string> = {};
-  if (typeof stored === 'object' && stored !== null) {
-    for (const [key, value] of Object.entries(stored)) if (typeof value === 'string') values[key] = value;
-  }
-  return {
-    read: (key) => values[key] ?? null,
-    write(key, value) {
-      values[key] = value;
-      void ctx.state.set({ ...values }).catch(() => undefined);
-    },
-  };
 }
 
 export function commandApi(ctx: Pick<UiContext, 'commands'>): TasksApi {

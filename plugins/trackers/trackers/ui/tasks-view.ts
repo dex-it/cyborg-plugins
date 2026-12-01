@@ -30,6 +30,7 @@ import {
   type RefreshTrigger,
   type SortKey,
 } from '../tasks-model.ts';
+import { readChoice, type Prefs } from './prefs.ts';
 
 // Вид «Задачи» (src/renderer/tasks.ts ai-cyborg, TasksView): строки задач, метки, сортировка, раскрытие деталей, фоновое обновление снимка. Данные идёт брать у главной части плагина (`TasksApi`),
 // настройки панели (фильтр «Назначено мне», сортировка, фильтр меток проекта) - в памяти вида (`Prefs`, ключи `cyborg.tasks.*` как в ai-cyborg).
@@ -68,17 +69,6 @@ export interface TasksApi {
   details(selection: number, ref: TaskRef): Promise<TaskDetailsResult>;
   open(ref: TaskRef): Promise<{ error?: string }>;
 }
-
-/** Настройки вида: хранилище может быть недоступно - тогда значение живёт до закрытия окна. */
-export interface Prefs {
-  read(key: string): string | null;
-  write(key: string, value: string): void;
-}
-
-const readChoice = <T extends string>(prefs: Prefs, key: string, allowed: readonly T[], fallback: T): T => {
-  const raw = prefs.read(key);
-  return allowed.includes(raw as T) ? (raw as T) : fallback;
-};
 
 function el(tag: string, className = '', text = ''): HTMLElement {
   const node = document.createElement(tag);

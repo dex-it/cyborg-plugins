@@ -1,6 +1,6 @@
 import type { Mr, MrDetailsResult, MrFilter, MrIntent, MrListResult } from './mrs-model.ts';
 import type { TrackerKind } from './refs.ts';
-import type { SourceResult } from './service.ts';
+import { emptyOf, type SortKey } from './tasks-model.ts';
 
 // Модель вида «MR и PR» без DOM: подписи, действия, строка под названием, слияние деталей со списком (src/renderer/mr-model.ts ai-cyborg, FR-2006, FR-2010, FR-2013).
 
@@ -103,9 +103,7 @@ export function keepKnownDetails(next: MrListResult, prev: MrListResult | null):
 
 export const findMr = (result: MrListResult, key: string): Mr | undefined => result.mrs.find((m) => m.key === key) ?? result.tracked.find((m) => m.key === key);
 
-// ---------- сортировка, отказ выборки и пустые состояния (src/renderer/task-model.ts ai-cyborg: общие с видом задач правила, нужные виду MR) ----------
-
-export type SortKey = 'updated' | 'created' | 'number';
+// ---------- сортировка и пустые состояния: правила общие с видом задач (`tasks-model.ts`, src/renderer/task-model.ts ai-cyborg), здесь - только подписи MR ----------
 
 export const MR_SORT_OPTIONS: readonly { key: SortKey; label: string }[] = [
   { key: 'updated', label: 'Обновлён' },
@@ -113,41 +111,7 @@ export const MR_SORT_OPTIONS: readonly { key: SortKey; label: string }[] = [
   { key: 'number', label: 'Номер' },
 ];
 
-const time = (iso: string): number => {
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? 0 : t;
-};
-
-/** Новые сверху; при равенстве порядок по ключу, чтобы список не прыгал между обновлениями. */
-export function sortByKey<T extends { number: number; key: string; createdAt: string; updatedAt: string }>(items: readonly T[], by: SortKey): T[] {
-  const value = (t: T): number => (by === 'number' ? t.number : time(by === 'created' ? t.createdAt : t.updatedAt));
-  return [...items].sort((a, b) => value(b) - value(a) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-}
-
-export const sourceLabel = (s: Pick<SourceResult, 'kind' | 'host' | 'path'>): string => {
-  const name = s.kind === 'github' ? 'GitHub' : 'GitLab';
-  return s.path ? `${name} ${s.host === 'github.com' ? '' : `${s.host}/`}${s.path}` : name;
-};
-
-/** Выборка не удалась целиком: ошибка верхнего уровня либо у каждого источника с адресом - ошибка. Запись без адреса (glab не установлен) источником не считается. */
-export function fetchFailed(result: { error?: string | undefined; sources: readonly SourceResult[] }): boolean {
-  if (result.error) return true;
-  const real = result.sources.filter((s) => s.path);
-  return real.length > 0 && real.every((s) => !!s.error);
-}
-
-export type EmptyView = 'disabled' | 'no-remotes' | 'none';
-
-/** Чем заполнить вид, когда записей нет: null - показывать список. */
-export function emptyOf(enabled: { github: boolean; gitlab: boolean }, count: number, sources: readonly SourceResult[]): EmptyView | null {
-  if (!enabled.github && !enabled.gitlab) return 'disabled';
-  if (count) return null;
-  const real = sources.filter((s) => s.path);
-  if (!real.length) return 'no-remotes';
-  return real.some((s) => !s.error) ? 'none' : null;
-}
-
 export function mrEmptyView(result: MrListResult): 'disabled' | 'no-remotes' | 'no-mrs' | null {
-  const view = emptyOf(result.enabled, result.mrs.length, result.sources);
+  const view = emptyOf(result.enabled, result.mrs.length, result.sources, 'none');
   return view === 'none' ? 'no-mrs' : view;
 }
