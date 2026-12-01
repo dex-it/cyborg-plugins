@@ -7,7 +7,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { checkPlugin } from '@cyborg-harness/core/plugin-check';
 import { JIRA_CHANNELS } from '../jira.ts';
-import { PLUGIN_DIR, repo, rig, scratch, until, type ProjectSpec, type Rig } from './kit.ts';
+import { PLUGIN_DIR, onlyTools, repo, rig, scratch, until, type ProjectSpec, type Rig } from './kit.ts';
 
 interface Manifest {
   commands?: Record<string, { args?: string[]; callers?: string }>;
@@ -108,7 +108,7 @@ describe('FR-11011: отказы jira-cli - состояния, а не паде
   it('jira нет в PATH - состояние missing с командой установки', async () => {
     using r = repo();
     using files = scratch();
-    await using t = await rig({ projects: [{ id: 'p1', repos: [r.dir] }], env: { PATH: `${files.dir}/empty:/usr/bin:/bin` } });
+    await using t = await rig({ projects: [{ id: 'p1', repos: [r.dir] }], env: { PATH: onlyTools(files.dir, ['git']) } });
     await saveJira(t, [{ id: 'p1', repos: [r.dir] }], { p1: { jira: true, jiraProjects: [] } });
     const status = (await t.own('trackers.jira-status')) as { state: string; message: string };
     assert.equal(status.state, 'missing');
