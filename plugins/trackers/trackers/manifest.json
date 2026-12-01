@@ -10,6 +10,11 @@
     "trackers.status": {},
     "trackers.sources": { "args": ["string"] },
     "trackers.stats": {},
+    "trackers.tasks.list": { "args": ["string", "boolean", "array", "boolean"] },
+    "trackers.tasks.details": { "args": ["number", "record"] },
+    "trackers.tasks.session-details": { "args": ["record"] },
+    "trackers.tasks.open": { "args": ["record"] },
+    "trackers.tasks.project": {},
     "trackers.mrs.list": { "args": ["string", "string", "array", "boolean"] },
     "trackers.mrs.details": { "args": ["number", "string?"] },
     "trackers.mrs.open": { "args": ["record"] },
@@ -64,12 +69,13 @@
       { "program": "jira", "args": ["open"], "env": ["GH_PROMPT_DISABLED", "NO_COLOR"], "deny": ["--config", "--debug"] }
     ]
   },
+  "config": { "version": 1, "schema": "./config.schema.json" },
   "ui": {
     "views": {
+      "tasks": { "module": "./ui/tasks.js", "area": "sidebar", "order": 400, "title": "Задачи" },
       "mrs": { "module": "./ui/mrs.js", "area": "sidebar", "order": 420, "title": "MR и PR" },
       "status": { "module": "./ui/status.js", "area": "toolbar", "order": 900, "title": "Статус" },
       "status-card": { "module": "./ui/status-card.js", "area": "modal", "title": "Статус" }
     }
-  },
-  "config": { "version": 1, "schema": "./config.schema.json" }
+  }
 }

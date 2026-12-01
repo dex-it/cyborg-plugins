@@ -1,0 +1,217 @@
+/* Вид «Задачи»: на токенах темы окна (--cy-*), цвета не заданы руками. Разметка и классы - как в панели задач ai-cyborg. */
+
+:root {
+  font-family: var(--cy-font);
+  font-size: var(--cy-font-size);
+  color: var(--cy-fg);
+  background: var(--cy-bg);
+}
+
+.panel-view {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.tasks-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: none;
+  gap: 8px 14px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--cy-border);
+}
+
+.tasks-header h2 {
+  margin: 0;
+  font-size: 1.1em;
+  font-weight: 600;
+}
+
+.tasks-header .spacer {
+  flex: 1;
+}
+
+.tasks-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cy-muted);
+  font-size: 0.9em;
+}
+
+.tasks-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 6px 16px;
+}
+
+.tasks-note {
+  margin: 14px 6px;
+  color: var(--cy-muted);
+}
+
+.tasks-note.small {
+  font-size: 0.9em;
+}
+
+.tasks-error {
+  margin: 8px 6px;
+  color: var(--cy-danger);
+}
+
+.task-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--cy-border);
+  border-radius: var(--cy-radius);
+  cursor: pointer;
+}
+
+.task-row:hover {
+  background: var(--cy-bg-hover);
+}
+
+.task-row:focus-visible {
+  outline: 1px solid var(--cy-accent);
+  outline-offset: -1px;
+}
+
+/* Строка, с которой ушли в сессию: на неё возвращаются. */
+.task-row.returned {
+  background: var(--cy-surface);
+  box-shadow: inset 3px 0 0 var(--cy-accent);
+}
+
+.task-item:last-child .task-row {
+  border-bottom-color: transparent;
+}
+
+.task-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.task-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-number {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--cy-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.task-number:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.task-meta {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--cy-muted);
+  font-size: 0.9em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-labels,
+.tasks-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.task-labels {
+  margin-top: 6px;
+}
+
+.tasks-labels {
+  flex: none;
+  max-height: 30%;
+  padding: 6px 10px;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--cy-border);
+}
+
+.tasks-labels-title {
+  margin-right: 2px;
+  color: var(--cy-muted);
+  font-size: 0.9em;
+}
+
+.tasks-labels-clear {
+  padding: 0 7px;
+  border-radius: 10px;
+  font-size: 0.85em;
+}
+
+.task-label {
+  padding: 1px 8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.85em;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.task-label.neutral {
+  background: var(--cy-surface);
+  color: var(--cy-fg);
+}
+
+.task-label:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.task-label.off {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+.task-label.on {
+  outline: 2px solid var(--cy-accent);
+  outline-offset: 1px;
+}
+
+.task-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.task-details {
+  margin: 0 6px 8px;
+  padding: 8px 12px 12px;
+  background: var(--cy-bg-side);
+  border: 1px solid var(--cy-border);
+  border-radius: var(--cy-radius);
+}
+
+.task-details-line {
+  color: var(--cy-muted);
+  font-size: 0.9em;
+}
+
+.task-description {
+  max-height: 40vh;
+  margin: 8px 0 0;
+  overflow: auto;
+  padding: 8px 10px;
+  background: var(--cy-bg);
+  border: 1px solid var(--cy-border);
+  border-radius: var(--cy-radius);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
