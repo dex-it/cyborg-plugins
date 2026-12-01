@@ -1,4 +1,4 @@
-import type { ProcessOptions, ProcessResult } from '@cyborg-harness/contracts';
+import type { ProcessOptions, ProcessResult, SpawnedProcess, SpawnOptions } from '@cyborg-harness/contracts';
 import { HOST_ALIAS } from './hosts.ts';
 
 /**
@@ -45,6 +45,22 @@ export const RUN_LIMIT_MS = 30_000;
 /** `ctx.os.process.run`: шов для тестов и для ядра. */
 export type RunProcess = (program: string, args: readonly string[], options?: ProcessOptions) => Promise<ProcessResult>;
 
+/** `ctx.os.process.spawn` (rc.8 ядра): шов для тестов и для ядра. */
+export type SpawnProcess = (program: string, args: readonly string[], options?: SpawnOptions) => Promise<SpawnedProcess>;
+
+/** Долгоживущий канал `ssh` со строчным протоколом JSON к демону на хосте. */
+export interface SshChannel {
+  /** Строка уходит демону; без связи она теряется (канал сообщит о выходе через `onExit`). */
+  write(line: string): void;
+  onLine(listener: (line: string) => void): void;
+  /** Канал закрылся: код выхода `ssh` (255 - обрыв, срок или сигнал) и хвост его stderr. Вызывается один раз, в том числе после `close()`. */
+  onExit(listener: (code: number, stderr: string) => void): void;
+  /** Закрывает канал; демон и сессии на хосте живут дальше. */
+  close(): void;
+}
+
+const STDERR_TAIL = 4096;
+
 export interface SshOptions {
   /** Срок вызова, мс; не больше RUN_LIMIT_MS (как в ai-cyborg), если не задан `limitMs`. */
   timeoutMs?: number;
@@ -54,15 +70,49 @@ export interface SshOptions {
   input?: string;
 }
 
-/** Транспорт SSH поверх `process.run`: один вызов - одна короткая программа `ssh`, долгоживущего канала нет (cyborg-harness#260). */
+/** Транспорт SSH поверх `process.run` (короткие вызовы: проверка и установка) и `process.spawn` (долгоживущий канал к демону, cyborg-harness#260). */
 export class Ssh {
   private readonly runProcess: RunProcess;
   private readonly env: () => Promise<Record<string, string>>;
+  private readonly spawnProcess: SpawnProcess | undefined;
 
   /** `env` отдаёт переменные для `ssh` из названных в правиле `process` (`SSH_AUTH_SOCK`): ядро само передаёт только PATH, HOME и локаль. */
-  constructor(runProcess: RunProcess, env: () => Promise<Record<string, string>> = () => Promise.resolve({})) {
+  constructor(runProcess: RunProcess, env: () => Promise<Record<string, string>> = () => Promise.resolve({}), spawnProcess?: SpawnProcess) {
     this.runProcess = runProcess;
     this.env = env;
+    this.spawnProcess = spawnProcess;
+  }
+
+  /** Есть ли на ядре долгоживущие процессы (`ctx.os.process.spawn`, rc.8). */
+  get canOpen(): boolean {
+    return this.spawnProcess !== undefined;
+  }
+
+  /** Долгоживущий `ssh` с командой на хосте: строки JSON в stdin и из stdout, stderr отдельно. Алиас проверяется здесь же. */
+  async open(alias: string, remoteCommand: string): Promise<SshChannel> {
+    if (!HOST_ALIAS.test(alias)) throw new Error(`алиас хоста не годится: ${alias.slice(0, 40)}`);
+    if (!this.spawnProcess) throw new Error('ядро не даёт долгоживущих процессов (нужен ctx.os.process.spawn, rc.8)');
+    const env = await this.env();
+    const proc = await this.spawnProcess('ssh', [...SSH_PINNED, alias, remoteCommand], Object.keys(env).length > 0 ? { env } : {});
+    let stderr = '';
+    const lines: ((line: string) => void)[] = [];
+    const exits: ((code: number, stderr: string) => void)[] = [];
+    let gone = false;
+    proc.onStderr((text) => (stderr = (stderr + text).slice(-STDERR_TAIL)));
+    proc.onLine((line) => {
+      if (!gone) for (const cb of lines) cb(line);
+    });
+    proc.onExit(({ code }) => {
+      if (gone) return;
+      gone = true;
+      for (const cb of exits) cb(code ?? 255, stderr);
+    });
+    return {
+      write: (line) => void proc.write(line).catch(() => undefined),
+      onLine: (cb) => void lines.push(cb),
+      onExit: (cb) => void exits.push(cb),
+      close: () => proc.kill(),
+    };
   }
 
   /** Выполняет команду на хосте; алиас проверяется здесь же: ведущий «-» и пробел ssh принял бы за ключ. */

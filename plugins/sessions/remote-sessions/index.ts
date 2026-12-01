@@ -117,16 +117,31 @@ const plugin: PluginModule = {
       const sock = await ctx.os.env?.get('SSH_AUTH_SOCK');
       return sock ? { SSH_AUTH_SOCK: sock } : {};
     };
-    const ssh = new Ssh(run, env);
+    const ssh = new Ssh(run, env, typeof process.spawn === 'function' ? process.spawn.bind(process) : undefined);
+    const links = new Links();
     const tokenStore = new ClaudeTokenStore(ctx.os.secrets);
     const bundle: AgentdBundle = await bundleOf(ASSETS['agentd/agentd.js'] ?? '', ASSETS['agentd/client.js'] ?? '');
 
     const hosts = new Map<string, Host>();
+    // Выгрузка и выключение: каналы закрываются без остановки демонов, сессии на хостах живут дальше.
+    ctx.subscriptions.add({ dispose: () => void [...hosts.values()].forEach((h) => h.close()) });
     let windows: Windows | undefined;
     const hostFor = (alias: string): Host => {
       let host = hosts.get(alias);
       if (!host) {
-        host = new Host({ host: alias, ssh, bundle, instance, claudeToken: async () => (await tokenStore.get()) !== null, onDisk: (name, disk) => windows?.lowSpace(name, disk) });
+        host = new Host({
+          host: alias,
+          ssh,
+          bundle,
+          instance,
+          claudeToken: async () => (await tokenStore.get()) !== null,
+          onDisk: (name, disk) => windows?.lowSpace(name, disk),
+          wanted: () => links.wanted(alias),
+          onState: (state) => {
+            links.channel(alias, state.online);
+            if (!state.online && state.reason) ctx.log(`канал к ${alias}: ${state.reason}`, 'warn');
+          },
+        });
         hosts.set(alias, host);
       }
       return host;
@@ -192,7 +207,6 @@ const plugin: PluginModule = {
       return previewOf(mirror, await mirrorStore.set(consent));
     };
 
-    const links = new Links();
     windows = new Windows({
       ctx,
       service,

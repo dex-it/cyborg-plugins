@@ -45,7 +45,8 @@ async function create(r: Rig, branch: string): Promise<Info> {
 }
 
 const hostFile = (r: Rig, ...parts: string[]): string => path.join(r.sshHome, '.claude', ...parts);
-const rpcCalls = (r: Rig): number => r.sshLog().filter((l) => l.includes('client.sh rpc')).length;
+/** Запуски `ssh` к демону: канал один на хост (`connect.sh`), куски файла идут по нему запросами, а не отдельными `ssh`. */
+const rpcCalls = (r: Rig): number => r.sshLog().filter((l) => l.includes('connect.sh') || l.includes('client.sh rpc')).length;
 
 /** Включает зеркало окном, как человек: открыть, дождаться списка, отметить, нажать «Включить». */
 async function enable(r: Rig, tick: string[] = []): Promise<void> {
@@ -104,7 +105,7 @@ describe('зеркало настройки Claude: окно и отправка
     const before = rpcCalls(r);
     const info = await create(r, 'mirror-on');
     const calls = rpcCalls(r) - before;
-    assert.ok(calls >= 4, `файл больше мегабайта идёт не одним вызовом ssh: вызовов ${String(calls)}`);
+    assert.ok(calls <= 1, `файл больше мегабайта идёт запросами по одному каналу, не отдельными ssh: запусков ${String(calls)}`);
     assert.equal(readFileSync(hostFile(r, 'CLAUDE.md'), 'utf8'), '# правила оператора\n');
     assert.equal(readFileSync(hostFile(r, 'CLAUDE.md.cyborg-orig'), 'utf8'), 'свой файл хоста', 'прежний файл хоста сохранён');
     assert.equal(readFileSync(hostFile(r, 'skills', 'big', 'SKILL.md'), 'utf8'), 'я'.repeat(1_400_000), 'куски собраны без потерь');
@@ -126,7 +127,7 @@ describe('зеркало настройки Claude: окно и отправка
     // Тот же хэш: вторая сессия настройку не шлёт.
     const again = rpcCalls(r);
     await create(r, 'mirror-on-2');
-    assert.ok(rpcCalls(r) - again <= 3, 'зеркало на хосте актуально, части не повторяются');
+    assert.equal(rpcCalls(r) - again, 0, 'канал уже открыт, зеркало на хосте актуально, части не повторяются');
   });
 
   it('включение принимает только показанную подпись: ~/.claude изменился после показа - отказ; выбор по умолчанию пуст', async () => {

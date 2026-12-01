@@ -180,6 +180,7 @@ export class RemoteService {
    * размер и sha256 каждого файла демон сверяет до записи в ~/.claude. Отказ - заметка, запуск сессии не срывается.
    */
   private async configure(host: Host): Promise<{ notes: string[]; extra: { env?: Record<string, string>; mcp?: Record<string, McpServer> } }> {
+    await host.ensure();
     const source = await this.deps.mirror?.().catch(() => null);
     if (!source || !source.consent.enabled) {
       if (host.config !== null && host.config !== (await emptyMirrorHash())) {
