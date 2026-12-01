@@ -126,7 +126,7 @@ describe('FR-2006 / FR-2007 / FR-2008 вид «MR и PR»', () => {
     });
   });
 
-  it('фильтр и сортировка: выбор запоминается в памяти вида и берётся при следующем открытии; «Author: я» отправляет фильтр плагину', async () => {
+  it('FR-10002 фильтр и сортировка: выбор запоминается в памяти вида под ключами ai-cyborg (cyborg.mrs.filter, cyborg.mrs.sort) и берётся при следующем открытии; «Author: я» отправляет фильтр плагину', async () => {
     using r = repo({ remote: 'git@github.com:acme/demo.git' });
     await using t = await rig({ tools: { gh: { items: 4 }, glab: false }, projects: [{ id: 'p1', repos: [r.dir], trackers: BOTH }] });
     await viewOf(t, { id: 'p1', repos: [r.dir] }, async (root, ui) => {
@@ -135,17 +135,30 @@ describe('FR-2006 / FR-2007 / FR-2008 вид «MR и PR»', () => {
       assert.deepEqual(selects.map((s) => s.value), ['all', 'updated']);
       selects[1]!.value = 'number';
       selects[1]!.fire('change');
-      assert.deepEqual(ui.state.saved.at(-1), { filter: 'all', sort: 'number' });
+      assert.deepEqual(ui.state.saved.at(-1), { 'cyborg.mrs.sort': 'number' }, 'записывается только изменённая настройка, как в ai-cyborg');
       assert.deepEqual(rows(root).map((row) => (row.byClass('task-number')[0] as FakeElement).textContent), ['#4', '#3', '#2', '#1']);
       selects[0]!.value = 'author';
       selects[0]!.fire('change');
       await until('только свои', () => rows(root).length === 2);
-      assert.deepEqual(ui.state.saved.at(-1), { filter: 'author', sort: 'number' });
+      assert.deepEqual(ui.state.saved.at(-1), { 'cyborg.mrs.filter': 'author', 'cyborg.mrs.sort': 'number' });
     });
     await viewOf(t, { id: 'p1', repos: [r.dir] }, async (root) => {
       await until('только свои после открытия', () => rows(root).length === 2);
       assert.deepEqual(root.findAll((e) => e.tagName === 'SELECT').map((s) => s.value), ['author', 'number']);
-    }, { filter: 'author', sort: 'number' });
+    }, { 'cyborg.mrs.filter': 'author', 'cyborg.mrs.sort': 'number' });
+  });
+
+  it('FR-10002 повреждённые значения (снятый вариант, не строка) - значения по умолчанию; чужие ключи памяти вида при записи сохраняются', async () => {
+    using r = repo({ remote: 'git@github.com:acme/demo.git' });
+    await using t = await rig({ tools: { gh: { items: 4 }, glab: false }, projects: [{ id: 'p1', repos: [r.dir], trackers: BOTH }] });
+    await viewOf(t, { id: 'p1', repos: [r.dir] }, async (root, ui) => {
+      await until('строки', () => rows(root).length === 4);
+      const selects = root.findAll((e) => e.tagName === 'SELECT');
+      assert.deepEqual(selects.map((s) => s.value), ['all', 'updated']);
+      selects[1]!.value = 'created';
+      selects[1]!.fire('change');
+      assert.deepEqual(ui.state.saved.at(-1), { 'cyborg.mrs.filter': 'removed-in-this-version', 'cyborg.mrs.other': 'x', 'cyborg.mrs.sort': 'created' });
+    }, { 'cyborg.mrs.filter': 'removed-in-this-version', 'cyborg.mrs.sort': 7, 'cyborg.mrs.other': 'x' });
   });
 });
 

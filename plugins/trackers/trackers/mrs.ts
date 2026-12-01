@@ -1,7 +1,6 @@
 import type { SessionLabels } from '@cyborg-plugins/contracts';
 import { decideStart, findSession, objectKey, StartGuard, toBinding } from './binding.ts';
 import { messageOf, type TrackersEnv } from './env.ts';
-import { MAX_TRACKED } from './mrs-cli.ts';
 import {
   mrKey,
   mrPrompt,
@@ -17,6 +16,7 @@ import {
 import { MrsService } from './mrs-service.ts';
 import { mrNumber, mrStatusText } from './mrs-view-model.ts';
 import { sourceKey, validateOpenArgs } from './refs.ts';
+import { MAX_TRACKED } from './tasks-list.ts';
 
 // Вид «MR и PR»: команды, привязка MR к сессии и старт сессии на ревью, доработку и разбор пайплайна (src/main/main.ts, src/renderer/app.ts ai-cyborg: каналы mrs:*, startMr, applyMrStatuses).
 // Привязка - метки сессии у `sessions` (`cyborg.sessions` 1.2, в памяти, FR-2014); первое сообщение собирается из проверенной ссылки (FR-2011).

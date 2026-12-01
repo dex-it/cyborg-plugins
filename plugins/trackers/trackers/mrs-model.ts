@@ -1,6 +1,6 @@
 import { DEFAULT_PROMPTS, fillPrompt, type PromptId } from './prompts.ts';
-import { MAX_TRACKED } from './mrs-cli.ts';
 import type { SourceResult } from './service.ts';
+import { MAX_TRACKED } from './tasks-list.ts';
 import { validateRef, type TaskRef, type TrackerKind, type TrackerSettings } from './refs.ts';
 
 // Модель MR и PR: ссылка, строка списка, разбор ответов gh и glab, фильтры, сводки пайплайна и апрувов, проверка аргументов каналов и первое сообщение сессии.
