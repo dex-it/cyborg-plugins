@@ -1,16 +1,5 @@
 [
   {
-    "id": "task-trackers",
-    "title": "Задачи и MR",
-    "summary": "Задачи и MR из GitHub, GitLab и Jira, карточка «Статус».",
-    "extends": [
-      "code-workspace"
-    ],
-    "plugins": [
-      "trackers"
-    ]
-  },
-  {
     "id": "ai-cyborg",
     "title": "AI Cyborg",
     "summary": "Всё, что умеет приложение ai-cyborg, но на ядре и плагинах: первая проверка на пригодность всей схемы.",

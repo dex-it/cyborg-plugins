@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "task-trackers",
+  "version": "1.0.0",
+  "title": "Задачи и MR",
+  "description": "Работа с кодом плюс трекеры: задачи и MR из GitHub, GitLab и Jira, карточка «Статус» - всё через gh, glab и jira-cli без токенов в плагине.",
+  "extends": ["code-workspace"],
+  "plugins": ["trackers"]
+}

@@ -34,7 +34,7 @@ description: "Что такое бандл, зачем он нужен, как �
   "id": "task-trackers",
   "version": "1.0.0",
   "title": "Задачи и MR",
-  "description": "Задачи и MR из GitHub, GitLab и Jira.",
+  "description": "Работа с кодом плюс трекеры: задачи и MR из GitHub, GitLab и Jira, карточка «Статус» - всё через gh, glab и jira-cli без токенов в плагине.",
   "extends": ["code-workspace"],
   "plugins": ["trackers"]
 }
@@ -54,7 +54,7 @@ description: "Что такое бандл, зачем он нужен, как �
 |---|---|
 | `agent-sessions` | Минимальное рабочее место: проекты и сессии Claude Code во вкладках с делегированием, изоляцией и уведомлениями (готов, 1.0.0) |
 | `code-workspace` | Всё из `agent-sessions` плюс дерево файлов с отметками git, просмотр и правка, git и поиск (готов, 1.0.0) |
-| `task-trackers` | Задачи и MR из GitHub, GitLab и Jira |
+| `task-trackers` | Всё из `code-workspace` плюс задачи и MR из GitHub, GitLab и Jira и карточка «Статус» (готов, 1.0.0) |
 | `ai-cyborg` | Всё вместе: приложение ai-cyborg на ядре и плагинах |
 
 Состав каждого - в [списке бандлов](/catalog/bundles/). Он строится из файлов репозитория, поэтому всегда совпадает с тем, что собирается.
