@@ -2,7 +2,7 @@ import type { Disposable, UiContext } from '@cyborg-harness/contracts';
 import type { TaskRef } from '../refs.ts';
 import type { TasksProject } from '../tasks.ts';
 import type { TaskDetailsResult } from '../tasks-details.ts';
-import type { TasksResult } from '../tasks-list.ts';
+import type { Task, TasksResult } from '../tasks-list.ts';
 import { refreshOnPanelEvent, SNAPSHOT_TICK_MS, type PanelEvent } from '../tasks-model.ts';
 import { TasksView, type Prefs, type TasksApi, type TasksViewHost, type ViewProject } from './tasks-view.ts';
 
@@ -10,7 +10,22 @@ import { TasksView, type Prefs, type TasksApi, type TasksViewHost, type ViewProj
 // Скрытая область не отмонтируется: фоновая выборка идёт только по устаревшему снимку и только пока вид показан (`document.hidden` фрейма об этом не знает).
 
 /** Сообщения главной части виду. */
-type Message = { readonly type: 'project' };
+type Message = { readonly type: 'project' } | { readonly type: 'sessions' } | { readonly type: 'reveal'; readonly projectId: string; readonly key: string };
+
+/** Ответ `trackers.tasks.start`. */
+type Outcome =
+  | { readonly action: 'switch' | 'created' }
+  | { readonly action: 'menu'; readonly repos: readonly string[] }
+  | { readonly action: 'none'; readonly reason: string }
+  | { readonly action: 'busy' };
+
+const basename = (path: string): string => path.split('/').filter(Boolean).at(-1) ?? path;
+
+/** Подписи репозиториев в меню: имя каталога, а при совпадении имён - путь целиком. */
+export function repoLabels(repos: readonly string[]): string[] {
+  const names = repos.map(basename);
+  return repos.map((repo, i) => (names.filter((n) => n === names[i]).length > 1 ? repo : (names[i] ?? repo)));
+}
 
 /** Настройки вида в памяти воркспейса (`ctx.state`), ключи - как в ai-cyborg (`cyborg.tasks.assigned`, `cyborg.tasks.sort`, `cyborg.tasks.labels:<проект>`). */
 export function statePrefs(ctx: Pick<UiContext, 'state'>): Prefs {
@@ -42,17 +57,57 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   sheet.rel = 'stylesheet';
   sheet.href = new URL('./tasks.css', import.meta.url).href;
   let current: TasksProject = { project: null, hint: ['Загрузка…'] };
+  /** Ключи задач, по которым есть живая сессия. */
+  let live = new Set<string>();
+  // `view` объявлен ниже: кнопки зовут его только после монтирования.
   const host: TasksViewHost = {
     project: (): ViewProject | null => current.project,
     projectHint: () => current.hint,
+    // Задачи живых сессий проекта добавляет главная часть (она знает метки сессий).
     trackedRefs: () => [],
     applyStatuses: () => undefined,
-    sessionOf: () => undefined,
-    startTask: () => undefined,
+    sessionOf: (key) => (live.has(key) ? { exited: false } : undefined),
+    startTask: (task, anchor) => void start(task, anchor),
   };
   const view = new TasksView(host, commandApi(ctx), statePrefs(ctx));
   root.append(sheet, view.element);
   let disposed = false;
+
+  const loadLive = async (): Promise<void> => {
+    const id = current.project?.id;
+    let keys: string[] = [];
+    if (id !== undefined) {
+      try {
+        keys = (await ctx.commands.run('trackers.tasks.bound', id)) as string[];
+      } catch {
+        keys = [];
+      }
+    }
+    if (disposed || current.project?.id !== id) return;
+    live = new Set(keys);
+    view.repaint();
+  };
+
+  /** «Начать»: главная часть решает (переключить, создать, спросить репозиторий), вид показывает меню и отказы. */
+  async function start(task: Task, anchor: HTMLElement, repo?: string): Promise<void> {
+    const project = current.project;
+    if (!project) return;
+    try {
+      const outcome = (await ctx.commands.run('trackers.tasks.start', project.id, { kind: task.kind, host: task.host, path: task.path, number: task.number }, ...(repo === undefined ? [] : [repo]))) as Outcome;
+      if (outcome.action === 'menu') {
+        const box = typeof anchor.getBoundingClientRect === 'function' ? anchor.getBoundingClientRect() : undefined;
+        const items = repoLabels(outcome.repos).map((label, i) => ({ id: String(i), label }));
+        const answer = await ctx.dialogs.show({ kind: 'menu', items, at: { x: Math.round(box?.left ?? 16), y: Math.round(box?.bottom ?? 40) } });
+        const chosen = answer === undefined ? undefined : outcome.repos[Number(answer)];
+        if (chosen !== undefined) await start(task, anchor, chosen);
+        return;
+      }
+      if (outcome.action === 'none') view.report(task.key, `Сессия не начата: ${outcome.reason}.`);
+      await loadLive();
+    } catch (error) {
+      view.report(task.key, `Сессия не начата: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 
   const panelEvent = (event: PanelEvent): void => {
     if (disposed) return;
@@ -70,14 +125,21 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     if (disposed) return;
     const changed = next.project?.id !== current.project?.id || next.project?.repos.join('\n') !== current.project?.repos.join('\n');
     current = next;
-    if (changed) view.onProjectChanged();
-    else view.repaint();
+    if (changed) {
+      live = new Set();
+      view.onProjectChanged();
+      view.mark(null);
+    } else view.repaint();
+    void loadLive();
     if (changed && ctx.visible) panelEvent('project');
   };
 
   const subscriptions: Disposable[] = [
     ctx.channel.onMessage((message) => {
-      if ((message as Message | null)?.type === 'project') void loadProject();
+      const msg = message as Message | null;
+      if (msg?.type === 'project') void loadProject();
+      else if (msg?.type === 'sessions') void loadLive();
+      else if (msg?.type === 'reveal' && msg.projectId === current.project?.id) view.reveal(msg.key);
     }),
     ctx.onVisibilityChange((visible) => {
       if (visible) panelEvent('open');

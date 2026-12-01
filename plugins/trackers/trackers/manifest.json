@@ -14,7 +14,10 @@
     "trackers.tasks.details": { "args": ["number", "record"] },
     "trackers.tasks.session-details": { "args": ["record"] },
     "trackers.tasks.open": { "args": ["record"] },
-    "trackers.tasks.project": {}
+    "trackers.tasks.project": {},
+    "trackers.tasks.start": { "args": ["string", "record", "string?"] },
+    "trackers.tasks.bound": { "args": ["string"] },
+    "trackers.tasks.reveal": { "args": ["string"], "callers": "plugins" }
   },
   "permissions": {
     "fs.read": ["workspace"],
