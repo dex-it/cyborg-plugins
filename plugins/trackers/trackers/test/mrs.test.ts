@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { describe, it } from 'node:test';
 import type { PluginContext, Remote } from '@cyborg-harness/contracts';
 import type { SessionsV12 } from '@cyborg-plugins/contracts';
@@ -70,6 +71,26 @@ describe('FR-2002 / FR-2003 / NFR-2001: список и детали (сцена
     assert.equal(((await t.stats()).peak) <= MR_CONCURRENCY, true, `пик процессов ${(await t.stats()).peak}`);
     assert.equal(await t.run('trackers.mrs.details', list.detailsId, 'p1'), null, 'номер выборки одноразовый');
     t.clean();
+  });
+
+  it('NFR-2002: время загрузки на подставных программах - список не дольше 2 с, детали не дольше 3 с (медиана 5 прогонов; печатается)', async (c) => {
+    using r = repo({ remote: REMOTE });
+    await using t = await rig({ tools: { gh: true, glab: false }, projects: [{ id: 'p1', repos: [r.dir], trackers: BOTH }] });
+    await full(t, 'p1', 'all');
+    const lists: number[] = [];
+    const detail: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const t0 = performance.now();
+      const list = (await t.run('trackers.mrs.list', 'p1', 'all', [], false)) as MrListResult;
+      lists.push(performance.now() - t0);
+      const t1 = performance.now();
+      await t.run('trackers.mrs.details', list.detailsId, 'p1');
+      detail.push(performance.now() - t1);
+    }
+    const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[2] as number;
+    c.diagnostic(`список ${median(lists).toFixed(0)} мс, детали ${median(detail).toFixed(0)} мс (разброс списка ${Math.min(...lists).toFixed(0)}-${Math.max(...lists).toFixed(0)}, деталей ${Math.min(...detail).toFixed(0)}-${Math.max(...detail).toFixed(0)})`);
+    assert.ok(median(lists) < 2000, `список ${median(lists)} мс`);
+    assert.ok(median(detail) < 3000, `детали ${median(detail)} мс`);
   });
 
   it('NFR-2001: детали - у 200 самых свежих PR GitHub, у остальных «—»', async () => {

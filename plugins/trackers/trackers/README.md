@@ -22,7 +22,9 @@ needs: [gh, glab, git]
 
 - **MR и PR (M-14).** Выборка открытых MR по remote репозиториев проекта: GitHub - REST через `gh api` (`--paginate`, `state=open`), GitLab - REST и постраничный GraphQL (один запрос на источник, у хоста без правил апрува - повтор без них). Список приходит до деталей; детали (пайплайн, апрувы, признак замечаний) - вторым вызовом. Бюджет деталей (NFR-2001, ADR-0008): у GitHub - 200 самых свежих PR и MR с открытой сессией сверх этого, у GitLab - все MR источника одним GraphQL; процессов не больше пула плагина (6), очередь задач деталей общая для выборок и уступает свежей выборке перед отброшенной. Действия «Ревью» (`/dex-auto:auto review <ссылка>`, нужен плагин `dex-auto` из ai-kit: без него «Ревью» не работает, «Доработать» и «CI» работают), «Доработать» и «CI»; привязка MR к сессии - метка сессии у `sessions`, в памяти (FR-2014), заголовок вкладки `CC3 · !7 Название · открыт · успешен` следует за статусом MR.
 
-Список задач, раскрытие деталей задач, панель и старт сессии по задаче - следующие PR задачи M-13; вид «MR и PR» (строки, сортировка, пустые состояния), Jira и «Статус» - M-14 (вторая часть), M-15 и M-16.
+Вид «MR и PR» (`ui/mrs.ts`, боковая область): строки с номером, названием, автором, ветками, пайплайном и апрувами («…» до деталей, «—» у не полученного), фильтр «Все / Author: я / Assignee: я / Reviewer: я», сортировка, «Ревью» либо «Доработать» (своему MR - только при замечаниях) и «К сессии», пустые состояния, снимок на 5 минут и «Обновить» с проверкой входа заново; выбор фильтра и сортировки - в памяти вида (`ctx.state`).
+
+Список задач, раскрытие деталей задач, панель и старт сессии по задаче - следующие PR задачи M-13; Jira и «Статус» - M-15 и M-16.
 
 ## Контракты и команды
 
@@ -62,6 +64,8 @@ needs: [gh, glab, git]
 | `refs.ts` | `TaskRef`, `TrackerKind`, `TrackerSettings`, `TrackedProject`, `ProjectsState`, `Source`; `parseRemote`, `classifyRemote`, `taskKey`, `sourceKey`, `taskUrl`, `validateRef`, `validateOpenArgs`, `validateSettings`, `validSegments` |
 | `settings.ts` | секция проекта: `SourceSettings` (`of`, `all`, `save`, `forget`, `onChange`), `projectSettings(...)`, `section(...)`, `authLines`, `OFF`. Поля Jira (M-15) дописываются в `section()` |
 | `binding.ts` | метки сессии: `bindingKey(projectId, key)`, `objectKey`, `toBinding`, `bindSession`, `findSession`, `boundKeys`, `statusText`, `StartGuard`, `decideStart` |
+| `mrs.ts`, `mrs-model.ts`, `mrs-service.ts`, `mrs-view-model.ts`, `mrs-refresh.ts`, `mrs-limiter.ts`, `mrs-cli.ts`, `ui/mrs.ts` | Часть «MR и PR» (M-14): команды `trackers.mrs.*` (`activateMrs`), модель и разбор ответов, `MrsService` поверх `TrackersService`, модель вида без DOM, двухфазная выборка вида, очередь задач деталей, разбор ответов gh и glab (`interpret`: уйдёт в общий модуль со списком задач M-13), вид |
+| `flow.ts` | Правила обновления панелей без DOM: триггеры, TTL снимка 5 минут, `RefreshGate`, дебаунс «Обновить» (общие для задач и MR) |
 | `prompts.ts` | `DEFAULT_PROMPTS` (`task.start`, `mr.review`, `mr.rework`, `mr.ci`, `jira.start`), `PROMPT_PLACEHOLDERS`, `fillPrompt`, `taskPrompt(ref)`. Пользовательские фразы поверх встроенных - M-17 |
 
 Запуск программ - только через `env.run` (пул, срок, предел вывода, отмена сигналом третьим аргументом); прямой `ctx.os.process.run` в частях не нужен. Причины отказа называет `CliResult.failure`; `interpret` и разбор ответов списков живут в части, которая их читает.
