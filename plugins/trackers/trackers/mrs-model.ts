@@ -1,5 +1,6 @@
 import { DEFAULT_PROMPTS, fillPrompt, type PromptId } from './prompts.ts';
-import { MAX_TRACKED } from './list.ts';
+import { MAX_TRACKED } from './mrs-cli.ts';
+import type { SourceResult } from './service.ts';
 import { validateRef, type TaskRef, type TrackerKind, type TrackerSettings } from './refs.ts';
 
 // Модель MR и PR: ссылка, строка списка, разбор ответов gh и glab, фильтры, сводки пайплайна и апрувов, проверка аргументов каналов и первое сообщение сессии.
@@ -33,18 +34,9 @@ export interface Mr extends MrRef {
   repos: string[];
 }
 
-/** Источник в ответе списка: у каждого своя ошибка либо примечание. */
-export interface MrSourceResult {
-  kind: TrackerKind;
-  host: string;
-  path: string;
-  error?: string;
-  note?: string;
-}
-
 export interface MrListResult {
   mrs: Mr[];
-  sources: MrSourceResult[];
+  sources: SourceResult[];
   tracked: Mr[];
   enabled: TrackerSettings;
   error?: string;
