@@ -1,20 +1,12 @@
-// Начальный промпт сессии по задаче Jira (FR-11008). Перенесено из src/main/prompts.ts (`jira.start`, `fillPrompt`) и src/main/jira.ts (`jiraPrompt`, `validateJiraStart`) ai-cyborg.
+// Начальный промпт сессии по задаче Jira (FR-11008). Перенесено из src/main/jira.ts ai-cyborg (`jiraPrompt`, `validateJiraStart`) и src/main/mrs.ts (`validateSessionStart`, ветка `jira`);
+// встроенный текст `jira.start` и `fillPrompt` - общие, в prompts.ts плагина.
 // В промпт попадает только проверенный ключ задачи: название, описание и автор (чужой текст) не попадают никогда.
 
 import { KEY_RE } from './jira-cli.ts';
-
-/** Встроенный промпт `jira.start`: то, что приложение отправляло до появления файла настроек. Подстановка: `{jira_key}`. */
-export const JIRA_START_PROMPT =
-  'Задача Jira {jira_key}: прочитай её (jira issue view {jira_key} --comments 5), разберись в постановке и предложи план работ. Код не правь, пока я не подтвержу план.';
-
-const ANY_PLACEHOLDER = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
-
-/** Один проход: подставленное значение заново не разбирается; неизвестная подстановка остаётся как есть. */
-export const fillPrompt = (template: string, values: Readonly<Record<string, string>>): string =>
-  template.replace(ANY_PLACEHOLDER, (all, name: string) => values[name] ?? all);
+import { DEFAULT_PROMPTS, fillPrompt } from './prompts.ts';
 
 /** Начальный промпт сессии по задаче: только ключ. */
-export const jiraPrompt = (key: string, template: string = JIRA_START_PROMPT): string => fillPrompt(template, { jira_key: key });
+export const jiraPrompt = (key: string, template: string = DEFAULT_PROMPTS['jira.start'].text): string => fillPrompt(template, { jira_key: key });
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 

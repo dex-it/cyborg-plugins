@@ -66,7 +66,7 @@ export class JiraService {
    */
   private blocked: Refusal | null = null;
   /** Ключи последнего списка по проектам: детали и адрес запрашиваются только по задаче, которую главный процесс сам вернул. */
-  private readonly seen = new Map<string, Set<string>>();
+  private readonly seen = new Map<string, Map<string, JiraIssue>>();
   private projectsCache: { at: number; projects: JiraProject[] } | null = null;
   private projectsPending: Promise<JiraProjectsResult> | null = null;
 
@@ -118,7 +118,7 @@ export class JiraService {
     for (const issue of done.flatMap((part) => part.issues)) if (!byKey.has(issue.key)) byKey.set(issue.key, issue);
     const merged = [...byKey.values()].sort((a, b) => timeOf(b.updated) - timeOf(a.updated));
     const shown = merged.slice(0, JIRA_LIMIT);
-    this.seen.set(projectId, new Set(shown.map((issue) => issue.key)));
+    this.seen.set(projectId, new Map(shown.map((issue) => [issue.key, issue])));
     return {
       issues: shown,
       truncated: merged.length > JIRA_LIMIT || done.some((part) => part.truncated),
@@ -187,6 +187,11 @@ export class JiraService {
     const res = await this.projects(false);
     if (!('projects' in res)) return [];
     return suggestKeys(branches, new Set(res.projects.map((p) => p.key)));
+  }
+
+  /** Задача последнего списка проекта (название и статус для заголовка вкладки сессии); ключ не из списка - `undefined`. */
+  issueOf(projectId: string, key: string): JiraIssue | undefined {
+    return this.seen.get(projectId)?.get(key);
   }
 
   /** Ключ задачи проекта, пришедшей в последнем списке; иначе null и причина. */

@@ -101,12 +101,13 @@ describe('секция проекта на настоящих projects и tracke
     assert.ok(mine);
     assert.equal(mine.section.id, 'trackers');
     assert.equal(mine.section.title, 'Источники задач');
-    assert.deepEqual(mine.section.fields.map((f) => [f.id, f.kind, f.label]), [['github', 'boolean', 'GitHub (gh)'], ['gitlab', 'boolean', 'GitLab (glab)']]);
+    assert.deepEqual(mine.section.fields.map((f) => [f.id, f.kind, f.label]), [['github', 'boolean', 'GitHub (gh)'], ['gitlab', 'boolean', 'GitLab (glab)'], ['jira', 'boolean', 'Jira (jira-cli)'], ['jiraProjects', 'list', 'Проекты Jira']]);
+    assert.match(mine.section.fields[2]?.hint ?? '', /вход выполнен: smoke@example\.com/, 'Jira: вход проверяется jira me (подставной jira)');
     assert.match(mine.section.fields[0]?.hint ?? '', /вход выполнен: fake-user/);
     assert.match(mine.section.fields[1]?.hint ?? '', /gitlab\.example\.com: вход выполнен: fake-user/);
-    assert.deepEqual(mine.values, { github: false, gitlab: false });
+    assert.deepEqual(mine.values, { github: false, gitlab: false, jira: false, jiraProjects: [] });
     const fresh = (await t.run('projects.form')) as typeof form;
-    assert.deepEqual(fresh.sections.find((s) => s.provider === 'trackers')?.values, { github: false, gitlab: false });
+    assert.deepEqual(fresh.sections.find((s) => s.provider === 'trackers')?.values, { github: false, gitlab: false, jira: false, jiraProjects: [] });
     t.clean();
   });
 
@@ -128,7 +129,7 @@ describe('секция проекта на настоящих projects и tracke
     await using t = await rig({ projects: [{ id: 'p1', repos: [r.dir], trackers: { github: true, gitlab: false } }, { id: 'p2', repos: [], trackers: off }] });
     assert.deepEqual(byProject(t), { p1: { github: true, gitlab: false } });
     const form = (await t.run('projects.form', 'p1')) as { sections: { provider: string; values: unknown }[] };
-    assert.deepEqual(form.sections.find((s) => s.provider === 'trackers')?.values, { github: true, gitlab: false });
+    assert.deepEqual(form.sections.find((s) => s.provider === 'trackers')?.values, { github: true, gitlab: false, jira: false, jiraProjects: [] });
     await assert.rejects(t.save([{ id: 'p1', repos: [r.dir], trackers: { github: 'yes', gitlab: false } as unknown as TrackerSettings }]), /Источники задач: .*да или нет/);
     assert.deepEqual(byProject(t), { p1: { github: true, gitlab: false } }, 'отказ проверки ничего не записал');
     t.clean();

@@ -9,7 +9,14 @@
   "commands": {
     "trackers.status": {},
     "trackers.sources": { "args": ["string"] },
-    "trackers.stats": {}
+    "trackers.stats": {},
+    "trackers.jira-status": {},
+    "trackers.jira-list": { "args": ["string", "boolean"] },
+    "trackers.jira-projects": { "args": ["boolean"] },
+    "trackers.jira-suggest": { "args": ["array"] },
+    "trackers.jira-details": { "args": ["string", "any"] },
+    "trackers.jira-open": { "args": ["string", "any"] },
+    "trackers.jira-start": { "args": ["string", "any", "string?"] }
   },
   "permissions": {
     "fs.read": ["workspace"],
@@ -30,8 +37,15 @@
         "program": "glab",
         "args": ["auth", "status"],
         "env": ["GH_PROMPT_DISABLED", "NO_COLOR"]
-      }
-    ]
+      },
+      { "program": "jira", "args": ["version"], "env": ["GH_PROMPT_DISABLED", "NO_COLOR"], "deny": ["--config", "--debug"] },
+      { "program": "jira", "args": ["me"], "env": ["GH_PROMPT_DISABLED", "NO_COLOR"], "deny": ["--config", "--debug"] },
+      { "program": "jira", "args": ["issue", "list"], "env": ["GH_PROMPT_DISABLED", "NO_COLOR"], "deny": ["--config", "--debug"] },
+      { "program": "jira", "args": ["issue", "view"], "env": ["GH_PROMPT_DISABLED", "NO_COLOR"], "deny": ["--config", "--debug"] },
+      { "program": "jira", "args": ["project", "list"], "env": ["GH_PROMPT_DISABLED", "NO_COLOR"], "deny": ["--config", "--debug"] },
+      { "program": "jira", "args": ["open"], "env": ["GH_PROMPT_DISABLED", "NO_COLOR"], "deny": ["--config", "--debug"] }
+    ],
+    "shell": ["http:", "https:"]
   },
   "config": { "version": 1, "schema": "./config.schema.json" }
 }

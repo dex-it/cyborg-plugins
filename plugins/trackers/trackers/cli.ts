@@ -12,7 +12,7 @@ export interface CliResult {
   readonly failure?: 'timeout' | 'overflow' | 'cancelled';
 }
 
-export type CliName = 'gh' | 'glab';
+export type CliName = 'gh' | 'glab' | 'jira';
 export type CliRunner = (cmd: CliName, args: readonly string[], signal?: AbortSignal) => Promise<CliResult>;
 export type ProcessRun = (program: string, args: readonly string[], options?: ProcessOptions) => Promise<ProcessResult>;
 
