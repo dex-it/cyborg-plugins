@@ -751,6 +751,15 @@ var exists2 = (file) => {
     return false;
   }
 };
+function pruneEmptyDirs(dir, stop) {
+  for (let d = dir; d.startsWith(stop + import_node_path4.default.sep) && d !== stop; d = import_node_path4.default.dirname(d)) {
+    try {
+      import_node_fs4.default.rmdirSync(d);
+    } catch {
+      return;
+    }
+  }
+}
 function applyFiles(root, ch, msg) {
   if (typeof msg.hash !== "string" || !/^[0-9a-f]{64}$/.test(msg.hash) || !Array.isArray(msg.files)) throw new Error("\u043D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u0430\u044F \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 Claude");
   const prev = new Set(readManifest(root)?.files ?? []);
@@ -768,6 +777,7 @@ function applyFiles(root, ch, msg) {
     const target = import_node_path4.default.join(ch.configDir, rel);
     import_node_fs4.default.rmSync(target, { force: true });
     if (exists2(target + ORIG)) import_node_fs4.default.renameSync(target + ORIG, target);
+    else pruneEmptyDirs(import_node_path4.default.dirname(target), ch.configDir);
   }
   writeAtomic(manifestFile(root), JSON.stringify({ hash: msg.hash, files: next }), 384);
 }
@@ -1509,7 +1519,7 @@ var Daemon = class {
     for (const sid of new Set(Array.isArray(sids) ? sids.slice(0, 500) : [])) {
       if (typeof sid !== "string" || !SID.test(sid)) continue;
       const sess = this.sessions.get(sid);
-      if (sess && sess.meta.state !== "asleep") {
+      if (sess && sess.meta.state !== "asleep" && !sess.exited) {
         results.push({ sid, removed: [], kept: [], error: "\u0441\u0435\u0441\u0441\u0438\u044F \u0440\u0430\u0431\u043E\u0442\u0430\u0435\u0442: \u0435\u0451 \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u044E\u0442 \u0432\u043A\u043B\u0430\u0434\u043A\u043E\u0439" });
         continue;
       }
@@ -1953,7 +1963,9 @@ exec claude --settings "$CYBORG_SETTINGS" --mcp-config "$CYBORG_MCP" ${args.map(
     this.readEvents(sess);
     if (sess.meta.state === "asleep") return;
     const cleanup = sess.closing ? await sess.closing : sess.meta.keep ? void 0 : await this.cleanClones(sess);
-    sess.exited = { code, kept: cleanup?.kept };
+    if (code !== 0) await new Promise((resolve) => setTimeout(resolve, 150));
+    const tail = code !== 0 ? outputTail(sess) : "";
+    sess.exited = { code, ...tail ? { reason: tail } : {}, kept: cleanup?.kept };
     this.markDone(sess);
     this.deliverExit(sess);
   }
@@ -2017,7 +2029,7 @@ exec claude --settings "$CYBORG_SETTINGS" --mcp-config "$CYBORG_MCP" ${args.map(
       import_node_fs6.default.rmSync(import_node_path6.default.join(sess.dir, "mcp.json"), { force: true });
       const result = keep ? { removed: [], kept: this.clonesOf(sess.sid).map((c) => ({ path: c.path, reason: "\u043E\u0441\u0442\u0430\u0432\u043B\u0435\u043D \u043F\u043E keep" })) } : await this.cleanClones(sess, force);
       sess.meta.closing = void 0;
-      if (!sess.proc) {
+      if (!sess.proc || (sess.exited || sess.gone) && !reason && !sess.meta.ended) {
         this.markDone(sess);
         this.sessions.delete(sess.sid);
       }
@@ -2104,6 +2116,18 @@ exec claude --settings "$CYBORG_SETTINGS" --mcp-config "$CYBORG_MCP" ${args.map(
     import_node_fs6.default.chmodSync(file, 384);
   }
   /** Настоящий путь внутри каталога сессии: ссылка наружу и «..» отвергаются; missing - отведённый клон, которого агент ещё не сделал. */
+  /** НОВОЕ (M-05e): путь хоста в тексте ошибки заменяется путём от корня клона; пути каталога демона - `~/.cyborg`. */
+  scrubPaths(sess, text) {
+    const esc = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const work = [import_node_path6.default.join(this.root, "work", sess.sid)];
+    try {
+      work.push(import_node_fs6.default.realpathSync(work[0]));
+    } catch {
+    }
+    let out = String(text);
+    for (const w of work.sort((a, b) => b.length - a.length)) out = out.replace(new RegExp(`${esc(w)}/[^/'"\\s]+/?`, "g"), "").split(w).join(".");
+    return out.split(this.root).join("~/.cyborg");
+  }
   clonePath(sess, target) {
     const outside = { error: "\u041F\u0443\u0442\u044C \u0432\u043D\u0435 \u043A\u0430\u0442\u0430\u043B\u043E\u0433\u043E\u0432 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0439 \u0441\u0435\u0441\u0441\u0438\u0438" };
     if (!import_node_path6.default.isAbsolute(target) || target.split("/").includes("..")) return outside;
@@ -2114,7 +2138,7 @@ exec claude --settings "$CYBORG_SETTINGS" --mcp-config "$CYBORG_MCP" ${args.map(
       work = import_node_fs6.default.realpathSync(import_node_path6.default.join(this.root, "work", sess.sid));
       real = import_node_fs6.default.realpathSync(target);
     } catch (e) {
-      return { error: e.message };
+      return { error: this.scrubPaths(sess, e.message) };
     }
     return real === work || real.startsWith(work + import_node_path6.default.sep) ? { real } : outside;
   }
@@ -2131,6 +2155,13 @@ exec claude --settings "$CYBORG_SETTINGS" --mcp-config "$CYBORG_MCP" ${args.map(
     return { value: await this.searches.run(`${sess.sid}:${mode}:${at.real}`, run3, empty2).catch((e) => ({ ...empty2, error: e.message })) };
   }
   async fsOp(sess, op, target) {
+    const reply = await this.fsOp0(sess, op, target);
+    if (typeof reply.error === "string") reply.error = this.scrubPaths(sess, reply.error);
+    const value = reply.value;
+    if (value && typeof value === "object" && typeof value.error === "string") value.error = this.scrubPaths(sess, value.error);
+    return reply;
+  }
+  async fsOp0(sess, op, target) {
     const at = this.clonePath(sess, target);
     if ("missing" in at) return op === "files" || op === "list" ? { value: [] } : op === "status" ? { value: {} } : op === "root" || op === "branch" ? { value: null } : { error: "\u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0439 \u0435\u0449\u0451 \u043D\u0435 \u0441\u043A\u043B\u043E\u043D\u0438\u0440\u043E\u0432\u0430\u043D" };
     if ("error" in at) return at;
@@ -2155,6 +2186,14 @@ exec claude --settings "$CYBORG_SETTINGS" --mcp-config "$CYBORG_MCP" ${args.map(
     }
   }
 };
+function outputTail(sess) {
+  try {
+    const text = Buffer.concat(sess.ring).toString("utf8").replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b./g, "").replace(/\r/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+    return text.split("\n").map((l) => l.trim()).filter(Boolean).slice(-4).join(" | ").slice(-400);
+  } catch {
+    return "";
+  }
+}
 var GIT_NO_PROMPT = { GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" };
 var PARENT_SESSION_VARS = [
   "CLAUDECODE",

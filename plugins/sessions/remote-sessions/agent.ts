@@ -19,6 +19,26 @@ export const POLL_MS = 2000;
  */
 export class Links {
   private readonly offline = new Set<string>();
+  /** Сессия на хосте: вкладки, ради которых держится канал, и хосты, чей канал сейчас оборван. */
+  private readonly hostOf = new Map<string, string>();
+  private readonly down = new Set<string>();
+
+  /** Вкладка сессии `sid` открыта на хосте `host`. */
+  track(sid: string, host: string): void {
+    this.hostOf.set(sid, host);
+  }
+
+  /** У хоста есть вкладки этого экземпляра: канал надо держать и переподключать. */
+  wanted(host: string): boolean {
+    for (const h of this.hostOf.values()) if (h === host) return true;
+    return false;
+  }
+
+  /** Состояние канала к хосту: оборван - все его вкладки `link: offline`. */
+  channel(host: string, online: boolean): void {
+    if (online) this.down.delete(host);
+    else this.down.add(host);
+  }
 
   /** Итог последнего обращения к хосту сессии `sid`. */
   seen(sid: string, online: boolean): void {
@@ -28,11 +48,14 @@ export class Links {
 
   forget(sid: string): void {
     this.offline.delete(sid);
+    this.hostOf.delete(sid);
   }
 
-  /** Сессии, чей хост не отвечал в последний раз. */
+  /** Сессии, чей хост не отвечал в последний раз либо чей канал к хосту оборван. */
   list(): string[] {
-    return [...this.offline];
+    const out = new Set(this.offline);
+    for (const [sid, host] of this.hostOf) if (this.down.has(host)) out.add(sid);
+    return [...out];
   }
 }
 
@@ -126,6 +149,7 @@ export function makeAgent(deps: AgentDeps): Agent {
       // Каталоги клонов на хосте (рабочий первым): `sessions` отдаёт их в `SessionInfo.remote.roots` (cyborg.sessions 1.4).
       const cwd = String(item.cwd);
       const roots = [cwd, ...(Array.isArray(item.clones) ? (item.clones as string[]) : []).filter((r) => r !== cwd)];
+      deps.links?.track(target.sid, target.alias);
       tracked.set(request.sessionId, {
         host: target.alias,
         sid: target.sid,

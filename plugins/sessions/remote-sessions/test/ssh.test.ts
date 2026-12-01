@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ProcessOptions, ProcessResult } from '@cyborg-harness/contracts';
-import { Host } from '../host.ts';
 import { bundleOf } from '../install.ts';
 import { RUN_LIMIT_MS, Ssh, SSH_PINNED, SSH_PTY_PINNED } from '../ssh.ts';
 import { manifest } from './kit.ts';
+import { spawnOf } from './link-kit.ts';
 
 interface Call {
   program: string;
@@ -92,77 +92,25 @@ describe('манифест и аргументы совпадают', () => {
   });
 });
 
-describe('Host: ответы демона по ssh', () => {
-  const answerWith = (lines: object[], code = 0) => recorder({ code, stdout: lines.map((l) => JSON.stringify(l)).join('\n') + '\n' });
-
-  it('пачка: hello с экземпляром идёт первым, rid по порядку; ответ error - отказ с текстом демона', async () => {
-    const r = answerWith([{ type: 'hello', rid: 1, proto: 2 }, { type: 'list', rid: 2, sessions: [] }]);
-    const host = new Host({ host: 'dev1', ssh: new Ssh(r.run), bundle: await bundleOf('a', 'b'), instance: 'i-1' });
-    const [list] = await host.rpc([{ type: 'list' }]);
-    assert.deepEqual(list, { type: 'list', rid: 2, sessions: [] });
-    const input = String(r.calls[0]?.options?.input).trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
-    assert.deepEqual(input, [{ type: 'hello', proto: 2, instance: 'i-1', rid: 1 }, { type: 'list', rid: 2 }]);
-    assert.match(String(r.calls[0]?.args.at(-1)), /^sh \.cyborg\/agentd\/[0-9a-f]{16}\/client\.sh rpc$/);
-    const bad = answerWith([{ type: 'hello', rid: 1, proto: 2 }, { type: 'error', rid: 2, message: 'сессия на хосте не найдена' }]);
-    const h2 = new Host({ host: 'dev1', ssh: new Ssh(bad.run), bundle: await bundleOf('a', 'b'), instance: 'i-1' });
-    await assert.rejects(h2.request({ type: 'attach', sid: 'x' }), /сессия на хосте не найдена/);
-  });
-
-  it('нет ответа на запрос: причина ssh, если он упал, иначе «не ответил»; шум профиля в stdout не мешает', async () => {
-    const down = recorder({ code: 255, stderr: 'ssh: Could not resolve hostname dev1' });
-    const h1 = new Host({ host: 'dev1', ssh: new Ssh(down.run), bundle: await bundleOf('a', 'b'), instance: 'i' });
-    await assert.rejects(h1.request({ type: 'list' }), /алиас не найден/);
-    const silent = recorder({ code: 0, stdout: '' });
-    const h2 = new Host({ host: 'dev1', ssh: new Ssh(silent.run), bundle: await bundleOf('a', 'b'), instance: 'i' });
-    await assert.rejects(h2.request({ type: 'list' }, 5000), /не ответил за 5 с/);
-    const noisy = recorder({ code: 0, stdout: 'Welcome to host\n{"type":"hello","rid":1}\n{"type":"list","rid":2,"sessions":[]}\nbye\n' });
-    const h3 = new Host({ host: 'dev1', ssh: new Ssh(noisy.run), bundle: await bundleOf('a', 'b'), instance: 'i' });
-    assert.deepEqual((await h3.request({ type: 'list' })).sessions, []);
-  });
-});
-
-describe('Host.ensure: версия демона и протокол (NFR-17002)', () => {
-  const good = 'home=/home/u\nuname=Linux\nnode=v20.1.0\ngit=/usr/bin/git\nclaude=/bin/claude\nscript=/usr/bin/script\nauth={"loggedIn":true}\nagentd=\n';
-
-  /** ssh хоста: preflight и установка проходят, `rpc` отвечает на hello так, как скажет тест. */
-  function hostWith(hello: (call: number) => object, shutdowns: string[] = []) {
-    let calls = 0;
-    const ssh = {
-      run: async (_a: string, script: string) => (script.includes('echo "home=$HOME"') ? { code: 0, stdout: good, stderr: '' } : { code: 0, stdout: 'installed\n', stderr: '' }),
-      exec: async (_a: string, _c: string, o: { input?: string }) => {
-        const sent = String(o.input).trim().split('\n').map((l) => JSON.parse(l) as { type: string; rid: number });
-        if (sent.some((m) => m.type === 'shutdown')) shutdowns.push('shutdown');
-        const replies = sent.map((m) => (m.type === 'hello' ? { type: 'hello', rid: m.rid, ...hello(++calls) } : { type: m.type, rid: m.rid }));
-        return { code: 0, stdout: replies.map((m) => JSON.stringify(m)).join('\n') + '\n', stderr: '' };
-      },
-    } as unknown as Ssh;
-    return bundleOf('a', 'b').then((bundle) => ({ host: new Host({ host: 'dev1', ssh, bundle, instance: 'i', sleep: () => Promise.resolve() }), bundle }));
-  }
-
-  it('демон нужной версии - готово; с сессиями и тем же протоколом чужой версии - работаем с ним; несовместимый с сессиями - отказ с числом сессий', async () => {
-    let current = '';
-    const ready = await hostWith(() => ({ proto: 2, version: current, sessions: 0, disk: { free: 4, total: 8 }, config: 'h1' }));
-    current = ready.bundle.version;
-    await ready.host.ensure();
-    assert.deepEqual(ready.host.disk, { free: 4, total: 8 });
-    assert.equal(ready.host.config, 'h1');
-    assert.equal(ready.host.home, '/home/u');
-    const old = await hostWith(() => ({ proto: 2, version: 'старая', sessions: 3 }));
-    await old.host.ensure();
-    const incompatible = await hostWith(() => ({ proto: 1, version: 'старая', sessions: 2 }));
-    await assert.rejects(incompatible.host.ensure(), /несовместимой версии с 2 сессиями/);
-  });
-
-  it('устаревший демон без сессий просят выйти и пробуют снова; не обновился за 4 попытки - отказ', async () => {
-    const shutdowns: string[] = [];
-    const stuck = await hostWith(() => ({ proto: 2, version: 'старая', sessions: 0 }), shutdowns);
-    await assert.rejects(stuck.host.ensure(), /демон на хосте не обновился/);
-    assert.equal(shutdowns.length, 4);
-    const shutdowns2: string[] = [];
-    let version = 'старая';
-    const updated = await hostWith(() => ({ proto: 2, version, sessions: 0 }), shutdowns2);
-    version = updated.bundle.version;
-    await updated.host.ensure();
-    assert.deepEqual(shutdowns2, [], 'нужная версия сразу - выходить не просят');
+describe('Ssh.open: долгоживущий канал поверх ctx.os.process.spawn', () => {
+  it('закреплённые аргументы и алиас после «--», строки в обе стороны, stderr отдельно, выход с кодом; плохой алиас и ядро без spawn - отказ', async () => {
+    const spawn = spawnOf();
+    const ssh = new Ssh(recorder().run, () => Promise.resolve({ SSH_AUTH_SOCK: '/s' }), spawn.spawn);
+    const channel = await ssh.open('dev1', 'sh .cyborg/agentd/v/connect.sh');
+    assert.deepEqual(spawn.calls[0]?.args, [...SSH_PINNED, 'dev1', 'sh .cyborg/agentd/v/connect.sh']);
+    assert.deepEqual(spawn.calls[0]?.options?.env, { SSH_AUTH_SOCK: '/s' });
+    const lines: string[] = [];
+    const exits: [number, string][] = [];
+    channel.onLine((l) => lines.push(l));
+    channel.onExit((c, e) => exits.push([c, e]));
+    channel.write('{"a":1}');
+    assert.deepEqual(spawn.procs[0]?.written, ['{"a":1}']);
+    spawn.procs[0]?.say('ответ');
+    spawn.procs[0]?.err('Connection timed out');
+    spawn.procs[0]?.exit(255);
+    assert.deepEqual(lines, ['ответ']);
+    assert.deepEqual(exits, [[255, 'Connection timed out']]);
+    await assert.rejects(ssh.open('-oProxyCommand=x', 'x'), /алиас хоста не годится/);
+    await assert.rejects(new Ssh(recorder().run).open('dev1', 'x'), /process\.spawn/);
   });
 });

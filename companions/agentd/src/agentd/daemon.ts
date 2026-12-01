@@ -464,7 +464,7 @@ export class Daemon {
     for (const sid of new Set(Array.isArray(sids) ? sids.slice(0, 500) : [])) {
       if (typeof sid !== 'string' || !SID.test(sid)) continue;
       const sess = this.sessions.get(sid);
-      if (sess && sess.meta.state !== 'asleep') {
+      if (sess && sess.meta.state !== 'asleep' && !sess.exited) {
         results.push({ sid, removed: [], kept: [], error: 'сессия работает: её закрывают вкладкой' });
         continue;
       }
@@ -938,7 +938,10 @@ export class Daemon {
     this.readEvents(sess);
     if (sess.meta.state === 'asleep') return;
     const cleanup = sess.closing ? await sess.closing : sess.meta.keep ? undefined : await this.cleanClones(sess);
-    sess.exited = { code, kept: cleanup?.kept };
+    // M-05e: причина падения - последние строки вывода (claude при старте пишет её в терминал); пауза даёт дочитать вывод, пришедший вместе с выходом.
+    if (code !== 0) await new Promise((resolve) => setTimeout(resolve, 150));
+    const tail = code !== 0 ? outputTail(sess) : '';
+    sess.exited = { code, ...(tail ? { reason: tail } : {}), kept: cleanup?.kept };
     this.markDone(sess);
     this.deliverExit(sess);
   }
@@ -1010,7 +1013,8 @@ export class Daemon {
       const result = keep ? { removed: [], kept: this.clonesOf(sess.sid).map((c) => ({ path: c.path, reason: 'оставлен по keep' })) } : await this.cleanClones(sess, force);
       sess.meta.closing = undefined;
       // Без процесса (спящая, не дошедшая до запуска) выхода не будет: запись снимается здесь.
-      if (!sess.proc) {
+      // M-05e: завершённая сессия без вкладки (выход пришёл, когда никто не принял) тоже снимается: иначе она висит в списке демона бесконечно. Итог лимита (`reason`, `ended`) ждёт доставки и остаётся.
+      if (!sess.proc || ((sess.exited || sess.gone) && !reason && !sess.meta.ended)) {
         this.markDone(sess);
         this.sessions.delete(sess.sid);
       }
@@ -1105,6 +1109,21 @@ export class Daemon {
   }
 
   /** Настоящий путь внутри каталога сессии: ссылка наружу и «..» отвергаются; missing - отведённый клон, которого агент ещё не сделал. */
+  /** НОВОЕ (M-05e): путь хоста в тексте ошибки заменяется путём от корня клона; пути каталога демона - `~/.cyborg`. */
+  private scrubPaths(sess: Sess, text: string): string {
+    const esc = (v: string): string => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const work = [path.join(this.root, 'work', sess.sid)];
+    try {
+      work.push(fs.realpathSync(work[0] as string));
+    } catch {
+      // каталога ещё нет
+    }
+    let out = String(text);
+    // Длинный (настоящий) путь первым: короткий входит в него частью.
+    for (const w of work.sort((a, b) => b.length - a.length)) out = out.replace(new RegExp(`${esc(w)}/[^/'"\\s]+/?`, 'g'), '').split(w).join('.');
+    return out.split(this.root).join('~/.cyborg');
+  }
+
   private clonePath(sess: Sess, target: string): { real: string } | { missing: true } | { error: string } {
     const outside = { error: 'Путь вне каталогов удалённой сессии' };
     if (!path.isAbsolute(target) || target.split('/').includes('..')) return outside;
@@ -1115,7 +1134,7 @@ export class Daemon {
       work = fs.realpathSync(path.join(this.root, 'work', sess.sid));
       real = fs.realpathSync(target);
     } catch (e) {
-      return { error: (e as Error).message };
+      return { error: this.scrubPaths(sess, (e as Error).message) };
     }
     return real === work || real.startsWith(work + path.sep) ? { real } : outside;
   }
@@ -1134,6 +1153,14 @@ export class Daemon {
   }
 
   private async fsOp(sess: Sess, op: string, target: string): Promise<Record<string, unknown>> {
+    const reply = await this.fsOp0(sess, op, target);
+    if (typeof reply.error === 'string') reply.error = this.scrubPaths(sess, reply.error);
+    const value = reply.value as { error?: unknown } | null | undefined;
+    if (value && typeof value === 'object' && typeof value.error === 'string') value.error = this.scrubPaths(sess, value.error);
+    return reply;
+  }
+
+  private async fsOp0(sess: Sess, op: string, target: string): Promise<Record<string, unknown>> {
     const at = this.clonePath(sess, target);
     if ('missing' in at) return op === 'files' || op === 'list' ? { value: [] } : op === 'status' ? { value: {} } : op === 'root' || op === 'branch' ? { value: null } : { error: 'репозиторий ещё не склонирован' };
     if ('error' in at) return at;
@@ -1160,6 +1187,20 @@ export class Daemon {
 }
 
 /** git без вопросов в терминал: незнакомый ключ хоста или пароль дают ошибку, а не зависший клон. */
+/** НОВОЕ относительно ai-cyborg (M-05e). Последние строки вывода сессии без управляющих последовательностей: причина выхода claude с ненулевым кодом. */
+function outputTail(sess: Sess): string {
+  try {
+    const text = Buffer.concat(sess.ring)
+      .toString('utf8')
+      .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b./g, '')
+      .replace(/\r/g, '')
+      .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
+    return text.split('\n').map((l) => l.trim()).filter(Boolean).slice(-4).join(' | ').slice(-400);
+  } catch {
+    return '';
+  }
+}
+
 const GIT_NO_PROMPT = { GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' };
 
 const PARENT_SESSION_VARS = [

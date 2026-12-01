@@ -1,0 +1,211 @@
+// Канал к демону на хосте (FR-17005, NFR-17002): порт тестов HostLink из test/remote-link.test.ts ai-cyborg (якорь матрицы паритета). Утверждения те же, меняется доступ:
+// вместо RemoteSessions и подставного транспорта - `Host` плагина и подставной канал `ssh` (`link-kit.ts`), пауза переподключения выстреливается вручную.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { Links } from '../agent.ts';
+import { Host, RECONNECT_MS, type HostDeps } from '../host.ts';
+import type { Ssh } from '../ssh.ts';
+import { bundle, until } from './kit.ts';
+import { fakeSsh, fakeTimers } from './link-kit.ts';
+
+async function world(options: Parameters<typeof fakeSsh>[1] = {}, deps: Partial<HostDeps> = {}) {
+  const b = await bundle();
+  const fake = fakeSsh(b.version, options);
+  const clock = fakeTimers();
+  const states: { online: boolean; reason?: string }[] = [];
+  let reconnects = 0;
+  const host = new Host({
+    host: 'dev1',
+    ssh: fake.ssh as unknown as Ssh,
+    bundle: b,
+    instance: 'inst-1',
+    timers: clock.timers,
+    sleep: () => Promise.resolve(),
+    wanted: () => true,
+    onState: (s) => void states.push(s),
+    onReconnect: () => void reconnects++,
+    ...deps,
+  });
+  return { b, fake, clock, host, states, reconnects: () => reconnects };
+}
+
+describe('Host: проверка хоста и установка демона (порт HostLink: проверка хоста и установка демона)', () => {
+  it('проверка называет нехватку, канал не открывается молча', async () => {
+    const w = await world();
+    w.fake.ssh.run = async () => ({ code: 0, stdout: 'home=/h\nuname=Linux\nnode=\ngit=/g\nclaude=\nscript=/s\nauth=\n', stderr: '' });
+    await assert.rejects(w.host.ensure(), /на хосте нет: node ≥ 18, claude/);
+    assert.equal(w.fake.opens.length, 0);
+  });
+
+  it('отказ ssh называется причиной: пароль, host key', async () => {
+    const w = await world();
+    w.fake.fail({ code: 255, stderr: 'dev1: Permission denied (publickey,password).' });
+    await assert.rejects(w.host.ensure(), /ssh-agent/);
+  });
+
+  it('демон ставится, когда версии нет на хосте, и не ставится повторно; канал - connect.sh каталога версии', async () => {
+    const w = await world();
+    w.fake.install([]);
+    await w.host.ensure();
+    assert.equal(w.fake.runs.filter((s) => s.startsWith('set -e')).length, 1);
+    assert.match(w.fake.opens[0]?.cmd ?? '', new RegExp(`^sh \\.cyborg/agentd/${w.b.version}/connect\\.sh$`));
+    const again = await world();
+    await again.host.ensure();
+    assert.equal(again.fake.runs.filter((s) => s.startsWith('set -e')).length, 0);
+  });
+
+  it('старая версия демона без сессий - shutdown и новый демон', async () => {
+    const w = await world({ hello: (call) => (call === 1 ? { version: 'old-version' } : {}) });
+    await w.host.ensure();
+    assert.ok(w.fake.channels[0]?.seen.some((m) => m.type === 'shutdown'));
+    assert.equal(w.fake.opens.length, 2);
+    assert.equal(w.host.state, 'online');
+  });
+
+  it('shutdown старого демона доходит до него раньше, чем закрывается канал', async () => {
+    const order: string[] = [];
+    const w = await world({ order, writeDelayMs: 5, hello: (call) => (call === 1 ? { version: 'old-version' } : {}) });
+    await w.host.ensure();
+    assert.deepEqual(order.filter((e) => e === 'write:shutdown' || e === 'close').slice(0, 2), ['write:shutdown', 'close']);
+  });
+
+  it('старая версия с сессиями и совместимым proto - работа со старым демоном без shutdown', async () => {
+    const w = await world({ hello: () => ({ version: 'old-version', sessions: 1 }) });
+    await w.host.ensure();
+    assert.equal(w.fake.channels[0]?.seen.some((m) => m.type === 'shutdown'), false);
+    assert.equal(w.host.state, 'online');
+  });
+
+  it('несовместимый демон с сессиями - отказ с числом сессий, канал закрыт', async () => {
+    const w = await world({ hello: () => ({ proto: 99, version: 'zzz', sessions: 2 }) });
+    await assert.rejects(w.host.ensure(), /несовместимой версии с 2 сессиями/);
+    assert.equal(w.fake.channels[0]?.closed, true);
+  });
+
+  it('демон не обновился за 4 попытки - отказ; hello несёт экземпляр Cyborg; место на диске и хэш зеркала берутся из ответа', async () => {
+    const stuck = await world({ hello: () => ({ version: 'старая' }) });
+    await assert.rejects(stuck.host.ensure(), /демон на хосте не обновился/);
+    assert.equal(stuck.fake.channels.flatMap((c) => c.seen).filter((m) => m.type === 'shutdown').length, 4);
+    const ok = await world({ hello: () => ({ disk: { free: 4, total: 8 }, config: 'h1' }) });
+    await ok.host.ensure();
+    assert.deepEqual(ok.host.disk, { free: 4, total: 8 });
+    assert.equal(ok.host.config, 'h1');
+    assert.equal(ok.host.home, '/home/u');
+    assert.equal(ok.fake.channels[0]?.seen[0]?.instance, 'inst-1');
+  });
+});
+
+describe('Host: обрыв связи, переподключение, ввод без связи (FR-17005)', () => {
+  it('пачка по одному каналу: ответы по порядку сообщений; ответ error - отказ с текстом демона', async () => {
+    const w = await world({ reply: (m) => (m.type === 'list' ? { type: 'list', sessions: [] } : m.type === 'attach' ? { type: 'error', message: 'сессия на хосте не найдена' } : undefined) });
+    const [list] = await w.host.rpc([{ type: 'list' }]);
+    assert.deepEqual(list?.sessions, []);
+    assert.equal(w.fake.opens.length, 1);
+    await assert.rejects(w.host.request({ type: 'attach', sid: 'x' }), /сессия на хосте не найдена/);
+  });
+
+  it('нет ответа на запрос: «не ответил за N с» по сроку; обрыв канала - причина ssh, ожидающие запросы отклонены', async () => {
+    const w = await world();
+    await w.host.ensure();
+    const silent = w.host.request({ type: 'list' }, 5000);
+    w.clock.fire(5000);
+    await assert.rejects(silent, /не ответил за 5 с/);
+    const waiting = w.host.request({ type: 'list' });
+    w.fake.channels[0]?.cut();
+    await assert.rejects(waiting, /хост не ответил за 15 с/);
+  });
+
+  it('обрыв: состояние offline с причиной, повторы с растущей паузой до 60 с, после подключения online и onReconnect один раз', async () => {
+    const w = await world();
+    await w.host.ensure();
+    assert.equal(w.host.state, 'online');
+    assert.equal(w.reconnects(), 0, 'первое подключение - не переподключение');
+    w.fake.channels[0]?.cut();
+    assert.equal(w.host.state, 'offline');
+    assert.deepEqual(w.states.at(-1), { online: false, reason: 'хост не ответил за 15 с' });
+    // Хост лежит: каждый повтор падает, пауза растёт 1, 2, 4 ... 60 с и дальше не больше минуты.
+    w.fake.fail({ code: 255, stderr: 'ssh: connect to host dev1: Connection timed out' });
+    const delays: number[] = [];
+    for (let i = 0; i < RECONNECT_MS.length + 2; i++) {
+      const next = w.clock.queue.filter((t) => t.alive && RECONNECT_MS.includes(t.ms)).at(-1);
+      assert.ok(next, `повтор ${String(i)} назначен`);
+      delays.push(next.ms);
+      w.clock.fire(next.ms);
+      await until('повтор выполнен', () => w.clock.queue.filter((t) => t.alive && RECONNECT_MS.includes(t.ms)).length === 1 && w.host.state === 'offline');
+    }
+    assert.deepEqual(delays, [1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000]);
+    w.fake.fail(null);
+    w.clock.fire(60000);
+    await until('канал вернулся', () => w.host.state === 'online');
+    assert.equal(w.reconnects(), 1);
+    assert.deepEqual(w.states.at(-1), { online: true });
+    assert.equal(w.fake.channels.at(-1)?.seen[0]?.instance, 'inst-1', 'тот же экземпляр забирает свои сессии у демона');
+  });
+
+  it('неудачное подключение по запросу окна во время обрыва не снимает повтор: хост вернулся - канал снова на связи', async () => {
+    const w = await world();
+    await w.host.ensure();
+    w.fake.channels[0]?.cut();
+    w.fake.fail({ code: 255, stderr: 'dev1: Permission denied' });
+    await assert.rejects(w.host.ensure(), /ssh-agent/);
+    assert.ok(w.clock.queue.some((t) => t.alive && RECONNECT_MS.includes(t.ms)), 'повтор остался назначен');
+    w.fake.fail(null);
+    const timer = w.clock.queue.filter((t) => t.alive && RECONNECT_MS.includes(t.ms)).at(-1);
+    w.clock.fire(timer?.ms ?? 0);
+    await until('канал вернулся', () => w.host.state === 'online');
+  });
+
+  it('ввод без связи: send отбрасывает, request отказывает «нет связи», сообщение не теряется молча; после возврата канала запрос идёт', async () => {
+    const w = await world({ reply: (m) => (m.type === 'report' ? { type: 'report' } : undefined) });
+    await w.host.ensure();
+    w.fake.channels[0]?.cut();
+    assert.equal(w.host.send({ type: 'input', sid: 's', data: 'x' }), false);
+    await assert.rejects(w.host.request({ type: 'report', sid: 's' }), /нет связи с dev1/);
+    await w.host.ensure();
+    assert.equal((await w.host.request({ type: 'report', sid: 's' })).type, 'report');
+    assert.equal(w.host.send({ type: 'input', sid: 's', data: 'y' }), true);
+    assert.deepEqual(w.fake.channels.at(-1)?.seen.at(-1), { type: 'input', sid: 's', data: 'y' });
+  });
+
+  it('выгрузка плагина закрывает канал без повторов: демон и сессии на хосте живут дальше; повтор, назначенный до закрытия, снят', async () => {
+    const w = await world();
+    await w.host.ensure();
+    w.fake.channels[0]?.cut();
+    assert.ok(w.clock.queue.some((t) => t.alive));
+    w.host.close();
+    assert.equal(w.clock.queue.filter((t) => t.alive).length, 0);
+    assert.equal(w.host.state, 'offline');
+    const w2 = await world();
+    await w2.host.ensure();
+    w2.host.close();
+    assert.equal(w2.fake.channels[0]?.closed, true);
+    assert.equal(w2.fake.channels[0]?.seen.some((m) => m.type === 'shutdown'), false, 'демон не останавливается');
+    assert.equal(w2.clock.queue.filter((t) => t.alive).length, 0);
+  });
+
+  it('без вкладок на хосте (wanted - false) канал после обрыва не поднимают: демону ничто не мешает выйти по простою', async () => {
+    const w = await world({}, { wanted: () => false });
+    await w.host.ensure();
+    w.fake.channels[0]?.cut();
+    assert.equal(w.clock.queue.filter((t) => t.alive).length, 0);
+  });
+});
+
+describe('Links: канал хоста и вкладки (link: offline)', () => {
+  it('оборванный канал помечает все вкладки хоста, возвращённый снимает; закрытая вкладка выпадает', () => {
+    const links = new Links();
+    links.track('s1', 'dev1');
+    links.track('s2', 'dev1');
+    links.track('s3', 'dev2');
+    assert.equal(links.wanted('dev1'), true);
+    assert.equal(links.wanted('dev9'), false);
+    links.channel('dev1', false);
+    assert.deepEqual(links.list().sort(), ['s1', 's2']);
+    links.forget('s1');
+    assert.deepEqual(links.list(), ['s2']);
+    links.channel('dev1', true);
+    assert.deepEqual(links.list(), []);
+    links.seen('s3', false);
+    assert.deepEqual(links.list(), ['s3'], 'опрос событий тоже ставит отметку');
+  });
+});

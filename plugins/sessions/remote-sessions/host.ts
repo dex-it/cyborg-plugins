@@ -1,19 +1,29 @@
-// Связь с демоном на одном хосте. В ai-cyborg (host-link.ts) это один долгоживущий `ssh` со строчным протоколом JSON; на ядре процесс со стримингом
-// плагину не дан (cyborg-harness#260), поэтому каждый запрос или пачка запросов - отдельный короткий `ssh host sh .cyborg/agentd/<версия>/client.sh rpc`:
-// строки JSON уходят в stdin, ответы (строки с rid) читаются из stdout. Протокол сообщений демона тот же (PROTO 2); состояния и переподключения нет:
-// обрыв связи - ошибка вызова, а сессия на хосте живёт сама и подхватывается новым attach.
+// Связь с демоном на одном хосте: один долгоживущий `ssh host sh .cyborg/agentd/<версия>/connect.sh` (мост stdio - сокет демона, `ctx.os.process.spawn`, cyborg-harness#260)
+// со строчным протоколом JSON, запросы по `rid`. Порт HostLink ai-cyborg (host-link.ts): состояния канала, автопереподключение с растущей паузой до 60 с,
+// закрытие без остановки демона. Проверка хоста и установка демона идут короткими `ssh sh -s` (`process.run`).
 import { PROTO } from './limits.ts';
 import type { AgentdBundle } from './install.ts';
 import { installScript } from './install.ts';
 import { parsePreflight, PREFLIGHT_SCRIPT, type HostTools } from './preflight.ts';
-import { classifySshError, type Ssh } from './ssh.ts';
+import { classifySshError, type Ssh, type SshChannel } from './ssh.ts';
 
 export type Msg = { type: string; rid?: number } & Record<string, unknown>;
 
+export type LinkState = 'connecting' | 'online' | 'offline';
+
+/** Паузы переподключения: экспонента до минуты. */
+export const RECONNECT_MS = [1000, 2000, 4000, 8000, 16000, 32000, 60000];
+
+/** Таймеры канала: тесты подменяют их, чтобы не ждать минуту. */
+export interface Timers {
+  set(fn: () => void, ms: number): unknown;
+  clear(handle: unknown): void;
+}
+
+export const realTimers: Timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
+
 const REQUEST_TIMEOUT_MS = 15_000;
 const RESTART_ATTEMPTS = 4;
-/** Проверка и установка свежи столько, потом хост проверяется заново: так «История» не гоняет preflight на каждый вызов. */
-const READY_TTL_MS = 60_000;
 
 export interface HostDeps {
   host: string;
@@ -25,44 +35,83 @@ export interface HostDeps {
   claudeToken?: () => Promise<boolean>;
   /** Хост ответил на hello и назвал место на диске: для предупреждения о нехватке места (`remote:disk-low`). */
   onDisk?: (host: string, disk: { free: number; total: number }) => void;
-  now?: () => number;
+  /** Держать связь и переподключаться, пока у хоста есть сессии этого экземпляра (вкладки). Нет - связь поднимается по запросу и после обрыва не восстанавливается. */
+  wanted?: () => boolean;
+  /** Состояние канала сменилось: подключён либо обрыв с причиной. */
+  onState?: (state: { online: boolean; reason?: string }) => void;
+  /** Канал подключён заново после обрыва (не первое подключение). */
+  onReconnect?: () => void;
+  /** Сообщение демона без `rid` (событие, вывод). */
+  onMessage?: (msg: Msg) => void;
+  timers?: Timers;
   sleep?: (ms: number) => Promise<void>;
 }
 
-/** Хост, демон на нём и запросы к демону. */
+/** Хост, канал к демону на нём и запросы к демону. */
 export class Host {
+  state: LinkState = 'offline';
   home = '';
   tools: HostTools = { gh: false, glab: false };
   /** Хэш зеркала настройки Claude, лежащего на хосте; null - зеркала нет. */
   config: string | null = null;
   /** Место на диске ~/.cyborg хоста по ответу на hello. */
   disk: { free: number; total: number } | null = null;
-  private readyAt = 0;
-  private ensuring: Promise<void> | null = null;
+  private channel: SshChannel | null = null;
+  private connecting: Promise<void> | null = null;
+  private readonly pending = new Map<number, { resolve: (m: Msg) => void; reject: (e: Error) => void; timer: unknown }>();
+  private rid = 1;
+  private attempt = 0;
+  private retry: unknown = null;
+  private closed = false;
+  private everOnline = false;
+  private readonly timers: Timers;
   private readonly deps: HostDeps;
 
   constructor(deps: HostDeps) {
     this.deps = deps;
+    this.timers = deps.timers ?? realTimers;
   }
 
   get host(): string {
     return this.deps.host;
   }
 
-  /** Хост в порядке и демон нужной версии стоит; отказ - Error с причиной для человека. */
+  /** Связь есть либо устанавливается; отказ - Error с причиной для человека. */
   ensure(): Promise<void> {
-    const now = (this.deps.now ?? Date.now)();
-    if (this.readyAt && now - this.readyAt < READY_TTL_MS) return Promise.resolve();
-    this.ensuring ??= this.prepare().finally(() => (this.ensuring = null));
-    return this.ensuring;
+    if (this.state === 'online') return Promise.resolve();
+    this.connecting ??= this.connect().finally(() => (this.connecting = null));
+    return this.connecting;
   }
 
-  /** Забыть проверку: следующий вызов проверит хост заново (после отказа связи). */
+  /** Совместимость с вызовами «забыть проверку»: сбрасывает канал, следующий `ensure` откроет его заново. */
   reset(): void {
-    this.readyAt = 0;
+    if (this.state === 'online') {
+      this.state = 'offline';
+      this.drop();
+    }
   }
 
-  private async prepare(): Promise<void> {
+  private async connect(): Promise<void> {
+    this.closed = false;
+    this.state = 'connecting';
+    this.timers.clear(this.retry);
+    try {
+      await this.dial();
+    } catch (error) {
+      this.state = 'offline';
+      // Подключение могло начаться из окна, а не из таймера: повтор, снятый выше, иначе потерялся бы.
+      this.scheduleRetry();
+      throw error;
+    }
+    this.state = 'online';
+    this.attempt = 0;
+    const again = this.everOnline;
+    this.everOnline = true;
+    this.deps.onState?.({ online: true });
+    if (again) this.deps.onReconnect?.();
+  }
+
+  private async dial(): Promise<void> {
     const { host, ssh, bundle } = this.deps;
     const pre = await ssh.run(host, PREFLIGHT_SCRIPT);
     if (pre.code !== 0) throw new Error(classifySshError(pre.stderr));
@@ -74,60 +123,124 @@ export class Host {
       const done = await ssh.run(host, installScript(bundle));
       if (done.code !== 0) throw new Error(`установка агента на хосте: ${classifySshError(done.stderr)}`);
     }
-    const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => this.timers.set(resolve, ms)));
     for (let attempt = 0; attempt < RESTART_ATTEMPTS; attempt++) {
-      const hello = (await this.rpc([{ type: 'hello', proto: PROTO, instance: this.deps.instance }]))[0] as Msg;
+      const hello = await this.open();
       this.config = typeof hello.config === 'string' ? hello.config : null;
       const disk = hello.disk as { free?: unknown; total?: unknown } | null | undefined;
       this.disk = disk && Number.isFinite(disk.free) && Number.isFinite(disk.total) ? { free: Number(disk.free), total: Number(disk.total) } : null;
       if (this.disk) this.deps.onDisk?.(this.deps.host, this.disk);
       const sessions = Number(hello.sessions ?? 0);
       const compatible = hello.proto === PROTO;
-      if ((hello.version === bundle.version && compatible) || (sessions > 0 && compatible)) {
-        this.readyAt = (this.deps.now ?? Date.now)();
-        return;
+      if ((hello.version === bundle.version && compatible) || (sessions > 0 && compatible)) return;
+      if (sessions > 0) {
+        this.drop();
+        throw new Error(`на хосте работает демон несовместимой версии с ${String(sessions)} сессиями`);
       }
-      if (sessions > 0) throw new Error(`на хосте работает демон несовместимой версии с ${String(sessions)} сессиями`);
-      // Старый демон без сессий: просим выйти, следующий клиент поднимет демон из нового каталога.
-      await this.rpc([{ type: 'shutdown' }]).catch(() => undefined);
+      // Старый демон без сессий: просим выйти и только потом закрываем канал, следующий клиент поднимет демон из каталога новой версии.
+      await this.request({ type: 'shutdown' }).catch(() => undefined);
+      this.drop();
       await sleep(300);
     }
     throw new Error('демон на хосте не обновился');
   }
 
-  /**
-   * Пачка сообщений одним вызовом ssh: ответы по порядку сообщений. Сообщение `error` демона - отказ вызова с его текстом.
-   * Перед пачкой идёт `hello` с экземпляром Cyborg (демон по нему различает «своё» окно), если пачка сама не начинается с него.
-   */
-  async rpc(messages: Record<string, unknown>[], timeoutMs = REQUEST_TIMEOUT_MS): Promise<Msg[]> {
+  private async open(): Promise<Msg> {
     const { host, ssh, bundle } = this.deps;
-    const batch = messages[0]?.type === 'hello' ? messages : [{ type: 'hello', proto: PROTO, instance: this.deps.instance }, ...messages];
-    const lines = batch.map((m, i) => JSON.stringify({ ...m, rid: i + 1 }));
-    const res = await ssh.exec(host, `sh .cyborg/agentd/${bundle.version}/client.sh rpc`, { input: lines.join('\n') + '\n', timeoutMs, limitMs: timeoutMs });
-    const replies = new Map<number, Msg>();
-    for (const line of res.stdout.split('\n')) {
-      try {
-        const msg = JSON.parse(line) as Msg;
-        if (typeof msg.rid === 'number') replies.set(msg.rid, msg);
-      } catch {
-        // шум профиля оболочки или пустая строка
-      }
+    const channel = await ssh.open(host, `sh .cyborg/agentd/${bundle.version}/connect.sh`);
+    this.channel = channel;
+    channel.onLine((line) => this.receive(line));
+    channel.onExit((_code, stderr) => this.exited(channel, stderr));
+    try {
+      return await this.request({ type: 'hello', proto: PROTO, instance: this.deps.instance });
+    } catch (error) {
+      this.drop();
+      throw error;
     }
-    const out: Msg[] = [];
-    for (let i = 0; i < batch.length; i++) {
-      const reply = replies.get(i + 1);
-      if (!reply) {
-        this.reset();
-        throw new Error(res.code !== 0 ? classifySshError(res.stderr) : `хост ${host} не ответил за ${String(timeoutMs / 1000)} с`);
-      }
-      if (reply.type === 'error') throw new Error(String(reply.message ?? 'ошибка демона'));
-      out.push(reply);
-    }
-    return messages[0]?.type === 'hello' ? out : out.slice(1);
   }
 
-  /** Один запрос демону (после ensure). */
-  async request(msg: Record<string, unknown>, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Msg> {
-    return (await this.rpc([msg], timeoutMs))[0] as Msg;
+  private drop(): void {
+    const channel = this.channel;
+    this.channel = null;
+    channel?.close();
+  }
+
+  private receive(line: string): void {
+    let msg: Msg;
+    try {
+      msg = JSON.parse(line) as Msg;
+    } catch {
+      // шум профиля оболочки
+      return;
+    }
+    const waiting = typeof msg.rid === 'number' ? this.pending.get(msg.rid) : undefined;
+    if (waiting) {
+      this.pending.delete(msg.rid as number);
+      this.timers.clear(waiting.timer);
+      if (msg.type === 'error') waiting.reject(new Error(String(msg.message ?? 'ошибка демона')));
+      else waiting.resolve(msg);
+      return;
+    }
+    this.deps.onMessage?.(msg);
+  }
+
+  private exited(channel: SshChannel, stderr: string): void {
+    if (this.channel !== channel) return;
+    this.channel = null;
+    const reason = classifySshError(stderr);
+    for (const [, p] of this.pending) {
+      this.timers.clear(p.timer);
+      p.reject(new Error(reason));
+    }
+    this.pending.clear();
+    if (this.state === 'connecting') return;
+    this.state = 'offline';
+    this.deps.onState?.({ online: false, reason });
+    this.scheduleRetry();
+  }
+
+  private scheduleRetry(): void {
+    if (this.closed || !(this.deps.wanted?.() ?? false)) return;
+    const delay = RECONNECT_MS[Math.min(this.attempt, RECONNECT_MS.length - 1)] as number;
+    this.attempt++;
+    this.retry = this.timers.set(() => {
+      this.ensure().catch((error: Error) => this.deps.onState?.({ online: false, reason: error.message }));
+    }, delay);
+  }
+
+  /** Один запрос демону по каналу; без связи - отказ «нет связи» (сообщение не теряется молча: вызывающий повторяет после `ensure`). */
+  request(msg: Record<string, unknown>, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Msg> {
+    const channel = this.channel;
+    if (!channel) return Promise.reject(new Error(`нет связи с ${this.deps.host}`));
+    const rid = this.rid++;
+    return new Promise((resolve, reject) => {
+      const timer = this.timers.set(() => {
+        this.pending.delete(rid);
+        reject(new Error(`хост ${this.deps.host} не ответил за ${String(timeoutMs / 1000)} с`));
+      }, timeoutMs);
+      this.pending.set(rid, { resolve, reject, timer });
+      channel.write(JSON.stringify({ ...msg, rid }));
+    });
+  }
+
+  /** Пачка запросов по одному каналу (после `ensure`): ответы по порядку сообщений. */
+  async rpc(messages: Record<string, unknown>[], timeoutMs = REQUEST_TIMEOUT_MS): Promise<Msg[]> {
+    await this.ensure();
+    return Promise.all(messages.map((m) => this.request(m, timeoutMs)));
+  }
+
+  /** Сообщение без ответа; без связи отбрасывается (false). */
+  send(msg: Record<string, unknown>): boolean {
+    if (this.state !== 'online' || !this.channel) return false;
+    this.channel.write(JSON.stringify(msg));
+    return true;
+  }
+
+  /** Закрыть канал без переподключения: демон и его сессии на хосте живут дальше. */
+  close(): void {
+    this.closed = true;
+    this.timers.clear(this.retry);
+    this.state = 'offline';
+    this.drop();
   }
 }
