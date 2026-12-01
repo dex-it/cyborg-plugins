@@ -1,5 +1,5 @@
 // Старт сессии по задаче Jira (FR-11008): промпт только из ключа, привязка меткой, возврат к открытой сессии, выбор репозитория, защита от двойного клика.
-// Перенос утверждений «{ jira: { key } } даёт промпт по ключу» и «startJira» (flow.test.ts ai-cyborg: decideStart, StartGuard) на `trackers.jira-start` и поддельный `cyborg.sessions`.
+// Перенос утверждений «{ jira: { key } } даёт промпт по ключу» и «startJira» (flow.test.ts ai-cyborg: decideStart, StartGuard) на `trackers.jira.start` и поддельный `cyborg.sessions`.
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';

@@ -23,7 +23,7 @@ const saveJira = (t: Rig, projects: readonly ProjectSpec[], jira: Record<string,
     settings: Object.fromEntries(projects.map((p) => [p.id, { trackers: { github: false, gitlab: false, ...jira[p.id] } }])),
   });
 
-const list = (t: Rig, id = 'p1', recheck = false) => t.own('trackers.jira-list', id, recheck) as Promise<{ issues: { key: string; category: string; summary: string }[]; truncated: boolean; problem?: string; error?: string; notes?: string[] }>;
+const list = (t: Rig, id = 'p1', recheck = false) => t.own('trackers.jira.list', id, recheck) as Promise<{ issues: { key: string; category: string; summary: string }[]; truncated: boolean; problem?: string; error?: string; notes?: string[] }>;
 
 describe('Jira: права и команды', () => {
   it('проверка состава ядром; jira запускается только шестью чтениями, изменяющих подкоманд и отладки нет', async () => {
@@ -41,12 +41,12 @@ describe('Jira: права и команды', () => {
 
   it('FR-11005: шесть каналов ai-cyborg - шесть объявленных команд, закрытых чужим плагинам', () => {
     assert.deepEqual(JIRA_CHANNELS, {
-      'jira:status': 'trackers.jira-status',
-      'jira:list': 'trackers.jira-list',
-      'jira:projects': 'trackers.jira-projects',
-      'jira:suggest': 'trackers.jira-suggest',
-      'jira:details': 'trackers.jira-details',
-      'jira:open': 'trackers.jira-open',
+      'jira:status': 'trackers.jira.status',
+      'jira:list': 'trackers.jira.list',
+      'jira:projects': 'trackers.jira.projects',
+      'jira:suggest': 'trackers.jira.suggest',
+      'jira:details': 'trackers.jira.details',
+      'jira:open': 'trackers.jira.open',
     });
     for (const command of Object.values(JIRA_CHANNELS)) {
       assert.ok(manifest.commands?.[command], command);
@@ -63,24 +63,24 @@ describe('Jira: ответы на подставном jira (соответст�
     await using t = await rig({ projects: [{ id: 'p1', repos: [r.dir] }], os: { shell: { openPath: async () => undefined, openExternal: async (url: string) => void opened.push(url) } } });
     await saveJira(t, [{ id: 'p1', repos: [r.dir] }], { p1: { jira: true, jiraProjects: ['SMK'] } });
 
-    const status = (await t.own('trackers.jira-status')) as { state: string; login?: string; version?: string };
+    const status = (await t.own('trackers.jira.status')) as { state: string; login?: string; version?: string };
     assert.deepEqual(status, { state: 'ready', login: 'smoke@example.com', version: '1.7.0' });
 
     const issues = await list(t);
     assert.deepEqual(issues.issues.map((i) => [i.key, i.summary, i.category]), [['SMK-1', 'Задача из Jira', 'indeterminate']], 'категория «в работе» берётся вторым запросом ключей');
     assert.equal(issues.error, undefined);
 
-    const details = (await t.own('trackers.jira-details', 'p1', 'SMK-1')) as { details: { total: number; comments: { author: string; text: string }[]; issue: { description: string } } };
+    const details = (await t.own('trackers.jira.details', 'p1', 'SMK-1')) as { details: { total: number; comments: { author: string; text: string }[]; issue: { description: string } } };
     assert.equal(details.details.total, 1);
     assert.deepEqual(details.details.comments.map((c) => [c.author, c.text]), [['Коллега', 'Комментарий из Jira']]);
     assert.equal(details.details.issue.description, 'Описание из Jira');
 
-    assert.deepEqual(await t.own('trackers.jira-open', 'p1', 'SMK-1'), {});
+    assert.deepEqual(await t.own('trackers.jira.open', 'p1', 'SMK-1'), {});
     assert.deepEqual(opened, ['https://jira.example/browse/SMK-1']);
 
-    const projects = (await t.own('trackers.jira-projects', false)) as { projects: { key: string; name: string }[] };
+    const projects = (await t.own('trackers.jira.projects', false)) as { projects: { key: string; name: string }[] };
     assert.deepEqual(projects.projects, [{ key: 'SMK', name: 'Smoke' }, { key: 'OTH', name: 'Other' }]);
-    assert.deepEqual(await t.own('trackers.jira-suggest', [r.dir, '/etc']), [{ key: 'SMK', count: 1 }], 'ветка репозитория проекта называет SMK; путь вне проектов не читается');
+    assert.deepEqual(await t.own('trackers.jira.suggest', [r.dir, '/etc']), [{ key: 'SMK', count: 1 }], 'ветка репозитория проекта называет SMK; путь вне проектов не читается');
 
     const log = t.box.log('jira');
     assert.ok(log.some((l) => l.startsWith('issue list -q assignee = currentUser() AND statusCategory != Done --raw') && l.endsWith('-p SMK')), log.join('\n'));
@@ -96,10 +96,10 @@ describe('Jira: ответы на подставном jira (соответст�
     assert.match(off.error ?? '', /выключена/);
     await saveJira(t, [{ id: 'p1', repos: [r.dir] }], { p1: { jira: true, jiraProjects: ['SMK'] } });
     await list(t);
-    for (const bad of ['OTHER-1', '--raw', 'SMK-1; ls']) assert.ok('problem' in ((await t.own('trackers.jira-details', 'p1', bad)) as object), bad);
-    assert.deepEqual(await t.own('trackers.jira-open', 'p1', '--raw'), { error: 'Некорректный ключ задачи' });
+    for (const bad of ['OTHER-1', '--raw', 'SMK-1; ls']) assert.ok('problem' in ((await t.own('trackers.jira.details', 'p1', bad)) as object), bad);
+    assert.deepEqual(await t.own('trackers.jira.open', 'p1', '--raw'), { error: 'Некорректный ключ задачи' });
     assert.ok(!t.box.log('jira').some((l) => /OTHER-1|--raw SMK|; ls/.test(l) || l.startsWith('open --raw')), 'jira вызывалась только по ключу из списка');
-    await assert.rejects(t.own('trackers.jira-list', 7, false), /аргумент 1 не string/, 'тип аргумента проверяет ядро по манифесту');
+    await assert.rejects(t.own('trackers.jira.list', 7, false), /аргумент 1 не string/, 'тип аргумента проверяет ядро по манифесту');
     t.clean();
   });
 });
@@ -110,13 +110,13 @@ describe('FR-11011: отказы jira-cli - состояния, а не паде
     using files = scratch();
     await using t = await rig({ projects: [{ id: 'p1', repos: [r.dir] }], env: { PATH: onlyTools(files.dir, ['git']) } });
     await saveJira(t, [{ id: 'p1', repos: [r.dir] }], { p1: { jira: true, jiraProjects: [] } });
-    const status = (await t.own('trackers.jira-status')) as { state: string; message: string };
+    const status = (await t.own('trackers.jira.status')) as { state: string; message: string };
     assert.equal(status.state, 'missing');
     assert.match(status.message, /brew .*install jira-cli/);
     const res = await list(t);
     assert.equal(res.problem, 'missing');
     assert.match(res.error ?? '', /brew .*install jira-cli/);
-    assert.equal(await t.own('trackers.jira-open', 'p1', 'SMK-1').then((r2) => 'error' in (r2 as object)), true);
+    assert.equal(await t.own('trackers.jira.open', 'p1', 'SMK-1').then((r2) => 'error' in (r2 as object)), true);
     t.clean();
   });
 
@@ -176,7 +176,7 @@ describe('NFR-1001: токен Jira не проходит через Cyborg', ()
     await t.run('projects.form', 'p1');
     await until('jira вызвана', () => files.read('args.log').includes('me'));
     await list(t);
-    await t.own('trackers.jira-details', 'p1', 'SMK-1');
+    await t.own('trackers.jira.details', 'p1', 'SMK-1');
     const everything = JSON.stringify([t.kernel.journal, [...t.config.docs], [...t.state.docs], t.logs]);
     assert.ok(!everything.includes(SECRET));
     const env = files.read('env.log');

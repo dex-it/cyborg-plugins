@@ -10,16 +10,22 @@
     "trackers.status": {},
     "trackers.sources": { "args": ["string"] },
     "trackers.stats": {},
-    "trackers.jira-status": {},
-    "trackers.jira-list": { "args": ["string", "boolean"] },
-    "trackers.jira-projects": { "args": ["boolean"] },
-    "trackers.jira-suggest": { "args": ["array"] },
-    "trackers.jira-details": { "args": ["string", "any"] },
-    "trackers.jira-open": { "args": ["string", "any"] },
-    "trackers.jira-start": { "args": ["string", "any", "string?"] }
+    "trackers.mrs.list": { "args": ["string", "string", "array", "boolean"] },
+    "trackers.mrs.details": { "args": ["number", "string?"] },
+    "trackers.mrs.open": { "args": ["record"] },
+    "trackers.mrs.bound": { "args": ["string"] },
+    "trackers.mrs.start": { "args": ["string", "record", "string?"] },
+    "trackers.jira.status": {},
+    "trackers.jira.list": { "args": ["string", "boolean"] },
+    "trackers.jira.projects": { "args": ["boolean"] },
+    "trackers.jira.suggest": { "args": ["array"] },
+    "trackers.jira.details": { "args": ["string", "any"] },
+    "trackers.jira.open": { "args": ["string", "any"] },
+    "trackers.jira.start": { "args": ["string", "any", "string?"] }
   },
   "permissions": {
     "fs.read": ["workspace"],
+    "shell": ["http:", "https:"],
     "process": [
       {
         "program": "gh",
@@ -35,6 +41,12 @@
       },
       {
         "program": "glab",
+        "args": ["api", "graphql", "--hostname"],
+        "env": ["GH_PROMPT_DISABLED", "NO_COLOR"],
+        "deny": ["-X", "--method", "-F", "--field", "--raw-field", "--input", "-H", "--header"]
+      },
+      {
+        "program": "glab",
         "args": ["auth", "status"],
         "env": ["GH_PROMPT_DISABLED", "NO_COLOR"]
       },
@@ -44,8 +56,12 @@
       { "program": "jira", "args": ["issue", "view"], "env": ["GH_PROMPT_DISABLED", "NO_COLOR"], "deny": ["--config", "--debug"] },
       { "program": "jira", "args": ["project", "list"], "env": ["GH_PROMPT_DISABLED", "NO_COLOR"], "deny": ["--config", "--debug"] },
       { "program": "jira", "args": ["open"], "env": ["GH_PROMPT_DISABLED", "NO_COLOR"], "deny": ["--config", "--debug"] }
-    ],
-    "shell": ["http:", "https:"]
+    ]
+  },
+  "ui": {
+    "views": {
+      "mrs": { "module": "./ui/mrs.js", "area": "sidebar", "order": 420, "title": "MR и PR" }
+    }
   },
   "config": { "version": 1, "schema": "./config.schema.json" }
 }

@@ -1,5 +1,5 @@
 // Старт сессии по задаче Jira (FR-11008): «Начать» у строки списка. Прежний путь ai-cyborg: `startJira` в интерфейсе (открытая сессия - переключиться, репозиторий единственный - создать, иначе спросить)
-// и `session:create { jira: { key } }` в главном процессе (промпт только из ключа). Здесь это одна команда: `trackers.jira-start(projectId, key, repo?)`.
+// и `session:create { jira: { key } }` в главном процессе (промпт только из ключа). Здесь это одна команда: `trackers.jira.start(projectId, key, repo?)`.
 // Привязка - метка сессии `cyborg.sessions` в памяти (FR-1015): вид `task`, ключ `jira:<KEY>` (как `sessionKey` в task-flow.ts ai-cyborg), чужой ключ не пересекается с задачами GitHub и GitLab.
 
 import type { Remote } from '@cyborg-harness/contracts';

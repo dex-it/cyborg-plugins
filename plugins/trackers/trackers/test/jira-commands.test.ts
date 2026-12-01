@@ -44,34 +44,34 @@ describe('Jira: команды вместо каналов', () => {
 
   it('FR-11011: неверные аргументы - исключение до запуска jira', async () => {
     const { commands, calls } = kit();
-    assert.throws(() => commands['trackers.jira-list'](7, false), /jira:list/);
-    assert.throws(() => commands['trackers.jira-list']('p1', 'yes'), /jira:list/);
-    assert.throws(() => commands['trackers.jira-projects']('yes'), /jira:projects/);
-    await assert.rejects(commands['trackers.jira-suggest']('/w/a'), /jira:suggest/);
-    assert.throws(() => commands['trackers.jira-details'](7, 'DEX-1'), /jira:details/);
-    await assert.rejects(commands['trackers.jira-open'](7, 'DEX-1'), /jira:open/);
+    assert.throws(() => commands['trackers.jira.list'](7, false), /jira:list/);
+    assert.throws(() => commands['trackers.jira.list']('p1', 'yes'), /jira:list/);
+    assert.throws(() => commands['trackers.jira.projects']('yes'), /jira:projects/);
+    await assert.rejects(commands['trackers.jira.suggest']('/w/a'), /jira:suggest/);
+    assert.throws(() => commands['trackers.jira.details'](7, 'DEX-1'), /jira:details/);
+    await assert.rejects(commands['trackers.jira.open'](7, 'DEX-1'), /jira:open/);
     assert.equal(calls.length, 0);
   });
 
   it('FR-11005, FR-11006: список, детали и открытие по задаче последнего списка', async () => {
     const { commands, opened } = kit();
-    const list = await commands['trackers.jira-list']('p1', false);
+    const list = await commands['trackers.jira.list']('p1', false);
     assert.deepEqual(list.issues.map((i) => i.key), ['DEX-1']);
-    assert.deepEqual(await commands['trackers.jira-open']('p1', 'DEX-1'), {});
+    assert.deepEqual(await commands['trackers.jira.open']('p1', 'DEX-1'), {});
     assert.deepEqual(opened, ['https://jira.example/browse/DEX-1']);
-    assert.deepEqual(await commands['trackers.jira-open']('p1', 'OTHER-1'), { error: 'Задачи нет в списке проекта: обновите список' });
+    assert.deepEqual(await commands['trackers.jira.open']('p1', 'OTHER-1'), { error: 'Задачи нет в списке проекта: обновите список' });
     assert.deepEqual(opened.length, 1, 'чужая задача браузер не открывает');
   });
 
   it('FR-11006: браузер не открылся - причина в ответе, а не исключение', async () => {
     const { commands } = kit({ open: async () => Promise.reject(new Error('нет браузера')) });
-    await commands['trackers.jira-list']('p1', false);
-    assert.deepEqual(await commands['trackers.jira-open']('p1', 'DEX-1'), { error: 'нет браузера' });
+    await commands['trackers.jira.list']('p1', false);
+    assert.deepEqual(await commands['trackers.jira.open']('p1', 'DEX-1'), { error: 'нет браузера' });
   });
 
   it('FR-11012: подсказки - ветки читаются только у репозиториев проектов', async () => {
     const { commands, read } = kit();
-    assert.deepEqual(await commands['trackers.jira-suggest'](['/w/a', '/etc', 7]), [
+    assert.deepEqual(await commands['trackers.jira.suggest'](['/w/a', '/etc', 7]), [
       { key: 'DEX', count: 1 },
       { key: 'SUP', count: 1 },
     ]);

@@ -16,7 +16,7 @@ interface Manifest {
 const manifest = JSON.parse(readFileSync(path.join(PLUGIN_DIR, 'manifest.json'), 'utf8')) as Manifest;
 
 describe('плагин trackers', () => {
-  it('проверка состава ядром без замечаний; права названы словами: файлы проектов, открытие http и https в системе, правила process на gh, glab и jira, токена и сети нет', async () => {
+  it('проверка состава ядром без замечаний; права названы словами: файлы проектов, адреса http и https, правила process на gh, glab и jira, токена и сети нет', async () => {
     const report = await checkPlugin(PLUGIN_DIR, { ignore: ['dist'], declarationPackages: ['@cyborg-plugins/contracts'] });
     assert.deepEqual(report.problems, []);
     assert.equal(report.permissions.length, 3, report.permissions.join('; '));
@@ -25,6 +25,7 @@ describe('плагин trackers', () => {
     const process = report.permissions[2] ?? '';
     assert.match(process, /gh api --hostname github\.com/);
     assert.match(process, /glab api --hostname/);
+    assert.match(process, /glab api graphql --hostname/);
     assert.match(process, /glab auth status/);
     for (const rule of ['version', 'me', 'issue list', 'issue view', 'project list', 'open']) assert.match(process, new RegExp(`jira ${rule} \\(`));
     assert.deepEqual(Object.keys(manifest.permissions ?? {}).sort(), ['fs.read', 'process', 'shell'], 'ни сети, ни секретов, ни записи файлов');
@@ -35,6 +36,7 @@ describe('плагин trackers', () => {
     assert.deepEqual(rules.map((r) => [r.program, ...(r.args ?? [])]), [
       ['gh', 'api', '--hostname', 'github.com'],
       ['glab', 'api', '--hostname'],
+      ['glab', 'api', 'graphql', '--hostname'],
       ['glab', 'auth', 'status'],
       ['jira', 'version'],
       ['jira', 'me'],
@@ -43,7 +45,7 @@ describe('плагин trackers', () => {
       ['jira', 'project', 'list'],
       ['jira', 'open'],
     ]);
-    for (const rule of rules.filter((r) => r.args?.[0] === 'api')) for (const flag of ['-X', '--method', '-f', '-F', '--field', '--raw-field', '--input']) assert.ok(rule.deny?.includes(flag), `${rule.program} ${flag}`);
+    for (const rule of rules.filter((r) => r.args?.[0] === 'api' && r.args[1] !== 'graphql')) for (const flag of ['-X', '--method', '-f', '-F', '--field', '--raw-field', '--input']) assert.ok(rule.deny?.includes(flag), `${rule.program} ${flag}`);
     assert.ok(!rules.some((r) => r.args?.includes('token')), 'вызова `auth token` в правилах нет');
   });
 

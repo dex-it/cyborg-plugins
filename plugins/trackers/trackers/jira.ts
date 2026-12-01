@@ -10,7 +10,7 @@ import type { JiraService } from './jira-service.ts';
 export { JIRA_CHANNELS } from './jira-commands.ts';
 
 /** Старт сессии по задаче Jira (в ai-cyborg - `session:create { jira }`). */
-export const JIRA_START = 'trackers.jira-start';
+export const JIRA_START = 'trackers.jira.start';
 
 const NO_BRANCHES = { local: [], remote: [] };
 
