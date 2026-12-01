@@ -138,12 +138,12 @@ Jira (M-15) и «Статус» (M-16) - разделы ниже.
 | `tasks.ts` | `activateTasks(env)` - команды `trackers.tasks.*`, `TASK_CHANNELS` (канал ai-cyborg - команда), оповещение вида о смене проекта и о сессиях |
 | `tasks-start.ts` | `startTask` («Начать»), `TaskIndex` (задачи выборок), `bindingOf` (метка: «#N название», статус, ссылка), `applyStatuses` (заголовки вкладок по свежей выборке), `trackedOf` и `refFromUrl` (задачи сессий вне списка), `liveKeys` |
 | `ui/tasks.ts`, `ui/tasks-view.ts`, `ui/tasks.css` | Вид «Задачи» (`mount`, `TasksView`) |
-| `mrs.ts`, `mrs-model.ts`, `mrs-service.ts`, `mrs-view-model.ts`, `mrs-refresh.ts`, `mrs-limiter.ts`, `mrs-cli.ts`, `ui/mrs.ts` | Часть «MR и PR» (M-14): команды `trackers.mrs.*` (`activateMrs`), модель и разбор ответов, `MrsService` поверх `TrackersService`, модель вида без DOM, двухфазная выборка вида, очередь задач деталей, разбор ответов gh и glab (`interpret`: уйдёт в общий модуль со списком задач M-13), вид |
+| `mrs.ts`, `mrs-model.ts`, `mrs-service.ts`, `mrs-view-model.ts`, `mrs-refresh.ts`, `mrs-limiter.ts`, `ui/mrs.ts` | Часть «MR и PR» (M-14): команды `trackers.mrs.*` (`activateMrs`), модель и разбор ответов, `MrsService` поверх `TrackersService`, модель вида без DOM, двухфазная выборка вида, очередь задач деталей, вид. Разбор ответов gh и glab (`interpret`, `splitJsonValues`, `MAX_TRACKED`), сортировка, отказ выборки и пустые состояния - общие с задачами: `tasks-list.ts`, `tasks-model.ts` |
 | `status-input.ts`, `status-model.ts`, `status-card.ts`, `status-hub.ts`, `status-activate.ts`, `status-wire.ts`, `ui/status.ts`, `ui/status-card.ts` | Часть «Статус» (M-16): `activateStatusPart(env)` подключает её к службам плагина; модель карточки, правила уровня, сбор снимка, команды `trackers.status.*`, два вида. Подробности - раздел «Карточка «Статус»» |
 | `flow.ts` | Правила обновления панелей без DOM: триггеры, TTL снимка 5 минут, `RefreshGate`, дебаунс «Обновить» (общие для задач и MR) |
 | `prompts.ts` | `DEFAULT_PROMPTS` (`task.start`, `mr.review`, `mr.rework`, `mr.ci`, `jira.start`), `PROMPT_PLACEHOLDERS`, `fillPrompt`, `taskPrompt(ref)`. Пользовательские фразы поверх встроенных - M-17 |
 
-Запуск программ - только через `env.run` (пул, срок, предел вывода, отмена сигналом третьим аргументом); прямой `ctx.os.process.run` в частях не нужен. Причины отказа называет `CliResult.failure`; `interpret` и разбор ответов списков живут в части, которая их читает.
+Запуск программ - только через `env.run` (пул, срок, предел вывода, отмена сигналом третьим аргументом); прямой `ctx.os.process.run` в частях не нужен. Причины отказа называет `CliResult.failure`; `interpret` и разбор ответов списков общие для задач и MR: они живут в `tasks-list.ts`.
 
 ## Права
 

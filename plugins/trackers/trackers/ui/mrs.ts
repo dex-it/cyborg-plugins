@@ -4,7 +4,6 @@ import type { Mr, MrFilter, MrListResult } from '../mrs-model.ts';
 import { refreshMrs } from '../mrs-refresh.ts';
 import type { MrStartReply } from '../mrs.ts';
 import {
-  fetchFailed,
   keepKnownDetails,
   MR_FILTER_OPTIONS,
   MR_SORT_OPTIONS,
@@ -15,10 +14,8 @@ import {
   mrIntent,
   mrMeta,
   mrNumber,
-  sortByKey,
-  sourceLabel,
-  type SortKey,
 } from '../mrs-view-model.ts';
+import { fetchFailed, sortByKey, sourceLabel, type SortKey } from '../tasks-model.ts';
 import { readChoice, statePrefs } from './prefs.ts';
 
 // Вид «MR и PR» (src/renderer/mrs.ts ai-cyborg, FR-2006 - FR-2012): строки MR с пайплайном и апрувами, фильтр «я», сортировка, «Ревью» либо «Доработать» и «К сессии», пустые состояния.

@@ -19,7 +19,7 @@ const time = (iso: string): number => {
 };
 
 /** Новые сверху; при равенстве порядок по ключу, чтобы список не прыгал между обновлениями. */
-export function sortByKey<T extends { number: number; key: string; createdAt: string; updatedAt: string }>(items: T[], by: SortKey): T[] {
+export function sortByKey<T extends { number: number; key: string; createdAt: string; updatedAt: string }>(items: readonly T[], by: SortKey): T[] {
   const value = (t: T): number => (by === 'number' ? t.number : time(by === 'created' ? t.createdAt : t.updatedAt));
   return [...items].sort((a, b) => value(b) - value(a) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }

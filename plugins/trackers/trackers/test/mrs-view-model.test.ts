@@ -13,9 +13,8 @@ import {
   mrSessionLabel,
   mrStatusText,
   mrTooltip,
-  fetchFailed,
-  sortByKey,
 } from '../mrs-view-model.ts';
+import { fetchFailed, sortByKey } from '../tasks-model.ts';
 
 // Модель вида MR без DOM: перенос блоков «MR: заголовки и действия», `applyMrDetails`, `keepKnownDetails` из test/model.test.ts и `MrMetaSlots` из test/flow.test.ts ai-cyborg, утверждения те же.
 

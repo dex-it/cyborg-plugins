@@ -1,4 +1,3 @@
-import { enc, interpret, MAX_TRACKED, type Fetched } from './mrs-cli.ts';
 import { firstLine, type CliRunner } from './cli.ts';
 import { createLimiter } from './mrs-limiter.ts';
 import {
@@ -27,6 +26,7 @@ import {
 } from './mrs-model.ts';
 import { sourceKey, type Source } from './refs.ts';
 import type { ResolvedSources, TrackersService } from './service.ts';
+import { enc, interpret, MAX_TRACKED, type Fetched } from './tasks-list.ts';
 
 // Выборка открытых MR и PR по remote репозиториев проекта через gh и glab (src/main/mrs-service.ts ai-cyborg, класс MrsService): список сразу, детали (пайплайн, апрувы, замечания) вторым вызовом.
 // Источники и проверку входа даёт общий TrackersService (один результат входа на задачи, MR и «Статус»); процессы - общий пул плагина (не больше 6), поэтому очередь здесь - только порядок задач деталей.
