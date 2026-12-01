@@ -7,11 +7,14 @@ import {
   MrMetaSlots,
   mrActionLabel,
   mrActionVisible,
+  mrEmptyView,
   mrIntent,
   mrMeta,
   mrSessionLabel,
   mrStatusText,
   mrTooltip,
+  fetchFailed,
+  sortByKey,
 } from '../mrs-view-model.ts';
 
 // Модель вида MR без DOM: перенос блоков «MR: заголовки и действия», `applyMrDetails`, `keepKnownDetails` из test/model.test.ts и `MrMetaSlots` из test/flow.test.ts ai-cyborg, утверждения те же.
@@ -98,5 +101,41 @@ describe('FR-2009 MrMetaSlots', () => {
     slots.clear();
     slots.fill({ mrs: [row('k1', 'упал')] });
     assert.equal(slot.textContent, 'bob · f → m · пайплайн: успешен · апрувов: 1');
+  });
+});
+
+describe('FR-2007 MR: сортировка', () => {
+  it('sortByKey: большее сверху, при равенстве по ключу', () => {
+    const a = mr(1, { updatedAt: '2026-03-01T00:00:00Z' });
+    const b = mr(2, { updatedAt: '2026-03-01T00:00:00Z' });
+    const c = mr(3, { updatedAt: 'мусор' });
+    assert.deepEqual(sortByKey([c, b, a], 'updated').map((m) => m.number), [1, 2, 3]);
+    assert.deepEqual(sortByKey([a, b, c], 'number').map((m) => m.number), [3, 2, 1]);
+  });
+});
+
+describe('FR-2008 MR: пустые состояния', () => {
+  const result = (over: Partial<MrListResult>): MrListResult => ({ mrs: [], sources: [], tracked: [], enabled: { github: true, gitlab: false }, detailsId: null, awaiting: [], ...over });
+  const src = (error?: string) => ({ kind: 'github' as const, host: 'github.com', path: 'o/r', ...(error ? { error } : {}) });
+  it('четыре исхода', () => {
+    assert.equal(mrEmptyView(result({ enabled: { github: false, gitlab: false } })), 'disabled');
+    assert.equal(mrEmptyView(result({})), 'no-remotes');
+    assert.equal(mrEmptyView(result({ sources: [src()] })), 'no-mrs');
+    assert.equal(mrEmptyView(result({ sources: [src('boom')] })), null);
+    assert.equal(mrEmptyView(result({ mrs: [mr(1)], sources: [src()] })), null);
+  });
+  it('glab-ошибка без path не заменяет «нет remote»', () => {
+    assert.equal(mrEmptyView(result({ sources: [{ kind: 'gitlab', host: '', path: '', error: 'x' }] })), 'no-remotes');
+  });
+});
+
+describe('FR-2004 fetchFailed: выборка не удалась целиком', () => {
+  const src = (path: string, error?: string) => ({ kind: 'github' as const, host: 'github.com', path, ...(error ? { error } : {}) });
+  it('ошибка верхнего уровня, либо у каждого источника с адресом ошибка; частичный отказ и пустой набор - нет', () => {
+    assert.equal(fetchFailed({ error: 'Проект не найден', sources: [] }), true);
+    assert.equal(fetchFailed({ sources: [src('o/a', 'нет сети'), src('o/b', 'таймаут')] }), true);
+    assert.equal(fetchFailed({ sources: [src('o/a', 'нет сети'), src('o/b')] }), false, 'частичный отказ: ответ заменяет снимок');
+    assert.equal(fetchFailed({ sources: [] }), false, 'источников нет - это не отказ');
+    assert.equal(fetchFailed({ sources: [src('', 'нет remote')] }), false, 'запись без адреса не источник');
   });
 });

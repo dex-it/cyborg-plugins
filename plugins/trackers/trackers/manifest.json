@@ -45,5 +45,10 @@
       }
     ]
   },
+  "ui": {
+    "views": {
+      "mrs": { "module": "./ui/mrs.js", "area": "sidebar", "order": 420, "title": "MR и PR" }
+    }
+  },
   "config": { "version": 1, "schema": "./config.schema.json" }
 }
