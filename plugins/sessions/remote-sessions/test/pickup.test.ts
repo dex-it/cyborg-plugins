@@ -25,7 +25,9 @@ describe('автоподхват живых сессий при запуске',
     await using second = await rig({ repos: true, reuseRepos: first.repos, sshHome: first.sshHome, reuseState: first.state, withSessions: true, settings: { autopickup: true } });
     await until('вкладка подхвачена', () => second.pty.procs.some((p) => p.file === 'ssh' && (p.args.at(-1) ?? '').includes(`attach ${info.sid} `)));
     assert.equal(second.pty.procs.filter((p) => p.file === 'ssh').length, 1);
-    assert.ok(second.logs.some((l) => l.includes('подхвачено удалённых сессий: 1')), 'итог подхвата записан в журнал плагина');
+    // Итог пишется после того, как подхват открыл все вкладки: до него нельзя ни проверять журнал, ни выгружать ядро (sessions ещё зовёт launch и watch у уходящего поставщика - гонка при остановке).
+    await until('итог подхвата записан в журнал плагина', () => second.logs.some((l) => l.includes('подхвачено удалённых сессий: 1')));
+    await until('опрос событий подхваченной вкладки идёт', () => second.sshLog().some((c) => c.includes('events.jsonl')));
   });
 
   it('autopickup: false в настройках плагина - вкладки не открываются; пустой хост и хост без ответа запуск не рушат', async () => {
