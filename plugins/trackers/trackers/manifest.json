@@ -5,6 +5,7 @@
   "engines": { "cyborg": "^1" },
   "provides": { "cyborg.project-settings": "1.0" },
   "requires": { "cyborg.projects": "^1", "cyborg.git": "^1.1" },
+  "optional": { "cyborg.sessions": "^1.2" },
   "commands": {
     "trackers.status": {},
     "trackers.sources": { "args": ["string"] },

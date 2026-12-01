@@ -1,18 +1,17 @@
 import type { PluginContext, PluginModule, Remote } from '@cyborg-harness/contracts';
-import type { GitV11, Projects } from '@cyborg-plugins/contracts';
+import type { GitV11, Projects, SessionsV12 } from '@cyborg-plugins/contracts';
 import { createCliRunner } from './cli.ts';
 import { Pool, POOL_SIZE } from './pool.ts';
-import { OFF, projectSettings, readByProject, SourceSettings, type SettingsStore } from './settings.ts';
+import { projectSettings, readByProject, SourceSettings, type SettingsStore } from './settings.ts';
+import { messageOf, type TrackersEnv } from './env.ts';
+import { activateStatus } from './status.ts';
 import { TrackersService } from './service.ts';
 import type { ProjectsState } from './refs.ts';
 
-// Плагин trackers: задачи, MR и «Статус» из GitHub, GitLab и Jira (ai-cyborg: фичи 01, 02, 11). Этот модуль - основа: вход и источники, канал `trackers:status`, секция проекта,
+// Плагин trackers: задачи, MR и «Статус» из GitHub, GitLab и Jira (ai-cyborg: фичи 01, 02, 11). Этот модуль - основа: среда для частей (env.ts), вход и источники, канал `trackers:status`, секция проекта,
 // пул запросов к gh и glab. Токен трекера плагин не читает и не хранит: gh и glab берут его из своей конфигурации (NFR-1001).
 
-/** Каналы ai-cyborg и команды плагина; проверяется тестом. */
-export const CHANNELS = { 'trackers:status': 'trackers.status' } as const;
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+export { CHANNELS } from './status.ts';
 
 const plugin: PluginModule = {
   config: { defaults: { byProject: {} } },
@@ -61,13 +60,20 @@ const plugin: PluginModule = {
     // Подписка у поставщика снимается ядром при выгрузке любой из сторон; здесь только ждём ответ, чтобы не оставить отказ без обработчика.
     void sub?.catch((error: unknown) => ctx.log(`подписка на проекты не взялась: ${messageOf(error)}`, 'warn'));
 
-    ctx.commands.register('trackers.status', () => service.status());
-    // Источники проекта по remote его репозиториев: для проверки и для видов, которым нужен перечень без выборки.
-    ctx.commands.register('trackers.sources', async (projectId) => {
-      const r = await service.resolveSources(String(projectId));
-      return { enabled: r.enabled, sources: [...r.sources.values()], blocked: [...r.blocked.values()], errors: r.preErrors };
-    });
-    ctx.commands.register('trackers.stats', () => ({ limit: pool.limit, running: pool.running, queued: pool.queued, peak: pool.peak, off: OFF }));
+    const reg = (name: string, handler: (...args: unknown[]) => unknown): void => void ctx.subscriptions.add(ctx.commands.register(name, handler));
+    const env: TrackersEnv = {
+      ctx,
+      service,
+      pool,
+      run,
+      settings,
+      git,
+      projects,
+      sessions: () => ctx.contracts.get('cyborg.sessions', 1) as Remote<SessionsV12> | undefined,
+      reg,
+    };
+    // Части плагина: каждая в своём файле и регистрирует свои команды.
+    activateStatus(env);
 
     // Проверка входа при старте: один раз, не дожидаясь открытия панели; повтора по таймеру нет (FR-1019).
     void service.warmAuth().catch((error: unknown) => ctx.log(`проверка входа при старте не удалась: ${messageOf(error)}`, 'warn'));
