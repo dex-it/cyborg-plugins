@@ -173,8 +173,8 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
     meta.title = `${sourceLabel(mr)}\n${mr.url}`;
     main.append(title, meta);
     const actions = el('div', 'task-actions');
-    if (true as boolean) {
-      const button = el('button', '', mrActionLabel(mr));
+    if (open || mrActionVisible(mr)) {
+      const button = el('button', '', open ? 'К сессии' : mrActionLabel(mr));
       button.dataset.action = 'start';
       button.addEventListener('click', () => void start(mr, button, main));
       actions.append(button);
@@ -215,7 +215,7 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
         nodes.push(el('p', 'tasks-note', filter.value === 'all' ? 'Открытых MR нет' : 'Открытых MR по фильтру нет'));
         break;
       default:
-        for (const mr of result.mrs) nodes.push(row(mr));
+        for (const mr of sortByKey(result.mrs, sortKey)) nodes.push(row(mr));
     }
     body.replaceChildren(...nodes);
   }
