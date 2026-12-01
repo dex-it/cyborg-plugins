@@ -9,10 +9,16 @@
   "commands": {
     "trackers.status": {},
     "trackers.sources": { "args": ["string"] },
-    "trackers.stats": {}
+    "trackers.stats": {},
+    "trackers.mrs.list": { "args": ["string", "string", "array", "boolean"] },
+    "trackers.mrs.details": { "args": ["number", "string?"] },
+    "trackers.mrs.open": { "args": ["record"] },
+    "trackers.mrs.bound": { "args": ["string"] },
+    "trackers.mrs.start": { "args": ["string", "record", "string?"] }
   },
   "permissions": {
     "fs.read": ["workspace"],
+    "shell": ["https:"],
     "process": [
       {
         "program": "gh",
@@ -25,6 +31,12 @@
         "args": ["api", "--hostname"],
         "env": ["GH_PROMPT_DISABLED", "NO_COLOR"],
         "deny": ["-X", "--method", "-f", "-F", "--field", "--raw-field", "--input", "-H", "--header"]
+      },
+      {
+        "program": "glab",
+        "args": ["api", "graphql", "--hostname"],
+        "env": ["GH_PROMPT_DISABLED", "NO_COLOR"],
+        "deny": ["-X", "--method", "-F", "--field", "--raw-field", "--input", "-H", "--header"]
       },
       {
         "program": "glab",

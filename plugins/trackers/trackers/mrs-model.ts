@@ -276,3 +276,12 @@ export function githubCommented(reviews: { login?: unknown; state?: unknown }[],
     ({ login, state }) => typeof login === 'string' && !same(login, author) && (state === 'COMMENTED' || state === 'CHANGES_REQUESTED'),
   );
 }
+
+/** Ссылка на MR из его адреса (метка сессии хранит адрес, а в памяти плагина ссылки нет); не адрес MR - null. Ссылка проверяется как аргумент канала. */
+export function refOfMrUrl(url: string): MrRef | null {
+  const github = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(url);
+  if (github) return validateRef({ kind: 'github', host: 'github.com', path: github[1], number: Number(github[2]) });
+  const gitlab = /^https:\/\/([^/]+)\/(.+)\/-\/merge_requests\/(\d+)$/.exec(url);
+  if (gitlab) return validateRef({ kind: 'gitlab', host: gitlab[1], path: gitlab[2], number: Number(gitlab[3]) });
+  return null;
+}

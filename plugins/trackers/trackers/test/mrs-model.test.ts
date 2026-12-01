@@ -13,6 +13,7 @@ import {
   mrPrompt,
   mrUrl,
   parseMr,
+  refOfMrUrl,
   toMr,
   validateMrDetailsArgs,
   validateMrListArgs,
@@ -245,5 +246,19 @@ describe('NFR-2001 runLimited', () => {
   });
   it('пустой список - пул не стартует', async () => {
     assert.deepEqual(await runLimited([], 6), []);
+  });
+});
+
+describe('FR-2014 refOfMrUrl: ссылка из адреса в метке сессии', () => {
+  it('адрес MR из mrUrl разбирается обратно в ту же ссылку, регистр пути сохраняется', () => {
+    const refs = [
+      { kind: 'github' as const, host: 'github.com', path: 'O/r', number: 5 },
+      { kind: 'gitlab' as const, host: 'git.corp', path: 'g/sub/p', number: 3 },
+    ];
+    for (const ref of refs) assert.deepEqual(refOfMrUrl(mrUrl(ref)), ref);
+  });
+  it('чужой адрес, задача, лишний хвост и негодный путь - null', () => {
+    for (const url of ['https://github.com/o/r/issues/5', 'http://github.com/o/r/pull/5', 'https://github.com/o/r/pull/5/files', 'https://git.corp/g/p/-/merge_requests/0', 'https://git.corp/../p/-/merge_requests/1', 'мусор'])
+      assert.equal(refOfMrUrl(url), null, url);
   });
 });

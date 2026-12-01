@@ -74,7 +74,7 @@ async function full(svc: MrsService, ...args: Parameters<MrsService['listMrs']>)
   return applyMrDetails(list, await svc.details(list.detailsId));
 }
 
-const gqlCalls = (calls: Call[]) => calls.filter((c) => c.args[3] === 'graphql');
+const gqlCalls = (calls: Call[]) => calls.filter((c) => c.args[1] === 'graphql');
 const gqlVar = (c: Call, name: string) => c.args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1);
 const node = (iid: number | string, status: string | null | undefined, by: number, required?: number) => ({
   iid: String(iid),
@@ -88,7 +88,7 @@ const undefinedField = JSON.stringify({ errors: [{ message: "Field 'approvalsReq
 const glRemotes = { '/w/a': ['git@git.corp:g/p.git'] };
 const glList = (n: number) => ok(JSON.stringify(Array.from({ length: n }, (_, i) => ({ iid: i + 1, title: 't', author: { username: 'bob' }, source_branch: 's', target_branch: 'main' }))));
 const glab = (graphql: (c: Call) => CliResult, list: CliResult = glList(3)) => (c: Call): CliResult | undefined =>
-  c.args[3] === 'graphql' ? graphql(c) : c.args.at(-1)!.includes('merge_requests?') ? list : undefined;
+  c.args[1] === 'graphql' ? graphql(c) : c.args.at(-1)!.includes('merge_requests?') ? list : undefined;
 
 describe('MrsService.listMrs', () => {
   const remotes = { '/w/a': ['git@github.com:o/a.git'] };
@@ -260,7 +260,7 @@ describe('MrsService.listMrs', () => {
     assert.equal(gql.length, 2);
     const queries = new Set<string>();
     for (const c of gql) {
-      assert.deepEqual(c.args.slice(0, 4), ['api', '--hostname', 'git.corp', 'graphql']);
+      assert.deepEqual(c.args.slice(0, 4), ['api', 'graphql', '--hostname', 'git.corp']);
       const rest = c.args.slice(4);
       assert.ok(rest.length % 2 === 0 && rest.filter((_, i) => i % 2 === 0).every((f) => f === '-f'), c.args.join(' '));
       queries.add(gqlVar(c, 'query')!);
@@ -302,7 +302,7 @@ describe('MrsService.listMrs', () => {
       remotes: { '/w/a': ['git@github.com:o/a.git', 'git@git.corp:g/p.git'] },
       respond: (c) => {
         if (c.cmd === 'gh') return ghList(c) ? fail(1, 'gh: boom') : undefined;
-        return c.args[3] === 'graphql' ? ok(page([node(4, null, 0)])) : ok('[{"iid":4}]');
+        return c.args[1] === 'graphql' ? ok(page([node(4, null, 0)])) : ok('[{"iid":4}]');
       },
     });
     const r = await full(svc, 'p1', 'all', []);
@@ -441,7 +441,7 @@ describe('MrsService.listMrs', () => {
     const { svc, calls } = setup({
       remotes: glRemotes,
       respond: (c) => {
-        if (c.args[3] === 'graphql') return ++gql === 1 ? (held as unknown as CliResult) : ok(page([node(1, 'SUCCESS', 0), node(2, 'SUCCESS', 0), node(3, 'FAILED', 1)]));
+        if (c.args[1] === 'graphql') return ++gql === 1 ? (held as unknown as CliResult) : ok(page([node(1, 'SUCCESS', 0), node(2, 'SUCCESS', 0), node(3, 'FAILED', 1)]));
         return c.args.at(-1)!.includes('merge_requests?') ? glList(++listCalls === 1 ? 2 : 3) : undefined;
       },
     });
@@ -624,7 +624,7 @@ describe('MrsService.listMrs', () => {
     for (const { cmd, args } of calls) {
       assert.ok(args[0] === 'api' || (cmd === 'glab' && args[0] === 'auth' && args[1] === 'status'), args.join(' '));
       assert.ok(!args.some((a) => /^(-X|--method|-F|--raw-field|--field|--input|--show-token|-t)$/.test(a)), args.join(' '));
-      assert.ok(args.includes('-f') === (args[3] === 'graphql'), args.join(' '));
+      assert.ok(args.includes('-f') === (args[1] === 'graphql'), args.join(' '));
       assert.ok(!(args[0] === 'auth' && args[1] === 'token'));
       const host = args[args.indexOf('--hostname') + 1];
       if (args.includes('--hostname')) assert.ok(host === 'github.com' || host === 'git.corp', host);

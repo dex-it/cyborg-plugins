@@ -31,6 +31,7 @@ import type { ResolvedSources, TrackersService } from './service.ts';
 // Выборка открытых MR и PR по remote репозиториев проекта через gh и glab (src/main/mrs-service.ts ai-cyborg, класс MrsService): список сразу, детали (пайплайн, апрувы, замечания) вторым вызовом.
 // Источники и проверку входа даёт общий TrackersService (один результат входа на задачи, MR и «Статус»); процессы - общий пул плагина (не больше 6), поэтому очередь здесь - только порядок задач деталей.
 
+// GraphQL идёт как `glab api graphql --hostname <хост> -f ...`: слово graphql закреплено правилом манифеста (там `-f` разрешён, на списках REST - нет), поэтому оно стоит перед флагами.
 // Только чтение: ни -X, ни --input. Единственный graphql - постоянные запросы ниже без mutation; путь проекта и курсор идут переменными через -f.
 const GL_MR_PAGE = 'mergeRequests(state: opened, first: 100, after: $endCursor){ pageInfo{ hasNextPage endCursor } nodes{ iid headPipeline{ status } ';
 const GL_MR_QUERY = `query($fullPath: ID!, $endCursor: String){ project(fullPath: $fullPath){ ${GL_MR_PAGE}approvalsRequired approvedBy{ nodes{ username } } } } } }`;
@@ -336,7 +337,7 @@ export class MrsService {
   private async gitlabOwnThreads(source: Source, me: string): Promise<Map<number, boolean>> {
     const out = new Map<number, boolean>();
     try {
-      const res = await this.run('glab', ['api', '--hostname', source.host, 'graphql', '-f', `query=${GL_OWN_THREADS_QUERY}`, '-f', `fullPath=${source.path}`, '-f', `author=${me}`]);
+      const res = await this.run('glab', ['api', 'graphql', '--hostname', source.host, '-f', `query=${GL_OWN_THREADS_QUERY}`, '-f', `fullPath=${source.path}`, '-f', `author=${me}`]);
       const body: unknown = JSON.parse(res.stdout);
       const project = isRecord(body) && isRecord(body.data) && isRecord(body.data.project) ? body.data.project : null;
       const nodes = project && isRecord(project.mergeRequests) ? project.mergeRequests.nodes : null;
@@ -355,7 +356,7 @@ export class MrsService {
     for (;;) {
       const full = !this.noApprovalRules.has(source.host);
       const res = await this.run('glab', [
-        'api', '--hostname', source.host, 'graphql',
+        'api', 'graphql', '--hostname', source.host,
         '-f', `query=${full ? GL_MR_QUERY : GL_MR_QUERY_LITE}`,
         '-f', `fullPath=${source.path}`,
         ...(cursor ? ['-f', `endCursor=${cursor}`] : []),
