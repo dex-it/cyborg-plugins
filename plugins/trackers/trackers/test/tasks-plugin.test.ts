@@ -183,9 +183,10 @@ describe('FR-1025: открытие задачи в системном брау�
     assert.deepEqual(await t.own('trackers.tasks.open', { kind: 'github', host: 'github.com', path: 'o/r', number: 1 }), { error: 'нет браузера' });
   });
 
-  it('право shell - только https:, ничего больше', () => {
+  it('право shell - только адреса http: и https:, без документов и каталогов (https: - задачи и MR, http: - Jira)', () => {
     const manifest = JSON.parse(readFileSync(path.join(import.meta.dirname, '..', 'manifest.json'), 'utf8')) as { permissions: { shell: string[] } };
-    assert.deepEqual(manifest.permissions.shell, ['https:']);
+    assert.ok(manifest.permissions.shell.includes('https:'));
+    assert.ok(manifest.permissions.shell.every((scheme) => scheme === 'https:' || scheme === 'http:'), manifest.permissions.shell.join(' '));
   });
 });
 
