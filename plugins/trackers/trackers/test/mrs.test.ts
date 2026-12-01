@@ -51,7 +51,7 @@ describe('FR-2016 / NFR-1001: команды и права вида MR', () => {
     assert.ok(!graphql?.deny?.includes('-f'), 'graphql передаёт запрос и переменные через -f');
     const rest = rules.find((r) => r.program === 'glab' && r.args?.[1] === '--hostname');
     assert.ok(rest?.deny?.includes('-f'));
-    assert.deepEqual(manifest.permissions?.shell, ['https:'], 'адрес MR открывается только по https');
+    assert.deepEqual(manifest.permissions?.shell, ['http:', 'https:'], 'открываются только http и https: адрес MR всегда https, http - для задач Jira Server без TLS (M-15)');
   });
 });
 
