@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { repo, rig } from './kit.ts';
+import { onlyTools, repo, rig, scratch } from './kit.ts';
 
 interface Sources {
   enabled: { github: boolean; gitlab: boolean };
@@ -55,7 +55,8 @@ describe('FR-1002: источники задач по remote репозитор�
     const r = (await t.own('trackers.sources', 'p1')) as Sources;
     assert.deepEqual(r.sources, []);
     assert.deepEqual(r.blocked.map((s) => [s.host, s.path, s.error]), [['gitlab.example.com', 'grp/app', 'вход в gitlab.example.com не выполнен: glab auth login --hostname gitlab.example.com']]);
-    await using bare = await rig({ os: { env: { PATH: '/usr/bin:/bin', HOME: '/' } }, projects: [{ id: 'p1', repos: [c.dir], trackers: { github: false, gitlab: true } }] });
+    using files = scratch();
+    await using bare = await rig({ os: { env: { PATH: onlyTools(files.dir, ['git']), HOME: '/' } }, projects: [{ id: 'p1', repos: [c.dir], trackers: { github: false, gitlab: true } }] });
     const none = (await bare.own('trackers.sources', 'p1')) as Sources;
     assert.deepEqual(none.errors.map((e) => e.error), ['glab не установлен']);
   });

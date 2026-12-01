@@ -7,7 +7,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { checkPlugin } from '@cyborg-harness/core/plugin-check';
 import { CHANNELS } from '../index.ts';
-import { PLUGIN_DIR, pause, repo, rig, scratch, until } from './kit.ts';
+import { PLUGIN_DIR, onlyTools, pause, repo, rig, scratch, until } from './kit.ts';
 
 interface Manifest {
   commands?: Record<string, { args?: string[]; callers?: string }>;
@@ -58,7 +58,8 @@ describe('плагин trackers', () => {
   });
 
   it('NFR-1003 / FR-1007: программы нет в PATH - состояние missing, а не падение', async () => {
-    await using t = await rig({ os: { env: { PATH: '/usr/bin:/bin', HOME: '/' } } });
+    using files = scratch();
+    await using t = await rig({ os: { env: { PATH: onlyTools(files.dir, ['git']), HOME: '/' } } });
     assert.deepEqual(await t.status(), { github: { state: 'missing' }, gitlab: { state: 'missing' } });
     t.clean();
   });
