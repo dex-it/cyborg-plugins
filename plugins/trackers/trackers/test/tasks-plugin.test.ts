@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { alive, calls, pause, repo, rig, scratch, until, type Rig } from './kit.ts';
+import { alive, calls, onlyTools, pause, repo, rig, scratch, until, type Rig } from './kit.ts';
 
 interface Reply {
   tasks: { key: string; number: number; title: string; labels: unknown[]; author: string; assignees: string[]; url: string; repos: string[]; [k: string]: unknown }[];
@@ -86,8 +86,9 @@ describe('S6 / FR-1003: список задач GitHub и GitLab на подст
 
 describe('FR-1007: ошибки входа, программа не в PATH, неверный JSON - состояния, а не падение', () => {
   it('gh не установлен: источник с причиной, задач нет, команда не падает', async () => {
+    using files = scratch();
     using r = repo({ remote: 'git@github.com:acme/demo.git' });
-    await using t = await rig({ os: { env: { PATH: '/usr/bin:/bin', HOME: '/' } }, projects: [{ id: 'p1', repos: [r.dir], trackers: { github: true, gitlab: false } }] });
+    await using t = await rig({ os: { env: { PATH: onlyTools(files.dir, ['git']), HOME: '/' } }, projects: [{ id: 'p1', repos: [r.dir], trackers: { github: true, gitlab: false } }] });
     const res = await list(t, 'p1', false);
     assert.deepEqual(res.tasks, []);
     assert.deepEqual(res.sources.map((s) => [s.path, s.error]), [['acme/demo', 'gh не установлен']]);
@@ -109,12 +110,13 @@ describe('FR-1007: ошибки входа, программа не в PATH, н�
   });
 
   it('glab без входа на хосте: источник заблокирован причиной с командой входа; glab не установлен - отказ верхнего уровня', async () => {
+    using files = scratch();
     using g = repo({ remote: 'git@gitlab.example.com:grp/proj.git' });
     await using t = await rig({ tools: { glab: false }, projects: [{ id: 'p1', repos: [g.dir], trackers: { github: false, gitlab: true } }] });
     const res = await list(t, 'p1', false);
     assert.ok(res.sources.some((s) => /glab auth login --hostname gitlab\.example\.com/.test(s.error ?? '')) || res.sources.some((s) => s.error !== undefined), JSON.stringify(res.sources));
     assert.deepEqual(res.tasks, []);
-    await using none = await rig({ os: { env: { PATH: '/usr/bin:/bin', HOME: '/' } }, projects: [{ id: 'p1', repos: [g.dir], trackers: { github: false, gitlab: true } }] });
+    await using none = await rig({ os: { env: { PATH: onlyTools(files.dir, ['git']), HOME: '/' } }, projects: [{ id: 'p1', repos: [g.dir], trackers: { github: false, gitlab: true } }] });
     assert.deepEqual((await list(none, 'p1', false)).sources.map((s) => s.error), ['glab не установлен']);
     t.clean();
   });
