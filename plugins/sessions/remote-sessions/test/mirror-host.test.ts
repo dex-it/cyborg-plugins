@@ -156,6 +156,7 @@ describe('зеркало настройки Claude: окно и отправка
     assert.equal(readFileSync(hostFile(r, 'CLAUDE.md'), 'utf8'), 'свой файл хоста', 'прежний файл хоста возвращён');
     assert.equal(existsSync(hostFile(r, 'hooks', 'stop.sh')), false, 'снятый файл удалён на хосте');
     assert.equal(existsSync(hostFile(r, 'skills', 'big', 'SKILL.md')), false);
+    for (const dir of ['hooks', 'skills', 'commands', 'agents', 'output-styles', 'bin']) assert.equal(existsSync(hostFile(r, dir)), false, `пустого каталога ${dir}, которого на хосте не было до включения, не остаётся`);
     assert.deepEqual((JSON.parse(readFileSync(r.cyborg('config.json'), 'utf8')) as { files: string[] }).files, []);
   });
 

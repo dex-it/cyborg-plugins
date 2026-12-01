@@ -40,6 +40,8 @@ export interface RigOptions {
   /** Нужны ли репозитории проекта: настоящие git-репозитории, origin второго указывает на первый. */
   repos?: boolean;
   env?: Record<string, string>;
+  /** Переменные подставных программ («хоста»): попадают в fake.env рядом с ними (`FAKE_CLAUDE_FAIL` и другие). */
+  toolboxEnv?: Record<string, string>;
   extraPlugins?: InlinePlugin[];
   /** У окна выбран проект `p1` (`cyborg.projects.selected`, `hasSelected`): пункты меню плагина доступны. */
   selected?: boolean;
@@ -129,14 +131,15 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       '#!/bin/sh',
       '# Как pty: перевод строки из Enter (\\r) становится \\n, иначе построчное чтение подставного claude его не увидит (node, а не tr: tr на macOS буферизует вывод).',
       'while [ $# -gt 0 ]; do case "$1" in',
-      `  -*c*) shift; node -e 'process.stdin.on("data", (d) => process.stdout.write(String(d).replace(/\\r/g, "\\n")))' | sh -c "$1"; exit $?;;`,
+      // Выход команды - выход подставного script: конвейер `node | sh` ждал бы конца stdin и после падения claude не завершался.
+      `  -*c*) shift; exec node -e 'const c = require("child_process").spawn("sh", ["-c", process.argv[1]], { stdio: ["pipe", "inherit", 1] }); c.stdin.on("error", () => {}); process.stdin.on("data", (d) => c.stdin.write(String(d).replace(/\\r/g, "\\n"))); c.on("exit", (code) => process.exit(code ?? 1))' "$1";;`,
       '  *) shift;;',
       'esac; done',
       '',
     ].join('\n'),
   );
   for (const name of ['uname', 'script']) chmodSync(path.join(shim, name), 0o755);
-  const box = toolbox({ env: { FAKE_SSH_HOME: sshHome }, ...(options.sshFail !== undefined && { sshFail: options.sshFail }) });
+  const box = toolbox({ env: { FAKE_SSH_HOME: sshHome, ...options.toolboxEnv }, ...(options.sshFail !== undefined && { sshFail: options.sshFail }) });
   mkdirSync(sshHome, { recursive: true });
   const repos = options.reuseRepos ?? (options.repos ? { server: fixtureRepo(), work: undefined as unknown as FixtureRepo } : undefined);
   if (repos && !options.reuseRepos) repos.work = fixtureRepo({ remote: repos.server.dir });
