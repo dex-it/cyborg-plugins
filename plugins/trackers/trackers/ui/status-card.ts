@@ -21,6 +21,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
 
   const sheet = el('link', { rel: 'stylesheet', href: new URL('./status.css', import.meta.url).href });
   const box = el('div', { className: 'card' });
+  let body: HTMLElement | undefined;
   box.tabIndex = -1;
   root.append(sheet, box);
 
@@ -162,7 +163,6 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
 
   function render(): void {
     if (disposed || !card) return;
-    const body = box.querySelector('.card-body');
     const scroll = body?.scrollTop ?? 0;
     const head = el('header', { className: 'card-head' });
     const title = el('div', { className: 'card-title' });
@@ -179,6 +179,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     for (const section of card.sections) content.append(section.kind === 'jira' ? jiraBlock(section) : mrBlock(section));
     if (failure) content.append(el('p', { className: 'status-note error', textContent: failure }));
     box.replaceChildren(head, content);
+    body = content;
     content.scrollTop = scroll;
   }
 

@@ -5,9 +5,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { checkPlugin } from '@cyborg-harness/core/plugin-check';
+import { claudeHome } from '@cyborg-plugins/fixtures';
+import { AGENT_DIR, PLUGIN_DIR as SESSIONS_DIR } from '../../../sessions/sessions/test/kit.ts';
 import { STATUS_COMMANDS, type CardState } from '../status-activate.ts';
-import { cardText } from '../status-card.ts';
+import { cardText, type MrSection } from '../status-card.ts';
 import { PLUGIN_DIR, pause, repo, rig, until, type Rig } from './kit.ts';
 
 const manifest = JSON.parse(readFileSync(path.join(PLUGIN_DIR, 'manifest.json'), 'utf8')) as {
@@ -131,6 +135,42 @@ describe('Статус: данные на подставных gh и jira (эт�
     const s = await loaded(t);
     const everything = JSON.stringify([t.kernel.journal, [...t.config.docs], [...t.state.docs], t.logs, t.box.log('gh'), t.box.log('jira'), s]);
     assert.ok(!everything.includes(SECRET));
+    t.clean();
+  });
+});
+
+describe('Статус: сессии из карточки на настоящих sessions и подставном claude (FR-11008, FR-11009)', () => {
+  it('«Разобрать пайплайн» и «Начать» открывают сессии с первым сообщением из ссылки и ключа; после этого у записей одна кнопка «К сессии», повторное действие новую сессию не открывает', async () => {
+    using r = repo({ remote: REMOTE });
+    using home = claudeHome();
+    await using t = await rig({
+      tools: { gh: { items: 4 }, glab: false },
+      extra: [AGENT_DIR, SESSIONS_DIR],
+      os: { home: home.dir, dataDir: mkdtempSync(path.join(tmpdir(), 'cyborg-status-data-')) },
+    });
+    await t.kernel.waitForJournal({ kind: 'activated', pluginId: 'sessions' });
+    await setup(t, r.dir);
+    const s = await loaded(t);
+    const mine = s.card.sections.find((x): x is MrSection => x.kind === 'mrs' && x.id === 'mine');
+    const row = mine?.rows[0];
+    assert.ok(row);
+    const prompts = (): string[] => t.kernel.pty.procs.map((p) => p.args.join(' '));
+
+    await t.own(STATUS_COMMANDS.start, 'mr', row.key, 'ci');
+    assert.equal(t.kernel.pty.procs.length, 1);
+    assert.match(prompts()[0] ?? '', new RegExp(`Пайплайн MR ${row.ref.kind === 'github' ? 'https://github.com/acme/demo/pull/' : ''}${row.ref.number} упал`));
+    await t.own(STATUS_COMMANDS.start, 'jira', 'SMK-1');
+    assert.equal(t.kernel.pty.procs.length, 2);
+    assert.match(prompts()[1] ?? '', /Задача Jira SMK-1: прочитай её \(jira issue view SMK-1 --comments 5\)/);
+
+    const after = await card(t);
+    const doneRow = (after.card.sections.find((x): x is MrSection => x.kind === 'mrs' && x.id === 'mine') as MrSection).rows.find((x) => x.key === row.key);
+    assert.deepEqual(doneRow?.actions.map((a) => a.label), ['К сессии']);
+    assert.match(cardText(after.card), /SMK-1 .* К сессии/);
+
+    await t.own(STATUS_COMMANDS.start, 'mr', row.key, 'ci');
+    await t.own(STATUS_COMMANDS.start, 'jira', 'SMK-1');
+    assert.equal(t.kernel.pty.procs.length, 2, 'повторное действие возвращает к открытой сессии');
     t.clean();
   });
 });
