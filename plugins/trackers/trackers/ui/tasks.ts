@@ -10,6 +10,9 @@ import { TasksView, type TasksApi, type TasksViewHost, type ViewProject } from '
 // Вид «Задачи»: монтирование. Данные - у главной части (`tasks.*`), проект - её же ответом `tasks.project`; о смене проекта главная часть сообщает виду сообщением канала.
 // Скрытая область не отмонтируется: фоновая выборка идёт только по устаревшему снимку и только пока вид показан (`document.hidden` фрейма об этом не знает).
 
+/** Повтор прокрутки к строке после показа области: вкладка колонки выбирается окном отдельно от сообщения. */
+const REVEAL_AGAIN_MS = 80;
+
 /** Сообщения главной части виду. */
 type Message = { readonly type: 'project' } | { readonly type: 'sessions' } | { readonly type: 'reveal'; readonly projectId: string; readonly key: string };
 
@@ -57,6 +60,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   const view = new TasksView(host, commandApi(ctx), statePrefs(ctx));
   root.append(sheet, view.element);
   let disposed = false;
+  let revealTimer: ReturnType<typeof setTimeout> | undefined;
 
   const loadLive = async (): Promise<void> => {
     const id = current.project?.id;
@@ -124,7 +128,14 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       const msg = message as Message | null;
       if (msg?.type === 'project') void loadProject();
       else if (msg?.type === 'sessions') void loadLive();
-      else if (msg?.type === 'reveal' && msg.projectId === current.project?.id) view.reveal(msg.key);
+      else if (msg?.type === 'reveal' && msg.projectId === current.project?.id) {
+        view.reveal(msg.key);
+        // Область могла быть скрыта вкладкой колонки, когда пришло сообщение: просьба окну и сообщение виду идут разными путями, и прокрутка скрытой строки ничего не делает.
+        clearTimeout(revealTimer);
+        revealTimer = setTimeout(() => {
+          if (!disposed && msg.projectId === current.project?.id) view.reveal(msg.key);
+        }, REVEAL_AGAIN_MS);
+      }
     }),
     ctx.onVisibilityChange((visible) => {
       if (visible) panelEvent('open');
@@ -140,6 +151,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     dispose() {
       disposed = true;
       clearInterval(timer);
+      clearTimeout(revealTimer);
       for (const s of subscriptions) s.dispose();
     },
   };
