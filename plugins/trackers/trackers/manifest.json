@@ -1,0 +1,37 @@
+{
+  "$schema": "../../../node_modules/@cyborg-harness/contracts/manifest.schema.json",
+  "id": "trackers",
+  "version": "1.0.0",
+  "engines": { "cyborg": "^1" },
+  "provides": { "cyborg.project-settings": "1.0" },
+  "requires": { "cyborg.projects": "^1", "cyborg.git": "^1.1" },
+  "optional": { "cyborg.sessions": "^1.2" },
+  "commands": {
+    "trackers.status": {},
+    "trackers.sources": { "args": ["string"] },
+    "trackers.stats": {}
+  },
+  "permissions": {
+    "fs.read": ["workspace"],
+    "process": [
+      {
+        "program": "gh",
+        "args": ["api", "--hostname", "github.com"],
+        "env": ["GH_PROMPT_DISABLED", "NO_COLOR"],
+        "deny": ["-X", "--method", "-f", "-F", "--field", "--raw-field", "--input", "-H", "--header"]
+      },
+      {
+        "program": "glab",
+        "args": ["api", "--hostname"],
+        "env": ["GH_PROMPT_DISABLED", "NO_COLOR"],
+        "deny": ["-X", "--method", "-f", "-F", "--field", "--raw-field", "--input", "-H", "--header"]
+      },
+      {
+        "program": "glab",
+        "args": ["auth", "status"],
+        "env": ["GH_PROMPT_DISABLED", "NO_COLOR"]
+      }
+    ]
+  },
+  "config": { "version": 1, "schema": "./config.schema.json" }
+}
