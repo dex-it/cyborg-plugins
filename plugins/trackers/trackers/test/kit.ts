@@ -2,7 +2,8 @@
 // подставными `gh` и `glab` из `@cyborg-plugins/fixtures` и репозиториями `fixtureRepo()` с remote. Секреты и сеть не используются.
 
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { memoryStore, startKernel, type InlinePlugin, type MemoryStore, type StartKernelOptions, type TestKernel } from '@cyborg-harness/testing';
@@ -162,4 +163,18 @@ export function scratch(): { dir: string; file(name: string, text: string, mode?
     read: (name) => readFileSync(path.join(dir, name), 'utf8'),
     [Symbol.dispose]: () => rmSync(dir, { recursive: true, force: true }),
   };
+}
+
+/**
+ * Каталог для PATH, где есть только названные программы (ссылки на настоящие): так «gh не установлен» не зависит от машины.
+ * На раннере Linux `gh` лежит в /usr/bin, а у разработчика `glab` может стоять в любом каталоге, поэтому каталоги системы в PATH целиком не берём.
+ */
+export function onlyTools(dir: string, names: readonly string[]): string {
+  const bin = path.join(dir, 'only-bin');
+  mkdirSync(bin, { recursive: true });
+  for (const name of names) {
+    const found = spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim();
+    if (found !== '' && path.isAbsolute(found)) symlinkSync(found, path.join(bin, name));
+  }
+  return bin;
 }
