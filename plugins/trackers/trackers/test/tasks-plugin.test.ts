@@ -300,7 +300,7 @@ describe('FR-1017: каналы ai-cyborg заменены командами', 
     });
     for (const command of Object.values(TASK_CHANNELS)) {
       assert.ok(manifest.commands[command]?.args, `${command}: аргументы объявлены`);
-      assert.notEqual(manifest.commands[command]?.callers, 'plugins', command);
+      assert.notEqual(manifest.commands[command]?.callers, "plugins", command);
     }
   });
 });

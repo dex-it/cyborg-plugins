@@ -189,6 +189,13 @@ export class TasksView {
     return this.marks.reveal(key);
   }
 
+  /** Сообщение под строкой задачи (отказ «Начать»: нет репозитория, нет сессий): строка раскрывается, текст виден до следующего раскрытия. */
+  report(key: string, message: string): void {
+    this.expanded.add(key);
+    this.openErrors.set(key, message);
+    this.render();
+  }
+
   /** Загрузка без снимка на экране: до первого ответа и после смены фильтра или проекта. */
   private get blank(): boolean {
     return this.gate.loading && !this.result;

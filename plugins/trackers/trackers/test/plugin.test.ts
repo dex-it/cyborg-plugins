@@ -49,10 +49,12 @@ describe('плагин trackers', () => {
     assert.ok(!rules.some((r) => r.args?.includes('token')), 'вызова `auth token` в правилах нет');
   });
 
-  it('каналы ai-cyborg заменены командами: каждая объявлена, команды вида закрыты чужим плагинам', () => {
+  it('каналы ai-cyborg заменены командами: каждая объявлена, команды вида закрыты чужим плагинам, кроме возврата к строке списка', () => {
     assert.deepEqual(CHANNELS, { 'trackers:status': 'trackers.status' });
     for (const command of Object.values(CHANNELS)) assert.ok(manifest.commands?.[command], command);
-    for (const [name, spec] of Object.entries(manifest.commands ?? {})) assert.notEqual(spec.callers, 'plugins', `${name} открыта плагинам`);
+    // Единственная команда, открытая плагинам, - возврат из сессии к строке списка: её зовёт `sessions` (кнопка «К #N в списке», FR-1031).
+    const open = Object.entries(manifest.commands ?? {}).filter(([, spec]) => spec.callers === 'plugins').map(([name]) => name);
+    assert.deepEqual(open, ['trackers.tasks.reveal']);
   });
 
   it('FR-1007: trackers.status - вход gh и glab, по хостам; без входа и без программ - состояния, а не падение', async () => {
