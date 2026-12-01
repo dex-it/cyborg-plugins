@@ -26,7 +26,6 @@
     "title": "Трекеры",
     "summary": "Задачи, MR и статус проекта из внешних трекеров.",
     "planned": [
-      { "id": "trackers", "summary": "GitHub, GitLab и Jira: задачи, MR, карточка «Статус»", "from": "ai-cyborg" },
       { "id": "trackers-http", "summary": "Трекер через HTTP API без внешних программ", "from": "стенд ядра" }
     ]
   },
