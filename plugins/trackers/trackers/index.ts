@@ -6,6 +6,7 @@ import { projectSettings, readByProject, SourceSettings, type SettingsStore } fr
 import { messageOf, type TrackersEnv } from './env.ts';
 import { activateMrs } from './mrs.ts';
 import { activateStatus } from './status.ts';
+import { activateTasks } from './tasks.ts';
 import { activateStatusPart } from './status-wire.ts';
 import { activateJira } from './jira.ts';
 import { JiraService } from './jira-service.ts';
@@ -79,6 +80,7 @@ const plugin: PluginModule = {
     };
     // Части плагина: каждая в своём файле и регистрирует свои команды.
     activateStatus(env);
+    activateTasks(env);
     activateJira(env, jira);
     activateMrs(env);
     activateStatusPart(env);
