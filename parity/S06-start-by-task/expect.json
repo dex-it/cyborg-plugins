@@ -1,0 +1,24 @@
+{
+  "claude": {
+    "CC1": {
+      "resume": null,
+      "start": "Ознакомься с задачей https://github.com/acme/demo/issues/3. Когда приступишь к работе, смени её статус в трекере (gh issue edit), чтобы было видно, что задача в работе.",
+      "addDirs": [],
+      "isolation": true,
+      "suggest": true
+    }
+  },
+  "input": {},
+  "events": {},
+  "opened": [],
+  "notifications": [],
+  "views": {
+    "строки": [
+      "#3 Задача 3",
+      "#2 Задача 2",
+      "#1 Задача 1"
+    ],
+    "вкладок": 1
+  },
+  "journal": []
+}

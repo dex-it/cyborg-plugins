@@ -215,12 +215,33 @@ export interface SessionBarItem {
   readonly separated?: boolean;
   /** Кнопка не пишет в сессию и доступна и после её завершения (настройка набора). */
   readonly always?: boolean;
+  /** 1.1: меню по правой кнопке мыши; выбранный пункт приходит в `press` своим `id`. */
+  readonly menu?: readonly SessionBarChoice[];
+  /** 1.1: пометка «новая»; навели на кнопку - `seen`. */
+  readonly fresh?: boolean;
 }
+
+/** Пункт меню кнопки или кнопка сообщения: нажатие - `press` с этим `id`. */
+export interface SessionBarChoice {
+  readonly id: string;
+  readonly label: string;
+}
+
+/** 1.2: кнопка, которую человек просит сохранить в свой набор (из предложенной моделью). */
+export interface SessionBarDraft {
+  readonly label: string;
+  readonly text: string;
+  readonly submit: boolean;
+  readonly description?: string;
+}
+
+/** 1.2: текст с раскрытыми подстановками либо причина отказа для человека. */
+export type SessionBarExpanded = { readonly text: string } | { readonly reason: string };
 
 export interface SessionBarState {
   readonly items: readonly SessionBarItem[];
-  /** Сообщение у полосы: ход подстановки, отказ или замечания к настройкам. */
-  readonly notice?: { readonly text: string; readonly title?: string; readonly warn?: boolean };
+  /** Сообщение у полосы: ход подстановки, отказ или замечания к настройкам; 1.1: `actions` - кнопки при сообщении. */
+  readonly notice?: { readonly text: string; readonly title?: string; readonly warn?: boolean; readonly actions?: readonly SessionBarChoice[] };
 }
 
 /** `cyborg.session-bar` 1, кратность many, опрашивает `sessions`: кнопки под терминалом активной сессии. Рисует `sessions`, поставляет другой плагин. */
@@ -231,6 +252,12 @@ export interface SessionBar {
   shown(sessionId: string | null): Promise<void>;
   /** Полоса изменилась: вид перечитает `state`. */
   onChange(listener: () => void): Subscription;
+  /** 1.1: человек навёл на кнопку с пометкой «новая». Потребитель проверяет, что член есть. */
+  seen?(itemId: string): Promise<void>;
+  /** 1.2: подстановки `{branch}`, `{pr}`, `{task}` в тексте, которого нет в наборе поставщика (кнопка модели на той же полосе). Потребитель проверяет, что член есть. */
+  expand?(sessionId: string, text: string): Promise<SessionBarExpanded>;
+  /** 1.2: поставщик открывает окно с формой новой кнопки; записывает её только человек. Потребитель проверяет, что член есть. */
+  draft?(button: SessionBarDraft): Promise<void>;
 }
 
 // ---------- cyborg.prompts ----------

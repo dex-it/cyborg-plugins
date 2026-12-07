@@ -57,7 +57,7 @@ export const MODE_LABELS: Record<RunMode, string> = { terminal: 'В окне т�
 export const APPLIES_LABELS: Record<Applies, string> = { file: 'файл', dir: 'каталог', root: 'корень', any: 'любая строка' };
 
 /** Ответ commands:load с полями фичи 22; snapshots - тексты обоих файлов слоя, прочитанные тем же вызовом. */
-export type LoadedCommands = CommandsConfig & Partial<ActionsConfig> & { projectName?: string | null; snapshots?: Partial<Record<FileLayer, LayerSnapshot>> };
+export type LoadedCommands = CommandsConfig & Partial<ActionsConfig> & { projectName?: string | null; projectId?: string; workspaceProblem?: string; snapshots?: Partial<Record<FileLayer, LayerSnapshot>> };
 
 export type ActionFormField = 'label' | 'kind' | 'text' | 'mode' | 'submit' | 'applies' | 'mask' | 'gesture' | 'hotkey' | 'description';
 
@@ -207,7 +207,7 @@ export interface DialogApi {
   loadPrompts(): Promise<{ raw: unknown; problem?: string }>;
   workspaceInfo(): Promise<{ file: string | null }>;
   saveButtons(request: ButtonsSaveRequest): Promise<ButtonsSaveReply>;
-  confirm(message: string): Promise<boolean>;
+  confirm: (message: string) => Promise<boolean>;
   actionsApproved?(texts: string[]): Promise<boolean[]>;
 }
 
@@ -264,7 +264,7 @@ export function initButtonsDialog(deps: ButtonsDialogDeps): ButtonsDialog {
   let layer: FileLayer = 'workspace';
   let selected: string | null = null;
   let initial = '';
-  let base: { commands: unknown; prompts?: unknown; actions?: LayerSnapshot } = { commands: undefined };
+  let base: { commands: unknown; prompts?: unknown; actions?: LayerSnapshot; project?: string } = { commands: undefined };
   let loadProblem = '';
   /** Одобрены ли тексты консольных записей: один запрос при чтении с диска (FR-22018); null - канала нет. */
   let approved: Map<string, boolean> | null = null;
@@ -301,7 +301,8 @@ export function initButtonsDialog(deps: ButtonsDialogDeps): ButtonsDialog {
   };
   const baseOf = (disk: Disk, which: FileLayer): typeof base => {
     const snap = disk.config.snapshots?.[which];
-    return { commands: which === 'global' ? disk.config.global : disk.config.workspace, ...(which === 'global' ? { prompts: disk.prompts.raw } : {}), ...(snap ? { actions: snap } : {}) };
+    const own = which === 'global' ? { prompts: disk.prompts.raw } : disk.config.projectId !== undefined ? { project: disk.config.projectId } : {};
+    return { commands: which === 'global' ? disk.config.global : disk.config.workspace, ...own, ...(snap ? { actions: snap } : {}) };
   };
 
   function apply(disk: Disk): void {
@@ -311,7 +312,7 @@ export function initButtonsDialog(deps: ButtonsDialogDeps): ButtonsDialog {
     tabs.workspace.textContent = disk.config.projectName ? `Проект «${disk.config.projectName}»` : 'Проект';
     if (disk.config.snapshots) state.actions = { global: disk.config.globalActions, workspace: disk.config.workspaceActions };
     else delete state.actions;
-    loadProblem = [disk.config.globalProblem, disk.config.globalActionsProblem, disk.config.workspaceActionsProblem, disk.prompts.problem].filter(Boolean).join('\n');
+    loadProblem = [disk.config.globalProblem, disk.config.globalActionsProblem, disk.config.workspaceProblem, disk.config.workspaceActionsProblem, disk.prompts.problem].filter(Boolean).join('\n');
     if (!state.hasWorkspace && layer === 'workspace') layer = 'global';
     repoTexts = new Set(state.actions && state.hasWorkspace ? approvalTexts(state, 'workspace') : []);
     base = baseOf(disk, layer);

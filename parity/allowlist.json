@@ -1,0 +1,103 @@
+[
+  {
+    "scenario": [
+      "S01",
+      "S02",
+      "S05",
+      "S06",
+      "S07",
+      "S08",
+      "S13"
+    ],
+    "field": "claude.CC1.suggest",
+    "got": false,
+    "reason": "Кнопки следующих шагов модель получает инструментом MCP (плагин next-actions), а не фрагментом системного промпта; в наборе проигрывателя next-actions ещё нет",
+    "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/docs/guide/development/decisions.md#4-кнопки-от-модели"
+  },
+  {
+    "scenario": "S03",
+    "field": "claude.CC1.suggest",
+    "got": false,
+    "reason": "То же: кнопки приходят инструментом MCP, а не фрагментом промпта",
+    "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/docs/guide/development/decisions.md#4-кнопки-от-модели"
+  },
+  {
+    "scenario": "S03",
+    "field": "claude.CC2.suggest",
+    "got": false,
+    "reason": "То же: кнопки приходят инструментом MCP, а не фрагментом промпта",
+    "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/docs/guide/development/decisions.md#4-кнопки-от-модели"
+  },
+  {
+    "scenario": "S03",
+    "field": "notifications",
+    "got": [
+      "show «Claude Code 1» «Просит разрешение»",
+      "close"
+    ],
+    "reason": "Поведение как в ai-cyborg (о соседней вкладке уведомление приходит и гаснет при переходе к ней); отличается только заголовок: подпись вкладки без репозитория и проекта (в ai-cyborg «CC1 · repo · Smoke»), решения владельца о замене нет",
+    "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
+  },
+  {
+    "scenario": "S03",
+    "field": "без фокуса",
+    "got": [
+      "show «Claude Code 1» «Просит разрешение»"
+    ],
+    "reason": "Заголовок уведомления - подпись вкладки без репозитория и проекта (в ai-cyborg «CC1 · repo · Smoke»); решения владельца о замене нет",
+    "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
+  },
+  {
+    "scenario": "S02",
+    "field": "файлы worktree видны",
+    "got": false,
+    "reason": "ДЕФЕКТ, а не принятое расхождение: worktree рядом с репозиторием не объявлен корнем workspace, дерево файлов в нём «не прочитан»",
+    "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
+  },
+  {
+    "scenario": "S02",
+    "field": "journal",
+    "got": [
+      "files denied cyborg.git.branch",
+      "files denied cyborg.git.root",
+      "files denied cyborg.tree-decoration.marks",
+      "files denied fs.list",
+      "files denied fs.watch"
+    ],
+    "reason": "Тот же дефект: отказы шлюза по каталогу worktree вне проекта",
+    "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
+  },
+  {
+    "scenario": "S16",
+    "field": "вкладки после новой сессии",
+    "got": [
+      "Claude Code 1",
+      "Claude Code 1"
+    ],
+    "reason": "ДЕФЕКТ, а не принятое расхождение: после перезапуска хоста нумерация вкладок начинается заново, новая сессия получает имя уже открытой",
+    "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
+  },
+  {
+    "scenario": "S21",
+    "field": "запуск.вкладки",
+    "got": [
+      "Claude Code на SSH-хосте 1"
+    ],
+    "reason": "Нет значка «⇄» и плашки с именем хоста (FR-17004): вкладка подписана названием агента; решения владельца о замене нет",
+    "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
+  },
+  {
+    "scenario": "S21",
+    "field": "обрыв.пометка вкладки",
+    "got": "Сессия завершена (код 255)",
+    "reason": "Обрыв ssh вкладки выглядит завершением с кнопкой «Восстановить», а не пометкой «нет связи» с самостоятельным переподключением терминала (FR-17005); канал событий плагин переподключает сам",
+    "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/plugins/sessions/remote-sessions/README.md#ограничения-и-отложенное"
+  },
+  {
+    "scenario": "S21",
+    "field": "подхват.вкладок",
+    "got": 2,
+    "reason": "Рядом с подхваченной сессией остаётся мёртвая вкладка прошлого запуска: sessions не знает, чья она (cyborg-harness#268)",
+    "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/plugins/sessions/remote-sessions/README.md#решения-m-05b"
+  }
+]

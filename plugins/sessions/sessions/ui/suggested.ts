@@ -1,14 +1,13 @@
 import { el } from './dom.ts';
 import type { OfferedAction } from '../agent-tools.ts';
 
-// Полоса кнопок, предложенных моделью, под терминалом вкладки (FR-12008, вид и отправка из src/renderer/command-bar.ts ai-cyborg). Что показать и когда
-// снять, решает главная часть (delegation.ts); здесь - вид и нажатие. Реплика видна на кнопке второй строкой: так требует контракт `cyborg.agent-tool`
-// (подпись задаёт модель, человек должен видеть, что уйдёт). Подписи строятся только через textContent.
+// Кнопка, предложенная моделью, на общей полосе под терминалом (command-bar.ts; FR-12008, вид и отправка из src/renderer/command-bar.ts ai-cyborg). Что
+// показать и когда снять, решает главная часть (delegation.ts); здесь - вид и нажатие. Реплика видна на кнопке второй строкой: так требует контракт
+// `cyborg.agent-tool` (подпись задаёт модель, человек должен видеть, что уйдёт). Подписи строятся только через textContent.
 
 /** Пауза между текстом и Enter (FR-12002): пакет «текст и Enter» TUI вправе принять за вставку, где Enter - перевод строки. */
 export const SUBMIT_DELAY_MS = 150;
-const SAID_MS = 6000;
-const PLACEHOLDER = /\{(branch|pr|task)\}/;
+const PLACEHOLDER = /\{(?:branch|pr|task)\}/g;
 
 export interface Offer {
   readonly actions: readonly OfferedAction[];
@@ -18,89 +17,62 @@ export interface Offer {
 
 export const NO_OFFER: Offer = { actions: [], ready: false };
 
-export interface SuggestedDeps {
+/** Кнопки модели одной вкладки; всё читается в момент вызова, а не при отрисовке. */
+export interface ModelButtons {
+  offer(): Offer;
   /** Сессия вышла или её терминал не открыт: кнопки недоступны. */
   exited(): boolean;
   /** Ввод в сессию тем же путём, что клавиатура. */
   write(data: string): Promise<void>;
+}
+
+export interface SuggestedPress extends ModelButtons {
+  /** Подстановки (FR-12003) раскрывает набор кнопок-команд. */
+  expand(text: string): Promise<{ readonly text: string } | { readonly reason: string }>;
+  /** Сообщение у полосы; `null` - убрать. `warn` - отказ: гаснет сам. */
+  say(text: string | null, warn?: boolean): void;
   focus(): void;
-  /** Полоса появилась или исчезла: терминалу пора пересчитать размер. */
-  layout(): void;
 }
 
-export interface SuggestedBar {
-  readonly element: HTMLElement;
-  show(offer: Offer): void;
-  dispose(): void;
-}
-
-export function createSuggestedBar(deps: SuggestedDeps): SuggestedBar {
-  const element = el('div', { className: 'command-bar suggested-bar' });
-  element.hidden = true;
-  const buttons = el('div', { className: 'command-buttons' });
-  const notice = el('div', { className: 'command-notice' });
-  notice.setAttribute('role', 'status');
-  element.append(buttons, notice);
-  let offer = NO_OFFER;
-  let rendered = '';
-  let running = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const say = (text: string): void => {
-    clearTimeout(timer);
-    notice.textContent = text;
-    if (text) timer = setTimeout(() => (notice.textContent = ''), SAID_MS);
-  };
-
-  async function run(action: OfferedAction): Promise<void> {
-    if (running) return;
-    if (deps.exited()) return say(`${action.label}: сессия завершена, команда не отправлена`);
-    // Подстановки кнопок-команд (FR-12003) здесь не раскрываются: нераскрытое в сессию не уходит.
-    if (PLACEHOLDER.test(action.text)) return say(`${action.label}: подстановки в предложенных кнопках не раскрываются, текст не отправлен`);
-    running = true;
-    const submit = action.submit === true && offer.ready;
-    try {
-      say('');
-      await deps.write(action.text);
-      if (submit) {
-        await new Promise((resolve) => setTimeout(resolve, SUBMIT_DELAY_MS));
-        if (deps.exited()) return say(`${action.label}: сессия завершилась, Enter не отправлен`);
-        // За паузу агент мог спросить разрешение: Enter ответил бы за человека.
-        if (!offer.ready) return say(`${action.label}: агент больше не ждёт реплики, Enter не отправлен`);
-        await deps.write('\r');
-      }
-      deps.focus();
-    } catch (error) {
-      say(`${action.label}: ${error instanceof Error ? error.message : String(error)}`);
-    } finally {
-      running = false;
+export async function pressSuggested(action: OfferedAction, at: SuggestedPress): Promise<void> {
+  const refuse = (reason: string): void => at.say(`${action.label}: ${reason}`, true);
+  if (at.exited()) return refuse('сессия завершена, команда не отправлена');
+  try {
+    at.say(null);
+    let text = action.text;
+    const needs = [...new Set(text.match(PLACEHOLDER))];
+    if (needs.length > 0) {
+      at.say(`${action.label}: ищу ${needs.join(', ')}…`);
+      const out = await at.expand(text);
+      if ('reason' in out) return refuse(out.reason);
+      if (at.exited()) return refuse('сессия завершилась, команда не отправлена');
+      // Пока искали значения, человек мог начать новый запрос или агент спросить разрешение: текст ушёл бы в чужое поле ввода.
+      if (!at.offer().actions.some((now) => now.label === action.label && now.text === action.text)) return refuse('предложение уже снято, текст не отправлен');
+      text = out.text;
+      // Значение в начале реплики: проверка предложения видела подстановку, а не его.
+      if (text.startsWith('!')) return refuse('после подстановки реплика начинается с «!», текст не отправлен');
     }
+    const submit = action.submit === true && !text.startsWith('/') && at.offer().ready;
+    await at.write(text);
+    if (submit) {
+      await new Promise((resolve) => setTimeout(resolve, SUBMIT_DELAY_MS));
+      if (at.exited()) return refuse('сессия завершилась, Enter не отправлен');
+      // За паузу агент мог спросить разрешение: Enter ответил бы за человека.
+      if (!at.offer().ready) return refuse('агент больше не ждёт реплики, Enter не отправлен');
+      await at.write('\r');
+    }
+    at.say(null);
+    at.focus();
+  } catch (error) {
+    refuse(error instanceof Error ? error.message : String(error));
   }
+}
 
-  function button(action: OfferedAction, exited: boolean): HTMLElement {
-    const sends = action.submit === true && offer.ready;
-    const node = el('button', { type: 'button', className: `command-button suggested${sends ? '' : ' no-submit'}` });
-    node.disabled = exited;
-    node.title = ['Предложено моделью', action.description ?? '', action.text, sends ? '(нажатие отправит текст с Enter)' : '(текст вставляется без Enter)'].filter(Boolean).join('\n');
-    node.append(el('span', { className: 'label', textContent: `✦ ${action.label}` }), el('span', { className: 'reply', textContent: action.text }));
-    node.addEventListener('click', () => void run(action));
-    return node;
-  }
-
-  return {
-    element,
-    show(next) {
-      offer = next;
-      const exited = deps.exited();
-      const key = JSON.stringify([next, exited]);
-      if (key === rendered) return;
-      rendered = key;
-      buttons.replaceChildren(...next.actions.map((action) => button(action, exited)));
-      const hidden = next.actions.length === 0;
-      if (hidden === element.hidden) return;
-      element.hidden = hidden;
-      deps.layout();
-    },
-    dispose: () => clearTimeout(timer),
-  };
+export function suggestedButton(action: OfferedAction, ready: boolean, exited: boolean): HTMLButtonElement {
+  const sends = action.submit === true && ready;
+  const node = el('button', { type: 'button', className: `command-button suggested${sends ? '' : ' no-submit'}` });
+  node.disabled = exited;
+  node.title = ['Предложено моделью', action.description ?? '', action.text, sends ? '(нажатие отправит текст с Enter)' : '(текст вставляется без Enter)'].filter(Boolean).join('\n');
+  node.append(el('span', { className: 'label', textContent: `✦ ${action.label}` }), el('span', { className: 'reply', textContent: action.text }));
+  return node;
 }

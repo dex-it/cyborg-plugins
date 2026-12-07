@@ -11,7 +11,7 @@ import { rig, until } from './kit.ts';
 
 type Rig = Awaited<ReturnType<typeof rig>>;
 
-async function withWindow(t: Rig, body: (w: { doc: Document; closed: unknown[]; asked: string[]; answer: { value: boolean }; byId: (id: string) => HTMLElement }) => Promise<void>): Promise<void> {
+async function withWindow(t: Rig, body: (w: { doc: Document; closed: unknown[]; asked: string[]; answer: { value: boolean }; byId: (id: string) => HTMLElement }) => Promise<void>, request: object = {}): Promise<void> {
   const dom = new JSDOM('<!doctype html><body></body>');
   const { window } = dom;
   // jsdom не умеет showModal и close.
@@ -37,7 +37,8 @@ async function withWindow(t: Rig, body: (w: { doc: Document; closed: unknown[]; 
         return answer.value;
       },
     },
-    modal: { data: { mac: false }, close: async (result: unknown) => void closed.push(result) },
+    modal: { data: { mac: false, request, fresh: [] }, close: async (result: unknown) => void closed.push(result) },
+    channel: { post: async () => undefined, onMessage: () => ({ dispose: () => undefined }) },
   } as unknown as UiContext;
   const root = window.document.body;
   const view = mountButtons(root, ctx);
@@ -99,11 +100,32 @@ describe('окно «Кнопки»', () => {
     });
   });
 
-  it('без файла проекта слой «Проект» недоступен, открыт слой «Все проекты»', async () => {
+  it('без проекта слой «Проект» недоступен, открыт слой «Все проекты»', async () => {
     await using t = await rig();
     await withWindow(t, async ({ byId }) => {
       await until('слои', () => byId('buttons-layer-global').getAttribute('aria-pressed') === 'true');
       assert.equal((byId('buttons-layer-workspace') as HTMLButtonElement).disabled, true);
     });
+  });
+
+  it('«Сохранить как кнопку…» (FR-12011): форма новой кнопки с полями предложения; файл меняется только по «Сохранить», сочетания нет', async () => {
+    await using t = await rig();
+    const draft = { label: 'Пуш', text: 'пуш {branch}', submit: true, description: 'в origin' };
+    await withWindow(
+      t,
+      async ({ closed, byId }) => {
+        const values = () => [...byId('buttons-form').querySelectorAll<HTMLInputElement>('textarea, input')].map((f) => (f.type === 'checkbox' ? String(f.checked) : f.value));
+        await until('форма новой кнопки', () => values().includes('пуш {branch}'));
+        for (const value of ['Пуш', 'пуш {branch}', 'в origin', 'true']) assert.ok(values().includes(value), value);
+        await assert.rejects(readFile(path.join(t.dataDir, 'commands.json'), 'utf8'), 'до «Сохранить» файла нет');
+        byId('buttons-compose-create').click();
+        byId('buttons-save').click();
+        await until('окно закрыто', () => closed.length === 1);
+        const written = JSON.parse(await readFile(path.join(t.dataDir, 'commands.json'), 'utf8')) as object[];
+        assert.deepEqual(written, [{ label: 'Пуш', text: 'пуш {branch}', submit: true, description: 'в origin' }]);
+        await until('кнопка на полосе', async () => (await t.bar.state('s1')).items.some((i) => i.label === 'Пуш'));
+      },
+      { layer: 'global', place: 'bar', draft },
+    );
   });
 });

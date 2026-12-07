@@ -162,12 +162,15 @@ describe('FR-1019: проверка входа при старте и после
   };
 
   it('warmAuth: проверка запущена до первого списка, открытие после неё не зовёт auth status и api user', async () => {
-    const { svc, authCalls } = make(() => ok('', statusOf('mmx')));
+    const { svc, calls, authCalls } = make(() => ok('', statusOf('mmx')));
+    const lists = () => calls.filter((c) => !(c.cmd === 'glab' && c.args[0] === 'auth') && !c.args.includes('user'));
     void svc.warmAuth();
     await tick();
     assert.equal(authCalls(), 2);
+    assert.equal(lists().length, 0, 'прогрев списков не запрашивает');
     await (await svc.resolveSources('p1')).loginOf();
     assert.equal(authCalls(), 2);
+    assert.ok(calls.slice(0, 2).every((c) => !lists().includes(c)), 'проверка входа - раньше любых запросов');
     await (await svc.resolveSources('p1')).loginOf();
     assert.equal(authCalls(), 2);
   });

@@ -1,43 +1,98 @@
-// Запись слоя проекта (часть buttons-service.test.ts ai-cyborg) и разделитель наборов на полосе: слой проекта подставной, его файл - задача #116.
+// Полоса без интерфейса: разделитель наборов, меню кнопки, уведомление о записи сессии с отменой и пометка «новая» (command-bar.ts ai-cyborg).
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { CommandBar } from '../bar.ts';
-import { ButtonsService } from '../service.ts';
+import { CHANGE_ITEM, CLOSE_ITEM, CommandBar, EDIT_ITEM, NOTICE_EDIT_ITEM, OFF_ITEM, UNDO_ITEM, type BarDeps, type WindowRequest } from '../bar.ts';
+import type { ButtonsNotice } from '../service.ts';
 
-function fake(name: string | null = 'демо') {
-  const files: { commands: unknown; prompts: unknown; project: unknown } = { commands: [{ label: 'Общая', text: 'о', submit: true }], prompts: undefined, project: undefined };
-  const service = new ButtonsService({
+function rig(over: Partial<BarDeps> = {}) {
+  const opened: WindowRequest[] = [];
+  const disabled: string[] = [];
+  const undone: number[] = [];
+  const bar = new CommandBar({
     mac: false,
-    commands: { read: async () => ({ raw: files.commands }), saveCommands: async (c) => void (files.commands = c) },
-    prompts: { read: async () => ({ raw: files.prompts }), savePrompts: async (p) => void (files.prompts = p) },
-    project: { name: () => name, load: () => files.project, save: async (c) => void (files.project = c) },
+    isExited: () => false,
+    send: async () => undefined,
+    values: async () => ({}),
+    changed: () => undefined,
+    openWindow: (request) => void opened.push(request),
+    disable: async (label) => (disabled.push(label), {}),
+    undo: async (id) => (undone.push(id), {}),
+    ...over,
   });
-  return { files, service };
+  return { bar, opened, disabled, undone };
 }
+const config = { global: [{ label: 'Общая', text: 'о' }], workspace: [{ label: 'Своя', text: 'с' }], projectName: 'демо' };
+const notice: ButtonsNotice = { verb: 'added', place: 'bar', label: 'Своя', hotkey: 'F2', took: ['Общая'], undo: 7, layer: 'workspace' };
 
 describe('набор полосы', () => {
   it('кнопки проекта идут за общими через разделитель', () => {
-    const bar = new CommandBar({ mac: false, isExited: () => false, send: async () => undefined, values: async () => ({}), changed: () => undefined });
-    bar.setConfig({ global: [{ label: 'Общая', text: 'о' }], workspace: [{ label: 'Своя', text: 'с' }] });
+    const { bar } = rig();
+    bar.setConfig(config);
     assert.deepEqual(bar.state('s').items.map((i) => [i.label, i.separated ?? false]), [['Общая', false], ['Своя', true], ['⚙', false]]);
+  });
+
+  it('меню кнопки: «Изменить…» у всех, «Выключить в этом проекте» - только у общей при проекте', async () => {
+    const { bar, opened, disabled } = rig();
+    bar.setConfig(config);
+    const menu = (label: string) => bar.state('s').items.find((i) => i.label === label)?.menu?.map((m) => m.label);
+    assert.deepEqual(menu('Общая'), ['Изменить «Общая»…', 'Выключить в этом проекте']);
+    assert.deepEqual(menu('Своя'), ['Изменить «Своя»…']);
+    assert.equal(menu('⚙'), undefined);
+    await bar.press('s', `${CHANGE_ITEM}Общая`);
+    await bar.press('s', `${OFF_ITEM}Общая`);
+    await bar.press('s', EDIT_ITEM);
+    assert.deepEqual(opened, [{ place: 'bar', label: 'Общая' }, {}]);
+    assert.deepEqual(disabled, ['Общая']);
+    bar.setConfig({ global: config.global, workspace: undefined, projectName: null });
+    assert.deepEqual(menu('Общая'), ['Изменить «Общая»…']);
+  });
+
+  it('отказ выключения виден у полосы', async () => {
+    const { bar } = rig({ disable: async () => ({ error: 'файл проекта не записан' }) });
+    bar.setConfig(config);
+    await bar.press('s', `${OFF_ITEM}Общая`);
+    assert.equal(bar.state('s').notice?.text, 'Общая: файл проекта не записан');
+    bar.dispose();
   });
 });
 
-describe('запись слоя проекта', () => {
-  it('в файл проекта пишутся только поля, отличные от общей кнопки; общий слой не тронут', async () => {
-    const { files, service } = fake();
-    assert.deepEqual(await service.save({ scope: 'workspace', commands: [{ label: 'Общая', text: 'о', submit: true, hotkey: 'F6' }], base: { commands: undefined } }), {});
-    assert.deepEqual(files.project, [{ label: 'Общая', hotkey: 'F6' }]);
-    assert.deepEqual(files.commands, [{ label: 'Общая', text: 'о', submit: true }]);
+describe('уведомление о записи сессии (FR-12014)', () => {
+  it('только у вызвавшей сессии, с «Отменить», «Изменить…» и ✕; кнопка помечена «новая», пока на неё не навели', async () => {
+    const { bar, opened } = rig();
+    bar.setConfig(config);
+    bar.announce('s', notice);
+    assert.equal(bar.state('s').notice?.text, 'Сессия добавила кнопку «Своя» (F2); сочетание взято у «Общая»');
+    assert.deepEqual(bar.state('s').notice?.actions?.map((a) => a.label), ['Отменить', 'Изменить…', '✕']);
+    assert.equal(bar.state('другая').notice, undefined);
+    assert.equal(bar.state('s').items.find((i) => i.label === 'Своя')?.fresh, true);
+    assert.deepEqual(bar.fresh, ['bar:своя']);
+    bar.seen('bar:своя');
+    assert.equal(bar.state('s').items.find((i) => i.label === 'Своя')?.fresh, undefined);
+    await bar.press('s', NOTICE_EDIT_ITEM);
+    assert.deepEqual(opened, [{ layer: 'workspace', place: 'bar', label: 'Своя' }]);
   });
 
-  it('промпты в слое проекта не пишутся; отказ проверки не меняет файлы; без проекта записи нет', async () => {
-    const { files, service } = fake();
-    assert.match((await service.save({ scope: 'workspace', commands: [], prompts: {}, base: { commands: undefined } })).error ?? '', /только во всех проектах/);
-    const reply = await service.save({ scope: 'workspace', commands: [{ label: 'x' }], base: { commands: undefined } });
-    assert.ok(reply.error && reply.issues?.length);
-    assert.equal(files.project, undefined);
-    assert.equal((await fake(null).service.save({ scope: 'workspace', commands: [], base: { commands: undefined } })).error, 'Проект не выбран');
+  it('держится после нажатия другой кнопки, закрывается ✕ или следующим', async () => {
+    const { bar } = rig();
+    bar.setConfig(config);
+    bar.announce('s', notice);
+    await bar.press('s', 'Общая');
+    assert.match(bar.state('s').notice?.text ?? '', /добавила кнопку «Своя»/);
+    bar.announce('s', { verb: 'disabled', place: 'bar', label: 'Общая', undo: 8, layer: 'all' });
+    assert.equal(bar.state('s').notice?.text, 'Сессия выключила кнопку «Общая»');
+    await bar.press('s', CLOSE_ITEM);
+    assert.equal(bar.state('s').notice, undefined);
+  });
+
+  it('«Отменить» зовёт отмену своего вызова; отказ называет причину', async () => {
+    const asked: number[] = [];
+    const { bar } = rig({ undo: async (id) => (asked.push(id), { error: 'изменили после вызова' }) });
+    bar.setConfig(config);
+    bar.announce('s', notice);
+    await bar.press('s', UNDO_ITEM);
+    assert.deepEqual(asked, [7]);
+    assert.equal(bar.state('s').notice?.text, 'изменили после вызова');
+    bar.dispose();
   });
 });

@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "S02",
+  "title": "Смена рабочего каталога сессии",
+  "about": "Хук PostToolUse(EnterWorktree) пишет новый cwd в файл событий сессии: главный процесс шлёт session:cwd, дерево переходит в worktree.",
+  "status": "played",
+  "baseline": "ai-cyborg",
+  "claudeCode": "2.1.314",
+  "source": {
+    "commit": "6fd308f",
+    "file": "test/parity/S02-cwd-change.json",
+    "recordedOn": "e4beb72"
+  }
+}

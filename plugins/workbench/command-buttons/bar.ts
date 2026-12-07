@@ -1,12 +1,31 @@
 // Полоса кнопок-команд без интерфейса: состав, замечания, нажатие. Перенос src/renderer/command-bar.ts ai-cyborg; рисует полосу `sessions` (`cyborg.session-bar`).
 
-import type { SessionBarState } from '@cyborg-plugins/contracts';
-import { expandCommand, placeholdersOf, resolveBar, type CommandButton, type CommandsConfig, type Placeholder, type PlaceholderValues } from './commands.ts';
+import type { SessionBarDraft, SessionBarExpanded, SessionBarItem, SessionBarState } from '@cyborg-plugins/contracts';
+import { expandCommand, placeholdersOf, resolveBar, type ButtonPlace, type CommandButton, type CommandsConfig, type FileLayer, type Placeholder, type PlaceholderValues } from './commands.ts';
+import type { ButtonsNotice } from './service.ts';
 
 export const SUBMIT_DELAY_MS = 150;
 export const SAID_MS = 8000;
 /** Кнопка настройки набора в конце полосы; подпись пользовательской кнопки не начинается с управляющего символа. */
 export const EDIT_ITEM = '\u0000edit';
+/** Пункты меню кнопки (за префиксом - подпись) и кнопки уведомления о записи сессии. */
+export const CHANGE_ITEM = '\u0000change:';
+export const OFF_ITEM = '\u0000off:';
+export const UNDO_ITEM = '\u0000undo';
+export const NOTICE_EDIT_ITEM = '\u0000notice-edit';
+export const CLOSE_ITEM = '\u0000close';
+
+/** С чем открыть окно «Кнопки». */
+export interface WindowRequest {
+  readonly layer?: FileLayer;
+  readonly place?: ButtonPlace;
+  readonly label?: string;
+  /** Новая кнопка из предложенной моделью. */
+  readonly draft?: SessionBarDraft;
+}
+
+/** Ключ пометки «новая»: тот же, что у строки окна. */
+export const freshKey = (place: string, label: string): string => `${place}:${label.trim().toLowerCase()}`;
 
 export interface BarDeps {
   readonly mac: boolean;
@@ -18,6 +37,11 @@ export interface BarDeps {
   values(sessionId: string, needs: Placeholder[]): Promise<PlaceholderValues>;
   /** Полоса изменилась: вид перечитает. */
   changed(): void;
+  openWindow(request: WindowRequest): void;
+  /** Выключить кнопку в слое проекта без окна. */
+  disable(label: string): Promise<{ error?: string }>;
+  /** Отменить запись сессии. */
+  undo(id: number): Promise<{ error?: string }>;
 }
 
 interface Said {
@@ -30,11 +54,22 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 const titleOf = (button: CommandButton): string =>
   [button.hotkey ?? '', button.description ?? '', button.text, button.submit ? '' : '(текст вставляется без Enter)'].filter(Boolean).join('\n');
 
+const VERBS = { added: 'добавила кнопку', changed: 'изменила кнопку', disabled: 'выключила кнопку', enabled: 'включила кнопку' } as const;
+
+const announceText = (notice: ButtonsNotice): string =>
+  `Сессия ${VERBS[notice.verb]} «${notice.label}»${notice.hotkey ? ` (${notice.hotkey})` : ''}${notice.took?.length ? `; сочетание взято у ${notice.took.map((t) => `«${t}»`).join(', ')}` : ''}`;
+
 export class CommandBar {
   readonly #deps: BarDeps;
   #commands: CommandButton[] = [];
   /** Подписи кнопок набора воркспейса: перед первой из них (после общих) - разделитель. */
   #own = new Set<string>();
+  /** Есть проект: без него выключать кнопку в проекте негде. */
+  #hasProject = false;
+  /** Что сделала сессия: держится, пока не закроют или не придёт следующее (FR-12014). */
+  readonly #announced = new Map<string, ButtonsNotice>();
+  /** Кнопки, записанные сессией, которых человек ещё не видел. */
+  readonly #fresh = new Set<string>();
   #problems: string[] = [];
   /** Замечания реестра клавиш: сочетание занято другим плагином или окном. */
   #keyProblems: string[] = [];
@@ -59,14 +94,16 @@ export class CommandBar {
   }
 
   /** Новый набор; тот же самый ничего не меняет и отвечает false. */
-  setConfig(config: CommandsConfig): boolean {
-    const key = JSON.stringify([config.global ?? null, config.globalProblem ?? null, config.workspace ?? null]);
+  setConfig(config: CommandsConfig & { projectName?: string | null; workspaceProblem?: string }): boolean {
+    const hasProject = typeof config.projectName === 'string';
+    const key = JSON.stringify([config.global ?? null, config.globalProblem ?? null, config.workspace ?? null, config.workspaceProblem ?? null, hasProject]);
     if (key === this.#loaded) return false;
     this.#loaded = key;
+    this.#hasProject = hasProject;
     const resolved = resolveBar(config, this.#deps.mac);
     this.#commands = resolved.buttons;
     this.#own = new Set(resolved.rows.filter((r) => r.origin === 'workspace').map((r) => r.label));
-    this.#problems = [...(config.globalProblem ? [config.globalProblem] : []), ...resolved.problems];
+    this.#problems = [...(config.globalProblem ? [config.globalProblem] : []), ...(config.workspaceProblem ? [config.workspaceProblem] : []), ...resolved.problems];
     this.#deps.changed();
     return true;
   }
@@ -79,18 +116,25 @@ export class CommandBar {
 
   state(sessionId: string): SessionBarState {
     const said = this.#said.get(sessionId);
+    const announced = this.#announced.get(sessionId);
     const problems = this.problems;
     const notice = said
       ? { text: said.text, warn: said.warn }
-      : problems.length
-        ? { text: `Кнопки: замечаний ${String(problems.length)}`, title: problems.join('\n'), warn: true }
-        : undefined;
+      : announced
+        ? { text: announceText(announced), actions: [{ id: UNDO_ITEM, label: 'Отменить' }, { id: NOTICE_EDIT_ITEM, label: 'Изменить…' }, { id: CLOSE_ITEM, label: '✕' }] }
+        : problems.length
+          ? { text: `Кнопки: замечаний ${String(problems.length)}`, title: problems.join('\n'), warn: true }
+          : undefined;
     return {
       items: [
-        ...this.#commands.map((button, index) => {
+        ...this.#commands.map((button, index): SessionBarItem => {
           const before = this.#commands[index - 1];
           const separated = before !== undefined && this.#own.has(button.label) !== this.#own.has(before.label);
-          return { id: button.label, label: button.label, title: titleOf(button), submit: button.submit, ...(separated && { separated }) };
+          const menu = [
+            { id: `${CHANGE_ITEM}${button.label}`, label: `Изменить «${button.label}»…` },
+            ...(this.#hasProject && !this.#own.has(button.label) ? [{ id: `${OFF_ITEM}${button.label}`, label: 'Выключить в этом проекте' }] : []),
+          ];
+          return { id: button.label, label: button.label, title: titleOf(button), submit: button.submit, menu, ...(separated && { separated }), ...(this.#fresh.has(freshKey('bar', button.label)) && { fresh: true }) };
         }),
         { id: EDIT_ITEM, label: '⚙', title: 'Кнопки…', submit: true, always: true },
       ],
@@ -98,10 +142,69 @@ export class CommandBar {
     };
   }
 
+  /** Сессия сама добавила, изменила или выключила кнопку. */
+  announce(sessionId: string, notice: ButtonsNotice): void {
+    this.#announced.set(sessionId, notice);
+    if (notice.verb === 'added' || notice.verb === 'changed') this.#fresh.add(freshKey(notice.place, notice.label));
+    this.#say(sessionId, null);
+  }
+
+  /** Ключи кнопок с пометкой «новая»: их показывает и окно. */
+  get fresh(): readonly string[] {
+    return [...this.#fresh];
+  }
+
+  /** Человек увидел кнопку (навёл на неё или открыл в окне). */
+  seen(key: string): void {
+    if (this.#fresh.delete(key)) this.#deps.changed();
+  }
+
+  /** Служебные пункты полосы; `false` - это не они, а подпись кнопки. */
+  async #service(sessionId: string, itemId: string): Promise<boolean> {
+    if (!itemId.startsWith('\u0000')) return false;
+    const announced = this.#announced.get(sessionId);
+    if (itemId === EDIT_ITEM) this.#deps.openWindow({});
+    else if (itemId.startsWith(CHANGE_ITEM)) this.#deps.openWindow({ place: 'bar', label: itemId.slice(CHANGE_ITEM.length) });
+    else if (itemId.startsWith(OFF_ITEM)) {
+      const label = itemId.slice(OFF_ITEM.length);
+      const reply = await this.#deps.disable(label);
+      if (reply.error) this.#say(sessionId, `${label}: ${reply.error}`, true);
+    } else if (itemId === NOTICE_EDIT_ITEM) {
+      if (announced) this.#deps.openWindow({ layer: announced.layer === 'all' ? 'global' : 'workspace', place: announced.place, label: announced.label });
+    } else if (itemId === CLOSE_ITEM) {
+      this.#announced.delete(sessionId);
+      this.#deps.changed();
+    } else if (itemId === UNDO_ITEM && announced) {
+      this.#announced.delete(sessionId);
+      this.#deps.changed();
+      const reply = await this.#deps.undo(announced.undo);
+      if (reply.error) this.#say(sessionId, reply.error, true);
+    }
+    return true;
+  }
+
+  /** Подстановки (FR-12003): значения ищутся только для тех, что есть в тексте; значения нет или оно небезопасно - причина, текст не уходит. */
+  async expand(sessionId: string, text: string): Promise<SessionBarExpanded> {
+    const needs = placeholdersOf(text);
+    try {
+      const out = expandCommand(text, needs.length ? await this.#deps.values(sessionId, needs) : {});
+      return out.ok ? { text: out.text } : { reason: out.reason };
+    } catch (error) {
+      return { reason: messageOf(error) };
+    }
+  }
+
+  /** «Сохранить как кнопку…» у предложенной моделью (FR-12011): форма новой кнопки в слое проекта, без проекта - в общем. Сочетания у неё нет. */
+  draft(button: SessionBarDraft): void {
+    const { label, text, submit, description } = button;
+    this.#deps.openWindow({ layer: this.#hasProject ? 'workspace' : 'global', place: 'bar', draft: { label, text, submit, ...(description !== undefined && { description }) } });
+  }
+
   async press(sessionId: string, label: string): Promise<void> {
+    if (await this.#service(sessionId, label)) return;
     const button = this.#commands.find((c) => c.label === label);
     if (!button || this.#running.has(sessionId)) return;
-    const { isExited, send, values } = this.#deps;
+    const { isExited, send } = this.#deps;
     if (isExited(sessionId)) {
       this.#say(sessionId, `${button.label}: сессия завершена, команда не отправлена`, true);
       return;
@@ -109,17 +212,13 @@ export class CommandBar {
     this.#running.add(sessionId);
     try {
       const needs = placeholdersOf(button.text);
-      let found: PlaceholderValues = {};
-      if (needs.length) {
-        this.#say(sessionId, `${button.label}: ищу ${needs.map((n) => `{${n}}`).join(', ')}…`, false);
-        found = await values(sessionId, needs);
-      }
+      if (needs.length) this.#say(sessionId, `${button.label}: ищу ${needs.map((n) => `{${n}}`).join(', ')}…`, false);
+      const out = await this.expand(sessionId, button.text);
       if (isExited(sessionId)) {
         this.#say(sessionId, `${button.label}: сессия завершилась, команда не отправлена`, true);
         return;
       }
-      const out = expandCommand(button.text, found);
-      if (!out.ok) {
+      if ('reason' in out) {
         this.#say(sessionId, `${button.label}: ${out.reason}`, true);
         return;
       }
