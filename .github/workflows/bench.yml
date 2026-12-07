@@ -1,0 +1,114 @@
+name: Бюджеты производительности
+
+# Замеры приложения на бандле ai-cyborg против базы ai-cyborg на той же машине (bench/, страница development/performance).
+#   workflow_dispatch - итоговый прогон: пять прогонов; strict делает расхождение с допуском отказом;
+#   pull_request      - только когда меняются сами замеры.
+# Раннер общий и шумит: красят сломанный замер и нелинейный вывод, расхождения решает владелец (bench/allowlist.json).
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: коммит ai-cyborg, с которым сравнивать
+        default: ''
+      strict:
+        description: расхождение с допуском - отказ
+        type: boolean
+        default: false
+  pull_request:
+    paths: ['bench/**', '.github/workflows/bench.yml']
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: бюджеты (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-24.04]
+    env:
+      CYBORG_HARNESS_DIR: ${{ github.workspace }}/.harness
+      CYBORG_BUNDLE_DIR: ${{ github.workspace }}/dist/bundles/ai-cyborg
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ядро (клон)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dex-it/cyborg-harness
+          ref: ${{ vars.HARNESS_REF || 'master' }}
+          path: .harness
+          persist-credentials: false
+      - name: База (клон ai-cyborg)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dex-it/ai-cyborg
+          ref: ${{ inputs.base || '6fd308fb1cf814fef966f7bb7e7ddc1d6cab03b7' }}
+          path: .base
+          persist-credentials: false
+      - name: Приложение на ядре (клон ai-cyborg)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dex-it/ai-cyborg
+          ref: ${{ vars.HARNESS_APP_REF || '43f2be9c4a3619d5f2c610eaf06018fe98bc8819' }}
+          path: .harness-app
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Ядро (сборка пакетов)
+        working-directory: .harness
+        run: |
+          npm ci --ignore-scripts
+          npm run build:packages
+      - run: npm ci
+      - run: npm run harness:link -- .harness
+      - name: приложение на бандле ai-cyborg
+        run: |
+          npm run bundle -- ai-cyborg
+          cd .harness-app/harness-app
+          printf '{ "bundle": "ai-cyborg" }\n' > app.config.json
+          npm ci
+          npm run build
+      - name: база ai-cyborg (сборка)
+        working-directory: .base
+        run: |
+          npm ci
+          npm run build
+      # Неудавшийся замер не должен лишить отчёта: отказ даёт шаг сравнения. На Linux без zygote рендерер - прямой потомок
+      # главного процесса, как ждёт scripts/bench.mjs базы.
+      - name: замер базы
+        continue-on-error: true
+        working-directory: .base
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run --auto-servernum node scripts/bench.mjs --runs 5 --only app,terminal,ui,bundles --json "$RUNNER_TEMP/base.json" --electron-arg --no-sandbox --electron-arg --no-zygote
+          else
+            node scripts/bench.mjs --runs 5 --only app,terminal,ui,bundles --json "$RUNNER_TEMP/base.json"
+          fi
+      - name: замер приложения на ядре
+        continue-on-error: true
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run --auto-servernum npm run bench -- --app .harness-app/harness-app --runs 5 --json "$RUNNER_TEMP/app.json" --no-sandbox
+          else
+            npm run bench -- --app .harness-app/harness-app --runs 5 --json "$RUNNER_TEMP/app.json"
+          fi
+      - name: отчёт «база - после - допуск»
+        run: npm run bench:report -- --base "$RUNNER_TEMP/base.json" --app "$RUNNER_TEMP/app.json" --out "$RUNNER_TEMP/report.md" ${{ inputs.strict && '--strict' || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bench-${{ runner.os }}
+          path: |
+            ${{ runner.temp }}/base.json
+            ${{ runner.temp }}/app.json
+            ${{ runner.temp }}/report.md
