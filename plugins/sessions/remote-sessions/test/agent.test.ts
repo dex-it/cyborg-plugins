@@ -184,6 +184,14 @@ describe('facts и history', () => {
     assert.equal('version' in missing, false);
   });
 
+  it('history: репозиторий проекта получает только сессии своего запуска: «Сессии проекта» не повторяют их по числу репозиториев', async () => {
+    const f = fakeFile();
+    const entries = [{ id: SID, cwd: '/r/a', title: 'т', updated: 7, host: 'dev1' }];
+    const a = agentWith(f.ssh, { projectOf: async () => ({ repos: ['/r/a', '/r/b'], hosts: ['dev1'] }), service: { historyOf: () => Promise.resolve({ entries, unreachable: [] }) } as unknown as RemoteService });
+    assert.equal((await a.history('/r/a')).length, 1);
+    assert.deepEqual(await a.history('/r/b'), []);
+  });
+
   it('history: каталог вне проектов или проект без хостов - пусто, иначе записи службы без поля host', async () => {
     const f = fakeFile();
     assert.deepEqual(await agentWith(f.ssh).history('/нет'), []);

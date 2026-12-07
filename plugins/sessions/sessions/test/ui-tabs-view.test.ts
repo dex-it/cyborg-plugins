@@ -101,6 +101,18 @@ describe('вид «Сессии»: порядок вкладок, закрыти
     });
   });
 
+  it('выбранная вкладка прокручивается в видимую часть полосы минимальным сдвигом (FR-10009)', async () => {
+    await using r = await rig();
+    await three(r);
+    await mounted(r, async (m) => {
+      await until(() => m.tabs().length === 3, 'три вкладки');
+      const [a] = m.tabs() as [FakeElement];
+      const before = a.scrolled.length;
+      a.fire('click');
+      assert.deepEqual(a.scrolled.slice(before), [{ block: 'nearest', inline: 'nearest' }]);
+    });
+  });
+
   it('закрытие работающей сессии спрашивает слой ядра, вышедшей - нет; после закрытия выбирается сосед справа, у последней - слева', async () => {
     await using r = await rig();
     await three(r);

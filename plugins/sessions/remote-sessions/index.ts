@@ -318,6 +318,7 @@ const plugin: PluginModule = {
     reg('remote-sessions.report', (resumeId) => service.report(resumeId));
     reg('remote-sessions.discover', (projectId) => service.discover(projectId));
     reg('remote-sessions.history', (projectId) => service.history(projectId));
+    reg('remote-sessions.history.delete', (cwd, ids) => service.deleteHistory(cwd, ids));
     reg('remote-sessions.wake', (projectId, host, sid) => service.wake(projectId, host, sid));
     reg('remote-sessions.remove-asleep', (projectId, host, sid) => service.removeAsleep(projectId, host, sid));
     reg('remote-sessions.disk', (projectId, host) => service.disk(projectId, host));

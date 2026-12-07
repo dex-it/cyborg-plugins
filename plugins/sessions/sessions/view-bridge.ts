@@ -10,6 +10,9 @@ import { composeTitle, type TabInfo, type TabState } from './tab-info.ts';
 // Вид ничего не хранит: вкладки, состояние и метки у главной части, вид перечитывает их командой `sessions.tabs`, когда пришёл толчок.
 // Метки и составленные из них заголовки живут только в памяти (FR-1015, FR-2014): сюда они приходят из реестра и в документы не пишутся.
 
+/** Сколько прошлых сессий проекта показывает список (`LIMIT` в history.ts ai-cyborg). */
+export const HISTORY_LIMIT = 50;
+
 /** Что главная часть сообщает виду `main` по каналу. Сообщение - толчок: подробности вид спрашивает командой. */
 export type MainMessage =
   /** Вкладки, состояние или метки изменились. */
@@ -234,7 +237,8 @@ function registerViewCommands(ctx: PluginContext, launcher: Launcher, hooks: Hoo
         }
       }
     }
-    return rows.sort((a, b) => b.updated - a.updated);
+    // FR-8001: предел - на весь проект, а не на репозиторий: агент отдаёт до 50 на каждый каталог.
+    return rows.sort((a, b) => b.updated - a.updated).slice(0, HISTORY_LIMIT);
   });
   ctx.commands.register('sessions.history.delete', async (projectId, repo, ids, agent) => {
     const repos = await reposOf(projectId);

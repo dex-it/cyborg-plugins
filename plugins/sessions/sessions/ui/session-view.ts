@@ -121,6 +121,8 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     }
     empty.hidden = panes.size > 0;
     const pane = active === null ? undefined : panes.get(active);
+    // FR-10009: вкладка выбранной сессии прокручивается в видимую часть полосы минимальным сдвигом.
+    pane?.tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     if (pane?.term) {
       pane.term.fit();
       pane.term.focus();
