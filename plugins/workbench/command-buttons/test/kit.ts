@@ -4,12 +4,14 @@ import path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
 import type { SessionEvent } from '@cyborg-harness/contracts';
 import type { PrLookupResult, SessionLabels } from '@cyborg-plugins/contracts';
-import { memoryStore, startKernel, type InlinePlugin } from '@cyborg-harness/testing';
+import { memoryStore, startKernel, type InlinePlugin, type StartKernelOptions } from '@cyborg-harness/testing';
 
 export const home = path.resolve(import.meta.dirname, '..');
 
 export interface Fake {
   readonly sent: [string, string][];
+  /** Каталог сессии `s1`. */
+  cwd: string;
   readonly labels: Map<string, SessionLabels>;
   branch: string | null;
   lookup: PrLookupResult | Error;
@@ -34,7 +36,7 @@ function neighbours(fake: Fake, listeners: Set<(event: SessionEvent) => void>, w
             listeners.add(listener);
             return { dispose: () => void listeners.delete(listener) };
           },
-          list: async () => [{ id: 's1', title: 'сессия', cwd: '/work/repo' }],
+          list: async () => [{ id: 's1', title: 'сессия', cwd: fake.cwd }],
           labels: async (id: string) => fake.labels.get(id) ?? {},
           send: async (id: string, text: string) => void fake.sent.push([id, text]),
         } as never);
@@ -75,12 +77,18 @@ export interface RigOptions {
   readonly extra?: readonly (InlinePlugin | string)[];
   /** Плагины поставки среди `extra`: настоящему `projects` нужны права на корни проектов. */
   readonly bundled?: readonly string[];
+  /** Каталог сессии `s1`; по умолчанию выдуманный. */
+  readonly cwd?: string;
+  /** Поверх среды тест-кита: окружение, корни проектов. */
+  readonly os?: StartKernelOptions['os'];
+  readonly load?: StartKernelOptions['load'];
 }
 
 export async function rig(options: RigOptions = {}) {
   const listeners = new Set<(event: SessionEvent) => void>();
   const fake: Fake = {
     sent: [],
+    cwd: options.cwd ?? '/work/repo',
     labels: new Map(),
     branch: 'main',
     lookup: { reason: 'у ветки main нет открытого PR/MR' },
@@ -95,7 +103,15 @@ export async function rig(options: RigOptions = {}) {
   }
   let probe: import('@cyborg-harness/contracts').PluginContext | undefined;
   const probePlugin: InlinePlugin = {
-    manifest: { id: 'probe', version: '1.0.0', engines: { cyborg: '^1' }, consumes: { 'cyborg.session-bar': '^1', 'cyborg.agent-tool': '^1' }, optional: { 'cyborg.prompts': '^1', 'cyborg.launch-buttons': '^1' } },
+    manifest: {
+      id: 'probe',
+      version: '1.0.0',
+      engines: { cyborg: '^1' },
+      consumes: { 'cyborg.session-bar': '^1', 'cyborg.agent-tool': '^1' },
+      optional: { 'cyborg.prompts': '^1', 'cyborg.launch-buttons': '^1', 'cyborg.tree-actions': '^1' },
+      // Как у `files`: поставщик пунктов дерева проверяет, что корень строки открыт самому вызывающему.
+      permissions: { 'fs.read': ['workspace'] },
+    },
     module: {
       activate(ctx) {
         probe = ctx;
@@ -105,9 +121,10 @@ export async function rig(options: RigOptions = {}) {
   };
   const kernel = await startKernel({
     plugins: [home, ...neighbours(fake, listeners, options.lookup !== false), probePlugin, ...(options.extra ?? [])],
-    os: { dataDir },
+    os: { dataDir, ...options.os },
     // Настоящему `projects` нужны разделы config и state.
-    ...(options.bundled && { load: { bundled: [...options.bundled] }, config: memoryStore().store, state: memoryStore().store }),
+    ...(options.bundled && { config: memoryStore().store, state: memoryStore().store }),
+    load: { ...options.load, ...(options.bundled && { bundled: [...options.bundled] }) },
   });
   await kernel.waitForJournal({ kind: 'activated', pluginId: 'command-buttons' });
   await until('probe', () => probe !== undefined && probe.contracts.all('cyborg.session-bar', 1).length === 1);

@@ -110,6 +110,8 @@ export interface SpawnMsg extends AgentExtra {
   selected: number;
   branch: string;
   prompt?: string;
+  model?: string;
+  effort?: string;
   origin: 'tool' | 'human';
   keep: boolean;
   spawnedBy?: number;
@@ -122,6 +124,9 @@ export interface SpawnMsg extends AgentExtra {
 }
 
 export interface SessionMeta {
+  /** Модель и effort запуска: wake продолжает разговор на них же. */
+  model?: string;
+  effort?: string;
   sid: string;
   /** Локальные репозитории проекта, выбранный первым. */
   dirs: string[];

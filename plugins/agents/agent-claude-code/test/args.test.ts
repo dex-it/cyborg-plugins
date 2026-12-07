@@ -11,6 +11,12 @@ const FRAGMENT = 'изоляция';
 const request = { sessionId: 'a', cwd: '/w' } as const;
 
 describe('FR-9002: порядок аргументов запуска', () => {
+  it('claudeArgs: --model и --effort первыми, значение вне списка отвергается', () => {
+    assert.deepEqual(claudeArgs({ ...request, model: 'opus', effort: 'high', prompt: 'P' }), ['--model', 'opus', '--effort', 'high', 'P']);
+    assert.throws(() => claudeArgs({ ...request, model: '--x' }), /model - одно из/);
+    assert.throws(() => claudeArgs({ ...request, effort: 'huge' }), /effort - одно из/);
+  });
+
   it('claudeArgs: --resume с id стоит до --add-dir', () => {
     assert.deepEqual(claudeArgs({ ...request, extraDirs: ['/b'], resumeId: ID_A, promptFragments: [FRAGMENT] }), ['--resume', ID_A, '--append-system-prompt', FRAGMENT, '--add-dir', '/b']);
   });
@@ -61,7 +67,7 @@ describe('id сессии', () => {
 describe('запуск как в Cyborg: оболочка входа, --settings, окружение', () => {
   it('launch: $SHELL -lc с закреплённым скриптом, порядок аргументов, файлы по id сессии без pid', async () => {
     await using r = await rig();
-    assert.deepEqual(await r.agent.facts(), { id: 'claude-code', title: 'Claude Code', found: true, version: '2.1.314', capabilities: { resume: true, history: true, events: true } });
+    assert.deepEqual(await r.agent.facts(), { id: 'claude-code', title: 'Claude Code', found: true, version: '2.1.314', capabilities: { resume: true, history: true, events: true, models: ['haiku', 'sonnet', 'opus', 'fable'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], input: true } });
     const spec = await r.agent.launch({ sessionId: 'a1', cwd: '/w', resumeId: 'r-1', promptFragments: ['изоляция', 'кнопки'], prompt: 'привет', extraDirs: ['/x', '/y'] });
     assert.deepEqual({ ...spec, args: bare(spec.args) }, {
       program: '$SHELL',
@@ -127,7 +133,10 @@ describe('запуск как в Cyborg: оболочка входа, --settings
   it('claude-hooks-<хеш>.json лежит в данных плагина, события сессии - в sessions/<id>.jsonl; ended убирает файл сессии', async () => {
     await using r = await rig();
     const hooks = JSON.parse(await readFile(settingsFile(r.data), 'utf8')) as { hooks: Record<string, { matcher?: string; hooks: { command: string }[] }[]> };
-    assert.deepEqual(Object.keys(hooks.hooks), ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'Notification']);
+    assert.deepEqual(Object.keys(hooks.hooks), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStop', 'Stop', 'Notification']);
+    assert.equal(hooks.hooks.PreToolUse?.[0]?.matcher, '*');
+    // Код 2 у PreToolUse запретил бы вызов: команда выходит с нулём и при недоступном файле.
+    assert.equal(hooks.hooks.PreToolUse?.[0]?.hooks[0]?.command, '{ cat; echo; } >> "$CYBORG_EVENTS" || true');
     assert.equal(hooks.hooks.PostToolUse?.[0]?.matcher, '*');
     assert.equal(hooks.hooks.PostToolUseFailure?.[0]?.matcher, '*');
     assert.equal(hooks.hooks.Stop?.[0]?.hooks[0]?.command, '{ cat; echo; } >> "$CYBORG_EVENTS" || true');

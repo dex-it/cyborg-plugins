@@ -70,6 +70,7 @@ export function mountButtons(root: HTMLElement, ctx: UiContext): Disposable {
       workspaceInfo: () => Promise.resolve({ file: '' }),
       saveButtons: (request) => run('command-buttons.buttons-save', request),
       confirm: (message) => run('command-buttons.confirm', message),
+      actionsApproved: (texts) => run('command-buttons.actions-approved', texts),
     },
     saved: () => undefined,
     rendered: () => report(),

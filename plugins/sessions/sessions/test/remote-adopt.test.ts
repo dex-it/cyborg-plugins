@@ -30,7 +30,7 @@ test('adoptRemote: токен демона принят вместо выдан�
   await adopt(r)(sessionId, { host: 'dev1', sid: SID, token: TOKEN });
   assert.equal((await rawCall(mcp, mcp.token, 'tools/list')).status, 401, 'выданный токен отозван');
   const tools = ((await rawCall(mcp, TOKEN, 'tools/list')).json.result.tools as { name: string }[]).map((t) => t.name).toSorted();
-  assert.deepEqual(tools, ['list_sessions', 'report_done', 'send_to_session'], 'открывать и закрывать сессии на этой машине удалённая не может');
+  assert.deepEqual(tools, ['list_sessions', 'report_done', 'send_to_session', 'set_task'], 'открывать и закрывать сессии на этой машине удалённая не может');
   const list = JSON.parse((await rawCall(mcp, TOKEN, 'tools/call', { name: 'list_sessions', arguments: {} })).json.result.content[0].text) as { self?: boolean; host?: string }[];
   assert.equal(list.find((p) => p.self)?.host, 'dev1');
   const refused = await rawCall(mcp, TOKEN, 'tools/call', { name: 'open_session', arguments: { repo: r.repoA, prompt: 'p' } });

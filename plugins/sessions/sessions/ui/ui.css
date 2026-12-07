@@ -82,6 +82,25 @@
   background: var(--cy-border);
 }
 
+/* Окружение сессии устарело (FR-21016): кнопка перезапуска; у вкладки, которую ведёт вызвавшая, - только знак у названия. */
+.tab .env-restart {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: #f59e0b;
+  cursor: pointer;
+}
+
+.tab .env-restart[hidden] {
+  display: none;
+}
+
+.tab.env-locked .label::after {
+  content: ' ↻';
+  color: #f59e0b;
+}
+
 @keyframes pulse {
   50% {
     opacity: 0.35;

@@ -9,6 +9,10 @@ export const STOP_QUIET_MS = 30_000;
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 const isToolEvent = (name: string | undefined): boolean => name === 'PostToolUse' || name === 'PostToolUseFailure';
+/** Начало запроса в событии `prompt`: не длиннее этого (cyborg.agent 1.2). */
+const MAX_PROMPT = 2000;
+// Вызовы-контейнеры сами человека не спрашивают, а вызовы внутри них дают свои PreToolUse.
+const CONTAINER_TOOLS: ReadonlySet<string> = new Set(['REPL', 'Poll', 'Agent', 'Task']);
 
 /** Событие хука Claude Code, как оно лежит в файле сессии. */
 export interface HookEvent {
@@ -16,6 +20,8 @@ export interface HookEvent {
   session_id?: string;
   cwd?: string;
   tool_name?: string;
+  tool_use_id?: string;
+  prompt?: string;
   notification_type?: string;
   last_assistant_message?: string;
   agent_id?: string;
@@ -47,7 +53,7 @@ export function translate(hook: HookEvent, cwd: string | undefined): AgentEvent[
   const out: AgentEvent[] = hook.cwd && hook.cwd !== cwd ? [{ type: 'cwd', cwd: hook.cwd }] : [];
   const name = hook.hook_event_name;
   if (name === 'UserPromptSubmit') {
-    out.push({ type: 'prompt' });
+    out.push({ type: 'prompt', ...(typeof hook.prompt === 'string' && { text: hook.prompt.slice(0, MAX_PROMPT) }) });
   } else if (name === 'SessionStart') {
     if (typeof hook.session_id === 'string' && SESSION_ID.test(hook.session_id)) out.push({ type: 'session', resumeId: hook.session_id });
   } else if (name === 'Stop') {
@@ -60,6 +66,58 @@ export function translate(hook: HookEvent, cwd: string | undefined): AgentEvent[
     out.push({ type: 'activity', ...(typeof hook.tool_name === 'string' && { tool: hook.tool_name }) });
   }
   return out;
+}
+
+export interface RemoteGate {
+  note(hook: HookEvent): void;
+  open(): boolean;
+}
+
+/**
+ * Правило удалённой вкладки (FR-15007, D-25 ai-cyborg): ввод - только между ходами, в том числе в паузе до фоновой задачи или пробуждения (события идут
+ * по ssh с задержкой, и посреди хода ей не пишут). Открытый вызов фонового субагента держит ввод, как у локальной: его запрос разрешения - в том же TUI.
+ */
+export function remoteGate(): RemoteGate {
+  let started = false;
+  let busy = false;
+  let asking = false;
+  /** id вызова -> субагент; пустая строка - главная модель. */
+  const calls = new Map<string, string>();
+  const drop = (agent: string): void => {
+    for (const [id, owner] of calls) if (owner === agent) calls.delete(id);
+  };
+  return {
+    note(hook) {
+      const name = hook.hook_event_name;
+      const agent = hook.agent_id ?? '';
+      const call = hook.tool_use_id ?? `?${agent}`;
+      if (name === 'Notification') {
+        if (hook.notification_type === 'idle_prompt') {
+          busy = asking = false;
+          calls.clear();
+        } else if (WAITING.has(hook.notification_type ?? '')) asking = true;
+        return;
+      }
+      if (name === undefined) return;
+      started = true;
+      if (name === 'SessionStart') asking = false;
+      else if (name === 'UserPromptSubmit') {
+        busy = true;
+        asking = false;
+      } else if (name === 'PreToolUse' || isToolEvent(name)) {
+        asking = false;
+        if (!agent) busy = true;
+        if (isToolEvent(name)) calls.delete(call);
+        else if (!CONTAINER_TOOLS.has(hook.tool_name ?? '')) calls.set(call, agent);
+      } else if (name === 'SubagentStop') drop(agent);
+      else if (name === 'Stop') {
+        busy = asking = false;
+        if ((hook.background_tasks?.length ?? 0) === 0) calls.clear();
+        else drop('');
+      }
+    },
+    open: () => started && !busy && !asking && calls.size === 0,
+  };
 }
 
 export interface QuietStop {

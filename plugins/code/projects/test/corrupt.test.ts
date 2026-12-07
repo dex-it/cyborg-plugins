@@ -147,7 +147,7 @@ describe('повреждённый файл воркспейса', () => {
       try {
         assert.deepEqual(o.kernel.active, ['reader']);
         const refusal = o.kernel.journal.find((e) => e.kind === 'config' && e.pluginId === 'projects');
-        assert.ok(refusal && 'result' in refusal && refusal.result.status === 'invalid', 'причина отказа не записана в журнал');
+        assert.ok(refusal?.kind === 'config' && refusal.result.status === 'invalid', 'причина отказа не записана в журнал');
         assert.equal(await o.kernel.run('reader.ping'), 'pong');
         assert.equal(await readFile(o.file, 'utf8'), text, 'файл не переписан');
       } finally {

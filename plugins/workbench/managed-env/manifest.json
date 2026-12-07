@@ -1,0 +1,93 @@
+{
+  "$schema": "../../../node_modules/@cyborg-harness/contracts/manifest.schema.json",
+  "id": "managed-env",
+  "version": "1.0.0",
+  "engines": {
+    "cyborg": "^1"
+  },
+  "provides": {
+    "cyborg.env": "1.0"
+  },
+  "commands": {
+    "managed-env.open": {},
+    "managed-env.view": {},
+    "managed-env.names": {},
+    "managed-env.save": {
+      "args": [
+        "array"
+      ]
+    },
+    "managed-env.select": {
+      "args": [
+        "string",
+        "string"
+      ]
+    },
+    "managed-env.unset": {
+      "args": [
+        "string"
+      ]
+    },
+    "managed-env.untouch": {
+      "args": [
+        "string"
+      ]
+    },
+    "managed-env.remove": {
+      "args": [
+        "string"
+      ]
+    },
+    "managed-env.cancel": {
+      "args": [
+        "string"
+      ]
+    },
+    "managed-env.reveal": {
+      "args": [
+        "string"
+      ]
+    },
+    "managed-env.failure-output": {
+      "args": [
+        "string"
+      ]
+    }
+  },
+  "permissions": {
+    "env.layer": true,
+    "process": [
+      {
+        "program": "/bin/sh",
+        "args": [
+          "-c"
+        ],
+        "env": [
+          "PATH",
+          "SHELL"
+        ]
+      }
+    ]
+  },
+  "contributes": {
+    "menus": [
+      {
+        "id": "env",
+        "menu": "workspace",
+        "title": "Окружение…",
+        "command": "managed-env.open",
+        "order": 405,
+        "accelerator": "CmdOrCtrl+Shift+E"
+      }
+    ]
+  },
+  "ui": {
+    "views": {
+      "env": {
+        "module": "./ui/env.js",
+        "area": "modal",
+        "title": "Окружение"
+      }
+    }
+  }
+}
