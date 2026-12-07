@@ -1,7 +1,7 @@
 import type { AskDialog, PluginContext } from '@cyborg-harness/contracts';
 import type {} from '@cyborg-plugins/contracts';
 import type { RunHost, TempFile } from './run-file.ts';
-import { NO_OVERLAY, terminalOrder, warningText, type EnvOverlay, type RunWarning } from './run-text.ts';
+import { commandText, NO_OVERLAY, terminalOrder, warningText, type CommandWarning, type EnvOverlay, type RunWarning } from './run-text.ts';
 import { cleanPath } from './text.ts';
 
 // Привязка запуска файла к шлюзу ядра. Программы, которые плагин вправе запускать, названы в манифесте; здесь - постоянные тексты их скриптов (тест сверяет их с манифестом).
@@ -150,23 +150,30 @@ export function hostOf(ctx: PluginContext, platform: string = process.platform):
       if ('e' in early) return { error: early.e };
       return early.r.code === 0 ? {} : { error: firstLine(early.r.stderr) || `${program} завершился с кодом ${String(early.r.code)}` };
     },
+    async confirmCommand(warning: CommandWarning) {
+      return ask(commandText(warning));
+    },
     async confirm(warning: RunWarning) {
-      const { message, detail } = warningText(warning);
-      // Окно ядра держит до 4000 символов: обрезанный текст скрыл бы часть команды, а человек одобряет именно её - в таком случае запуска нет.
-      if (detail.length > MAX_DIALOG_TEXT) throw new Error('Путь или команда слишком длинные, чтобы показать их целиком в окне подтверждения: запуск отменён');
-      const spec: AskDialog = {
-        kind: 'ask',
-        title: message,
-        message: detail,
-        // Первой стоит «Отмена»: она же ответ по Escape (`undefined`), единственный путь к запуску - «Запустить».
-        buttons: [
-          { id: 'cancel', label: 'Отмена' },
-          { id: 'run', label: 'Запустить' },
-        ],
-      };
-      return (await ctx.dialogs.show(spec)) === 'run';
+      return ask(warningText(warning));
     },
   };
+
+  /** Вопрос «Запустить?»; окна нет - `show` отклоняется или отвечает ничем, и запуска нет. */
+  async function ask({ message, detail }: { message: string; detail: string }): Promise<boolean> {
+    // Окно ядра держит до 4000 символов: обрезанный текст скрыл бы часть команды, а человек одобряет именно её - в таком случае запуска нет.
+    if (detail.length > MAX_DIALOG_TEXT) throw new Error('Путь или команда слишком длинные, чтобы показать их целиком в окне подтверждения: запуск отменён');
+    const spec: AskDialog = {
+      kind: 'ask',
+      title: message,
+      message: detail,
+      // Первой стоит «Отмена»: она же ответ по Escape (`undefined`), единственный путь к запуску - «Запустить».
+      buttons: [
+        { id: 'cancel', label: 'Отмена' },
+        { id: 'run', label: 'Запустить' },
+      ],
+    };
+    return (await ctx.dialogs.show(spec)) === 'run';
+  }
 }
 
 /** Окно «Файл не запущен» с причиной (FR-18008). */

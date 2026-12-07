@@ -8,7 +8,7 @@ import type { RunHost } from '../run-file.ts';
 import type { RunApprovals } from '../run-approvals.ts';
 import type { ApprovalFile } from '../run-approvals.ts';
 import { TEMP_SCRIPT, TEMP_TAG } from '../run-host.ts';
-import type { EnvOverlay, RunWarning } from '../run-text.ts';
+import type { CommandWarning, EnvOverlay, RunWarning } from '../run-text.ts';
 import { cleanPath } from '../text.ts';
 
 export const isRoot = process.getuid?.() === 0;
@@ -25,6 +25,8 @@ export interface NodeHostOptions {
 
 export interface NodeHost extends RunHost {
   readonly confirms: RunWarning[];
+  /** Вопросы о запуске по просьбе плагина; отвечает тот же `answer`. */
+  readonly commands: CommandWarning[];
   readonly launches: { program: string; args: readonly string[]; cwd: string }[];
   /** Что ответить на вопрос; функция может изменить файл «пока человек решает». */
   answer: boolean | (() => boolean | Promise<boolean>);
@@ -42,6 +44,7 @@ export function nodeHost(options: NodeHostOptions): NodeHost {
   const host: NodeHost = {
     platform: options.platform ?? 'linux',
     confirms: [],
+    commands: [],
     launches: [],
     answer: true,
     launchResult: {},
@@ -114,6 +117,10 @@ export function nodeHost(options: NodeHostOptions): NodeHost {
     async launch(program, args, cwd) {
       host.launches.push({ program, args, cwd });
       return host.launchResult;
+    },
+    async confirmCommand(warning) {
+      host.commands.push(warning);
+      return typeof host.answer === 'function' ? host.answer() : host.answer;
     },
     async confirm(warning) {
       host.confirms.push(warning);

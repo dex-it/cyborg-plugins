@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { RunApprovals } from '../run-approvals.ts';
 import { createRunner } from '../run-file.ts';
 import { managedOverlay, sweepTemp, TEMP_DIR, TEMP_TTL_MS } from '../run-host.ts';
-import { envFileText, MAC_SCRIPT, noTerminalMessage, RUN_SCRIPT, shQuote, terminalLaunch, terminalOrder, TERMINALS } from '../run-text.ts';
+import { envFileText, MAC_SCRIPT, noTerminalMessage, RUN_SCRIPT, shQuote, terminalLaunch, terminalOrder, TERMINALS, commandText, visible } from '../run-text.ts';
 import { createTerminal } from '../terminal.ts';
 import { fileStore, nodeHost, type NodeHost } from './run-kit.ts';
 
@@ -143,6 +143,106 @@ describe('cyborg.terminal: команда действия в окне терм�
       assert.ok('error' in (await terminal.run(bad as never)), JSON.stringify(bad));
     assert.ok('error' in (await terminal.run({ argv: ['ls'], cwd: path.join(base, 'gone') })));
     assert.deepEqual(host.launches, []);
+  });
+});
+
+describe('cyborg.terminal: подтверждение человека перед каждым запуском', () => {
+  const overlay = { set: { ENVT_SECRET: 'tok-value' }, unset: ['ENVT_GONE'] };
+  const nothingStarted = (host: NodeHost): void => {
+    assert.deepEqual(host.launches, []);
+    assert.deepEqual(host.temps, []);
+    assert.deepEqual(listAll(envDir), []);
+  };
+
+  for (const platform of ['linux', 'darwin'] as const) {
+    it(`${platform}: отказ человека - не запущено и на диске ничего`, async () => {
+      const host = hostFor(platform);
+      host.managed = overlay;
+      host.answer = false;
+      assert.deepEqual(await createTerminal(host).run({ argv: ['true'], cwd: mkdir('repo') }), { error: 'Команда не запущена: запуск не подтверждён' });
+      assert.equal(host.commands.length, 1);
+      nothingStarted(host);
+    });
+  }
+
+  it('окна нет: вопрос отклонён - не запущено; ответ не «да» (undefined) - не запущено', async () => {
+    const host = hostFor('linux');
+    host.answer = () => Promise.reject(new Error('окна нет'));
+    assert.deepEqual(await createTerminal(host).run({ argv: ['true'], cwd: mkdir('repo') }), { error: 'Команда не запущена: окна нет' });
+    host.answer = () => undefined as unknown as boolean;
+    assert.ok('error' in (await createTerminal(host).run({ argv: ['true'], cwd: mkdir('repo') })));
+    nothingStarted(host);
+  });
+
+  it('вопрос задаётся каждый раз, и в нём программа, аргументы, каталог и имена переменных без значений', async () => {
+    const root = mkdir('repo');
+    const host = hostFor('linux');
+    host.managed = overlay;
+    const terminal = createTerminal(host);
+    await terminal.run({ argv: ['git', 'push', '--force'], cwd: root });
+    await terminal.run({ argv: ['git', 'push', '--force'], cwd: root });
+    assert.equal(host.commands.length, 2);
+    assert.deepEqual(host.commands[0], { argv: ['git', 'push', '--force'], cwd: root, set: ['ENVT_SECRET'], unset: ['ENVT_GONE'] });
+    const { detail } = commandText(host.commands[0] as never);
+    for (const part of ['Программа: "git"', '1: "push"', '2: "--force"', `Каталог: "${root}"`, 'Добавляемые переменные: ENVT_SECRET', 'Снимаемые переменные: ENVT_GONE']) assert.ok(detail.includes(part), part);
+    assert.equal(detail.includes('tok-value'), false);
+  });
+
+  it('запускается ровно показанное: запрос и набор переменных, изменённые во время вопроса, не действуют', async () => {
+    const root = mkdir('repo');
+    const host = hostFor('linux');
+    host.managed = overlay;
+    const argv = ['echo', 'shown'];
+    host.answer = () => {
+      argv[1] = 'swapped';
+      host.managed = { set: { LATE: '1' }, unset: [] };
+      return true;
+    };
+    assert.deepEqual(await createTerminal(host).run({ argv, cwd: root }), { ok: true });
+    assert.deepEqual(last(host).args.slice(-2), ['echo', 'shown']);
+    const text = fs.readFileSync(host.temps[0] as string, 'utf8');
+    assert.ok(text.includes('ENVT_SECRET') && !text.includes('LATE'), text);
+  });
+
+  it('каталог подменён ссылкой, пока человек решал, - не запущено', async () => {
+    const root = mkdir('repo');
+    const other = mkdir('other');
+    const host = hostFor('linux');
+    host.answer = () => {
+      fs.rmSync(root, { recursive: true });
+      fs.symlinkSync(other, root);
+      return true;
+    };
+    assert.deepEqual(await createTerminal(host).run({ argv: ['true'], cwd: root }), { error: 'Каталог изменился, пока вы решали: запуск отменён' });
+    nothingStarted(host);
+  });
+
+  it('управляющие, невидимые и переставляющие символы показаны кодами; кавычка, черта и пробел за пробелом не сливаются', () => {
+    assert.equal(visible('a\nb\u001b[31m'), '"a\\u{a}b\\u{1b}[31m"');
+    assert.equal(visible('x\u202egpj.sh\u200b\u00a0\ufeff\u3164'), '"x\\u{202e}gpj.sh\\u{200b}\\u{a0}\\u{feff}\\u{3164}"');
+    assert.equal(visible('a  "b" \\u{a}'), '"a \\u{20}\\"b\\" \\\\u{a}"');
+    assert.equal(visible('обычный текст'), '"обычный текст"');
+    const { detail } = commandText({ argv: ['sh', 'a\nКаталог: "/safe"'], cwd: '/real', set: [], unset: [] });
+    assert.equal(detail.split('\n').filter((line) => line.startsWith('Каталог:')).length, 1, 'аргумент не подделывает строку окна');
+  });
+
+  it('runFile по контракту: прежнее одобрение кнопки не действует и новое не пишется; отказ - не запущено', async () => {
+    const file = path.join(base, 'a.sh');
+    fs.writeFileSync(file, 'echo hi\n');
+    let writes = 0;
+    const approvals = new RunApprovals(fileStore(path.join(base, 'approvals.json'), () => void writes++), () => undefined);
+    const host = hostFor('linux');
+    const runner = createRunner(host);
+    assert.deepEqual(await runner.run(file, approvals), { ok: true });
+    host.answer = false;
+    assert.deepEqual(await runner.run(file, approvals, true), { cancelled: true });
+    assert.equal(host.launches.length, 1);
+    host.answer = true;
+    assert.deepEqual(await runner.run(file, approvals, true), { ok: true });
+    assert.deepEqual(await runner.run(file, approvals, true), { ok: true });
+    assert.equal(host.commands.length, 3);
+    assert.deepEqual(host.commands[0]?.argv, ['bash', file]);
+    assert.equal(writes, 1, 'одобрение записано только кнопкой');
   });
 });
 
