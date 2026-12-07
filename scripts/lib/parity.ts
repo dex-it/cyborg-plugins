@@ -32,6 +32,8 @@ export interface Row {
   probe?: string;
   /** Для статуса `allowlist`: причина расхождения и ссылка на решение. */
   reason?: string;
+  /** Коммит ai-cyborg, где появилось описанное строкой, если он позже якоря (решение 10 в D-00): с кодом якоря такая строка не сверяется. */
+  since?: string;
 }
 
 export interface Feature {
@@ -46,7 +48,7 @@ export interface Matrix {
   rows: Row[];
 }
 
-const ROW_KEYS = ['id', 'kind', 'owner', 'task', 'status', 'feature', 'title', 'type', 'family', 'probe', 'reason'];
+const ROW_KEYS = ['id', 'kind', 'owner', 'task', 'status', 'feature', 'title', 'type', 'family', 'probe', 'reason', 'since'];
 const TASK = /^(?:[A-Z]{1,2}-\d{2}|-)$/;
 
 export function loadMatrix(root: string, problems: Problem[]): Matrix | undefined {
@@ -102,6 +104,7 @@ export function validateMatrix(matrix: Matrix, owners: ReadonlySet<string>, prob
     if (r.kind === 'requirement' && (!r.feature || !matrix.features[r.feature])) problems.push({ where: at, message: 'требование без известной фичи' });
     if (r.kind === 'channel' && r.type !== 'handle' && r.type !== 'on') problems.push({ where: at, message: 'у канала type - handle или on' });
     if (r.kind === 'data' && !r.probe) problems.push({ where: at, message: 'у файла данных нужен probe' });
+    if (r.since !== undefined && !/^[0-9a-f]{7,40}$/.test(r.since)) problems.push({ where: at, message: 'since - коммит ai-cyborg (7-40 знаков 0-9a-f)' });
   }
   for (const [name, f] of Object.entries(matrix.features)) {
     for (const s of f.scenarios) if (!/^S\d+$/.test(s)) problems.push({ where: `${where}: features.${name}`, message: `сценарий «${s}» вида S12` });
@@ -183,7 +186,8 @@ export function compareMatrix(matrix: Matrix, code: Extracted): Diff {
   const compareSet = (kind: Kind, label: string, have: ReadonlySet<string>, pick: (r: Row) => boolean = () => true): void => {
     const inMatrix = new Set(rows(kind).filter(pick).map((r) => r.id));
     for (const id of [...have].sort()) if (!inMatrix.has(id)) diff.missing.push(`${label} ${id}`);
-    for (const id of [...inMatrix].sort()) if (!have.has(id)) diff.stale.push(`${label} ${id}`);
+    // Строка после якоря (`since`) в коде якоря и не должна находиться; в коде новее она не считается пропущенной.
+    for (const r of rows(kind).filter(pick).sort((a, b) => a.id.localeCompare(b.id))) if (r.since === undefined && !have.has(r.id)) diff.stale.push(`${label} ${r.id}`);
   };
   compareSet('requirement', 'требование', new Set(code.requirements.keys()));
   compareSet('channel', 'канал', new Set(code.channels.keys()));
@@ -191,15 +195,15 @@ export function compareMatrix(matrix: Matrix, code: Extracted): Diff {
   compareSet('storage', 'ключ хранилища', code.storageKeys, (r) => !r.family);
   compareSet('storage', 'семейство ключей', code.storageFamilies, (r) => r.family === true);
   compareSet('dialog', 'диалог', code.dialogs);
-  for (const r of rows('channel')) {
+  for (const r of rows('channel').filter((x) => x.since === undefined)) {
     const type = code.channels.get(r.id);
     if (type !== undefined && type !== r.type) diff.mismatched.push(`канал ${r.id}: в матрице ${String(r.type)}, в коде ${type}`);
   }
-  for (const r of rows('requirement')) {
+  for (const r of rows('requirement').filter((x) => x.since === undefined)) {
     const found = code.requirements.get(r.id);
     if (found && found.feature !== r.feature) diff.mismatched.push(`требование ${r.id}: в матрице фича ${String(r.feature)}, в коде ${found.feature}`);
   }
-  for (const r of rows('data')) if (r.probe && !code.haystack.includes(r.probe)) diff.stale.push(`файл данных ${r.id}: в коде нет «${r.probe}»`);
+  for (const r of rows('data')) if (r.since === undefined && r.probe && !code.haystack.includes(r.probe)) diff.stale.push(`файл данных ${r.id}: в коде нет «${r.probe}»`);
   return diff;
 }
 

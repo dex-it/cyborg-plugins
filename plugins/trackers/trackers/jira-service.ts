@@ -41,7 +41,7 @@ export type JiraRunner = (cmd: 'jira', args: readonly string[], signal?: AbortSi
 /** Что сервису нужно от плагина: запуск `jira` и настройки Jira проекта (`undefined` - проекта нет или Jira у него не настроена). */
 export interface JiraDeps {
   readonly run: JiraRunner;
-  readonly settings: (projectId: string) => JiraSettings | undefined;
+  readonly settings: (projectId: string) => JiraSettings | undefined | Promise<JiraSettings | undefined>;
 }
 
 interface Refusal {
@@ -98,7 +98,7 @@ export class JiraService {
   }
 
   async list(projectId: string, recheck: boolean): Promise<JiraListResult> {
-    const settings = this.settings(projectId);
+    const settings = await this.settings(projectId);
     if (!settings?.enabled) return { issues: [], truncated: false, problem: 'error', error: 'Jira выключена в свойствах проекта' };
     if (recheck) this.blocked = null;
     if (this.blocked) return { issues: [], truncated: false, ...this.blocked };
@@ -195,17 +195,17 @@ export class JiraService {
   }
 
   /** Ключ задачи проекта, пришедшей в последнем списке; иначе null и причина. */
-  private known(projectId: string, key: unknown): { project: string } | string {
+  private async known(projectId: string, key: unknown): Promise<{ project: string } | string> {
     if (typeof key !== 'string' || !KEY_RE.test(key)) return 'Некорректный ключ задачи';
     if (!this.seen.get(projectId)?.has(key)) return 'Задачи нет в списке проекта: обновите список';
     // `-p` - проект самой задачи, если он выбран в настройках (задачи одного списка могут быть из разных проектов); иначе без `-p`.
     const prefix = key.slice(0, key.lastIndexOf('-'));
-    const chosen = this.settings(projectId)?.projects ?? [];
+    const chosen = (await this.settings(projectId))?.projects ?? [];
     return { project: chosen.includes(prefix) ? prefix : '' };
   }
 
   async details(projectId: string, key: unknown): Promise<JiraDetailsResult> {
-    const known = this.known(projectId, key);
+    const known = await this.known(projectId, key);
     if (typeof known === 'string') return { problem: 'error', error: known };
     const res = await this.run('jira', jiraViewArgs(key as string, known.project));
     const lost = launchFailure(res);
@@ -227,7 +227,7 @@ export class JiraService {
 
   /** Адрес задачи в браузере, как его печатает `jira open --no-browser`; принимается только http(s). */
   async url(projectId: string, key: unknown): Promise<JiraUrlResult> {
-    const known = this.known(projectId, key);
+    const known = await this.known(projectId, key);
     if (typeof known === 'string') return { error: known };
     const res = await this.run('jira', jiraOpenArgs(key as string, known.project));
     const lost = launchFailure(res);

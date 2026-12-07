@@ -3,7 +3,7 @@
 // Вид строится на `UiContext` поверх настоящего ядра: команды - `kernel.runOwn`, закрытие окна - `kernel.closeModal`; DOM подменён (test/dom.ts).
 
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { PluginContext, UiContext } from '@cyborg-harness/contracts';
@@ -192,7 +192,10 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     throw new Error(`${String(error)}\n${JSON.stringify(kernel.journal.filter((e) => e.kind !== 'activated'))}`);
   }
   const repos = [...(options.repos ?? []), plain];
+  const clean = repos.map((r) => path.join(r, '.cyborg')).filter((dir) => !existsSync(dir));
   await run('projects.save', { projects: [{ id: 'p1', name: 'Проект', description: '', repos }], lastProjectId: 'p1' });
+  // `projects` записывает новый проект в `.cyborg/project.json` главного репозитория (T-20); тесты поиска проверяют содержимое репозитория без этого файла.
+  for (const dir of clean) rmSync(dir, { recursive: true, force: true });
   await kernel.refreshMenus();
   return {
     kernel,

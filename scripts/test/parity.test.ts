@@ -99,6 +99,11 @@ describe('матрица паритета: правила данных', () => {
     assert.match(t, /у файла данных нужен probe/);
   });
 
+  it('since - коммит, позже якоря', () => {
+    assert.equal(validate(matrix([{ ...ROWS[0], since: '0406ec7' } as Row])), '');
+    assert.match(validate(matrix([{ ...ROWS[0], since: 'вчера' } as Row])), /since - коммит ai-cyborg/);
+  });
+
   it('allowlist с причиной допустим', () => {
     assert.equal(validate(matrix([{ ...ROWS[0], status: 'allowlist', reason: 'Кнопки от модели: D-00, источник другой' } as Row])), '');
   });
@@ -127,6 +132,17 @@ describe('матрица паритета: извлечение и сравне�
   it('матрица, совпавшая с кодом, - без расхождений', () => {
     using ai = makeRepo(AI);
     assert.deepEqual(compareMatrix(matrix(), extractSource(ai.root)), { missing: [], stale: [], mismatched: [] });
+  });
+
+  it('строка после якоря (since) в коде якоря не ищется, а в коде новее не считается пропущенной', () => {
+    const late: Row[] = [
+      { id: 'late:channel', kind: 'channel', type: 'handle', owner: 'core', task: '-', status: 'ported', since: '0406ec7' },
+      { id: '.cyborg/new.json', kind: 'data', probe: 'new.json', owner: 'projects', task: 'T-20', status: 'ported', since: '0406ec7' },
+    ];
+    using anchor = makeRepo(AI);
+    assert.deepEqual(compareMatrix(matrix([...ROWS, ...late]), extractSource(anchor.root)), { missing: [], stale: [], mismatched: [] });
+    using newer = makeRepo({ ...AI, 'src/main/late.ts': "ipcMain.handle('late:channel', () => 1);\n" });
+    assert.deepEqual(compareMatrix(matrix([...ROWS, ...late]), extractSource(newer.root)).missing, []);
   });
 
   it('новое в коде, исчезнувшее, несовпавший вид канала и фича, переименованный файл данных', () => {

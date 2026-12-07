@@ -34,8 +34,8 @@ export function activateStatusPart(env: TrackersEnv): StatusPart {
     async project(): Promise<StatusProject | null> {
       const selected = await env.projects()?.selected();
       if (!selected) return null;
-      const jira = settings.jiraOf(selected.id);
-      return { id: selected.id, name: selected.name, repos: selected.repos, trackers: settings.of(selected.id), jira: { enabled: jira?.enabled === true } };
+      const jira = await settings.jiraOf(selected.id);
+      return { id: selected.id, name: selected.name, repos: selected.repos, trackers: await settings.of(selected.id), jira: { enabled: jira?.enabled === true } };
     },
     async sessionKeys(project): Promise<ReadonlySet<string>> {
       const sessions = env.sessions();

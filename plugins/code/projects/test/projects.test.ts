@@ -15,7 +15,7 @@ describe('плагин projects', () => {
   it('проверка состава: манифест, файлы, правило импортов - без замечаний; права названы', async () => {
     const report = await checkPlugin(home, { ignore: ['dist'], declarationPackages: ['@cyborg-plugins/contracts'] });
     assert.deepEqual(report.problems, []);
-    assert.deepEqual(report.permissions.map((p) => p.trim()).sort(), ['читает файлы: выбранное человеком в диалоге', 'задаёт корни проектов, доступные другим плагинам'].sort());
+    assert.deepEqual(report.permissions.map((p) => p.trim()).sort(), ['читает файлы: выбранное человеком в диалоге, проекты воркспейса', 'пишет файлы: проекты воркспейса', 'задаёт корни проектов, доступные другим плагинам'].sort());
   });
 
   it('активен без отказов; пустой воркспейс - ни проектов, ни выбранного, ни замечаний', async () => {
