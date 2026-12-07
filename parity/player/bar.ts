@@ -10,10 +10,10 @@ export const PHRASES = [
   { label: 'Приберись', text: 'приберись', submit: true, hotkey: 'F4' },
 ];
 
-/** Кнопки в порядке экрана: у полосы предложенных моделью `order: 1` (`sessions/ui/ui.css`), она стоит после кнопок-команд, хотя в разметке раньше. */
+/** Кнопки в порядке экрана: кнопки-команды, предложенные моделью и настройка набора стоят на одной полосе (`sessions/ui/command-bar.ts`). */
 export function barButtons(root: HTMLElement): HTMLElement[] {
   const pane = all(root, '.pane').find((p) => !p.hidden);
-  return pane ? [...all(pane, '.command-bar:not(.suggested-bar) .command-button'), ...all(pane, '.suggested-bar .command-button')] : [];
+  return pane ? all(pane, '.command-bar .command-button') : [];
 }
 
 /** Подписи кнопок: у предложенной моделью под подписью ещё реплика, она не подпись. */
