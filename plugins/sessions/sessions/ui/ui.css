@@ -319,3 +319,19 @@
 .history-item.favorite .history-star {
   color: var(--cy-accent);
 }
+
+.tab .return {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--cy-border);
+  border-radius: var(--cy-radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.tab .return[hidden] {
+  display: none;
+}

@@ -1,6 +1,7 @@
 import type { UiContext } from '@cyborg-harness/contracts';
 import { parseFontSize } from './font-size.ts';
 import { parseBox, type Box } from './side-geometry.ts';
+import { childSlot } from './reorder.ts';
 
 // Память вида: ключи `localStorage` окна ai-cyborg (prefs.ts) переехали в `ctx.state` - состояние воркспейса, у каждого воркспейса своя.
 // Память недоступна или не записывается - настройка действует до закрытия вида (как при недоступном `localStorage`).
@@ -28,9 +29,23 @@ export function readMemory(raw: unknown): ViewMemoryData {
 }
 
 /** Порядок вкладок: сохранённый порядок для знакомых документов, новые - в конец в порядке появления. */
-export function applyOrder(saved: readonly string[], docs: readonly string[]): string[] {
-  const known = saved.filter((d) => docs.includes(d));
-  return [...known, ...docs.filter((d) => !known.includes(d))];
+export function applyOrder(saved: readonly string[], docs: readonly string[], parentOf: (doc: string) => string | undefined = () => undefined): string[] {
+  const out = saved.filter((d) => docs.includes(d));
+  const descends = (ancestor: string) => (doc: string): boolean => {
+    const seen = new Set<string>();
+    for (let up = parentOf(doc); up !== undefined && !seen.has(up); up = parentOf(up)) {
+      if (up === ancestor) return true;
+      seen.add(up);
+    }
+    return false;
+  };
+  // Новые - в порядке открытия: дочерняя встаёт справа от открывшей, остальные - в конец.
+  for (const doc of docs) {
+    if (out.includes(doc)) continue;
+    const parent = parentOf(doc);
+    out.splice(parent === undefined ? out.length : childSlot(out, parent, descends(parent)), 0, doc);
+  }
+  return out;
 }
 
 export class ViewMemory {

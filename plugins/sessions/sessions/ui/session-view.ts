@@ -59,6 +59,8 @@ export interface ViewDeps {
 interface Pane {
   readonly doc: string;
   info: TabInfo;
+  /** Кнопка «К #N в списке». */
+  back: HTMLElement;
   readonly tab: HTMLElement;
   readonly label: HTMLElement;
   readonly body: HTMLElement;
@@ -145,6 +147,11 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     pane.tab.setAttribute('aria-label', `${info.title}, ${info.previous ? 'прошлый запуск' : STATE_LABEL[info.state]}${info.reason ? `: ${info.reason}` : ''}`);
     const back = returnTarget(info.labels);
     if (back) pane.tab.setAttribute('data-return', back.label);
+    else pane.tab.removeAttribute('data-return');
+    // Возврат к строке списка (FR-1031): кнопка есть, только пока отвечает trackers.
+    pane.back.hidden = !(back && info.returnable);
+    pane.back.textContent = back?.label ?? '';
+    pane.back.title = back?.title ?? '';
   }
 
   function makePane(info: TabInfo): Pane {
@@ -156,7 +163,9 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     const close = el('span', { className: 'close', textContent: '×', title: 'Закрыть вкладку' });
     close.setAttribute('role', 'button');
     close.setAttribute('aria-label', 'Закрыть вкладку');
-    tab.append(dot, label, close);
+    const back = el('button', { className: 'return' });
+    back.hidden = true;
+    tab.append(dot, label, back, close);
     const body = el('div', { className: 'pane' });
     const host = el('div', { className: 'term-host' });
     const notice = el('div', { className: 'notice' });
@@ -164,9 +173,13 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     body.append(host, notice);
     body.style.setProperty('--session', sessionColor(info.doc));
     stage.append(body);
-    const pane: Pane = { doc: info.doc, info, tab, label, body, host, notice, term: undefined, uiTerm: undefined, attached: null, attaching: false, modes: new DecModes(), modesTimer: undefined, subscriptions: [], exitCode: undefined, tap: new ShiftTap(), appSelection: new AppSelection(), side: undefined };
+    const pane: Pane = { doc: info.doc, info, tab, label, back, body, host, notice, term: undefined, uiTerm: undefined, attached: null, attaching: false, modes: new DecModes(), modesTimer: undefined, subscriptions: [], exitCode: undefined, tap: new ShiftTap(), appSelection: new AppSelection(), side: undefined };
     bindSideQuestion(pane);
     tab.addEventListener('click', () => select(pane.doc));
+    back.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void run('sessions.return', pane.doc).catch((error: unknown) => fail('Не удалось открыть список', error));
+    });
     close.addEventListener('click', (event) => {
       (event as Event).stopPropagation();
       void closeTab(pane);
@@ -392,7 +405,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
         panes.set(info.doc, pane);
       }
     }
-    order = applyOrder(order.length ? order : memory.order, docs);
+    order = applyOrder(order.length ? order : memory.order, docs, (doc) => panes.get(doc)?.info.parent);
     strip.append(...order.map((doc) => panes.get(doc)?.tab).filter((t): t is HTMLElement => t !== undefined));
     memory.forget(docs);
     memory.setOrder(order);

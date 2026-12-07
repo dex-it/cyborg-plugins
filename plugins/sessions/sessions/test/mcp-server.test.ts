@@ -503,3 +503,11 @@ test('дочерняя открывается с нынешними репози
   assert.deepEqual(list.map((p) => p.id), [1, 2]);
   assert.ok(sessionId);
 });
+
+test('вид получает документ открывшей у дочерней вкладки', async () => {
+  await using r = await rig();
+  const parent = await human(r);
+  await parent.mcp.tool('open_session', { prompt: 'задание', repo: r.repoA });
+  const tabs = (await r.run('sessions.tabs')) as { doc: string; parent?: string }[];
+  assert.deepEqual(tabs.map((t) => t.parent), [undefined, tabs[0]?.doc]);
+});

@@ -20,6 +20,7 @@
     "sessions.active": { "args": ["string?"] },
     "sessions.tabs": {},
     "sessions.close-tab": { "args": ["string"] },
+    "sessions.return": { "args": ["string"] },
     "sessions.new-request": {},
     "sessions.font-reset": {},
     "sessions.open-path": { "args": ["string"] },

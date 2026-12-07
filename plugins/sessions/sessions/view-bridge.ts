@@ -5,7 +5,7 @@ import type { Launcher } from './launcher.ts';
 import { openablePath, webUrl } from './open-link.ts';
 import type { Registry } from './registry.ts';
 import { SessionFavorites } from './session-favorites.ts';
-import { composeTitle, type TabInfo, type TabState } from './tab-info.ts';
+import { composeTitle, returnTarget, type TabInfo, type TabState } from './tab-info.ts';
 
 // Связь главной части с видами `main` («Сессии») и `history` («Сессии проекта»): команды, которые зовёт вид, и толчки по каналу.
 // Вид ничего не хранит: вкладки, состояние и метки у главной части, вид перечитывает их командой `sessions.tabs`, когда пришёл толчок.
@@ -82,8 +82,20 @@ export function createBridge(ctx: PluginContext, registry: Registry, launcher: L
     if (before !== `${r.state}|${r.reason ?? ''}|${r.cwd ?? ''}`) nudge();
   });
 
+  /**
+   * Список задач и MR показывает плагин trackers, и его может не быть. Спрашивается пустым ключом: такой вызов ничего не открывает.
+   * Узнаётся, только когда есть кому показывать кнопку.
+   */
+  const trackersHere = (): Promise<boolean> =>
+    Promise.resolve(ctx.commands.run('trackers.tasks.reveal', '')).then(
+      () => true,
+      () => false,
+    );
+
   async function tabs(): Promise<TabInfo[]> {
     const docs = await ctx.documents.list();
+    const bound = registry.all().some((t) => returnTarget(registry.labels(t.sessionId) ?? {}) !== null);
+    const returnable = bound && (await trackersHere());
     return docs.map((doc): TabInfo => {
       const tab = registry.byDoc(doc.id);
       const data = typeof doc.data === 'object' && doc.data !== null ? (doc.data as Record<string, unknown>) : {};
@@ -102,9 +114,12 @@ export function createBridge(ctx: PluginContext, registry: Registry, launcher: L
       const labels = registry.labels(tab.sessionId) ?? {};
       const r = stateOf(tab.sessionId);
       const state: TabState = tab.handle ? r.state : 'exited';
+      const parent = typeof data.parent === 'string' ? registry.get(data.parent)?.doc : undefined;
       return {
         doc: doc.id,
         sessionId: tab.sessionId,
+        ...(parent !== undefined && { parent }),
+        ...(returnable && returnTarget(labels) !== null && { returnable: true }),
         title: composeTitle(tab.title, labels),
         agent: tab.agent,
         cwd: r.cwd ?? tab.dirs[0] ?? null,
@@ -114,6 +129,13 @@ export function createBridge(ctx: PluginContext, registry: Registry, launcher: L
         previous: false,
       };
     });
+  }
+
+  async function returnTo(doc: string): Promise<void> {
+    const tab = registry.byDoc(doc);
+    const target = tab && returnTarget(registry.labels(tab.sessionId) ?? {});
+    if (!target) throw new Error('вкладка не привязана к задаче или MR');
+    await ctx.commands.run(target.tab === 'mrs' ? 'trackers.mrs.reveal' : 'trackers.tasks.reveal', target.key);
   }
 
   async function closeTab(doc: string): Promise<void> {
@@ -148,7 +170,7 @@ export function createBridge(ctx: PluginContext, registry: Registry, launcher: L
     };
   }
 
-  registerViewCommands(ctx, launcher, { tabs, closeTab, post });
+  registerViewCommands(ctx, launcher, { tabs, closeTab, returnTo, post });
   const opened = (sessionId: string): void => {
     nudge();
     const tab = registry.get(sessionId);
@@ -181,12 +203,15 @@ function apply(r: Runtime, change: SessionChange): void {
 interface Hooks {
   tabs(): Promise<TabInfo[]>;
   closeTab(doc: string): Promise<void>;
+  /** «К #N в списке». */
+  returnTo(doc: string): Promise<void>;
   post(message: MainMessage): void;
 }
 
 /** Команды видов. Открыты только человеку (вид зовёт их как пользователь), другие плагины работают через контракт. */
 function registerViewCommands(ctx: PluginContext, launcher: Launcher, hooks: Hooks): void {
   ctx.commands.register('sessions.tabs', () => hooks.tabs());
+  ctx.commands.register('sessions.return', (doc) => hooks.returnTo(String(doc)));
   ctx.commands.register('sessions.close-tab', (doc) => hooks.closeTab(String(doc)));
   // Сочетания клавиш ловит ядро, а не фрейм вида: команда по сочетанию толкает вид.
   ctx.commands.register('sessions.new-request', () => hooks.post({ type: 'new-session' }));
