@@ -13,6 +13,8 @@
   "plugins": {
     "next-actions": {"provides": {"cyborg.agent-tool": "1.0", "cyborg.session-prompt": "1.0"}},
     "claude-extensions": {"optional": {"cyborg.projects": "^1"}},
+    "managed-env": {"provides": {"cyborg.env": "1.0"}},
+    "project-passport": {"provides": {"cyborg.project-badge": "1.0", "cyborg.agent-tool": "1.0"}, "requires": {"cyborg.projects": "^1"}, "optional": {"cyborg.sessions": "^1"}, "consumes": {"cyborg.agent": "^1"}},
     "command-buttons": {"requires": {"cyborg.sessions": "^1"}, "optional": {"cyborg.git": "^1", "cyborg.editor": "^1"}},
     "agent-shell": {"provides": {"cyborg.agent": "1.0"}},
     "trackers-http": {"provides": {"cyborg.project-settings": "1.0"}, "requires": {"cyborg.projects": "^1", "cyborg.sessions": "^1"}},
