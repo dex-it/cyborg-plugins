@@ -2,6 +2,7 @@ import type { ThemeTokens } from '@cyborg-harness/contracts';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { osc52Allowed, osc52Text } from './osc52.ts';
+import { bindRemotePaste, RemotePaste } from './remote-paste.ts';
 import { keyAction } from './term-keys.ts';
 import { osc8Handler, termLinkProvider, type LinkOpeners } from './term-links.ts';
 import type { TermFactory } from './term-facade.ts';
@@ -38,10 +39,15 @@ export const xtermFactory: TermFactory = (hooks, init) => {
   let lastUserAt = Number.NEGATIVE_INFINITY;
   const touch = (): void => void (lastUserAt = performance.now());
   for (const type of ['keydown', 'pointerup'] as const) window.addEventListener(type, touch, true);
+  const paste = init.remote ? new RemotePaste() : undefined;
+  const gone = new AbortController();
   term.parser.registerOscHandler(52, (data) => {
     const focused = document.hasFocus() && term.textarea !== undefined && document.activeElement === term.textarea;
     const text = osc52Allowed(focused, performance.now(), lastUserAt) ? osc52Text(data) : undefined;
-    if (text !== undefined) hooks.copy(text);
+    if (text !== undefined) {
+      paste?.copied();
+      hooks.copy(text);
+    }
     return true;
   });
   term.onData((data) => hooks.input(data));
@@ -58,7 +64,10 @@ export const xtermFactory: TermFactory = (hooks, init) => {
     return false;
   });
   return {
-    open: (host) => term.open(host),
+    open: (host) => {
+      term.open(host);
+      if (paste) bindRemotePaste(host, paste, () => term.modes.mouseTrackingMode !== 'none', () => hooks.pasteFromClipboard(), gone.signal);
+    },
     write: (data) => term.write(data),
     paste: (text) => term.paste(text),
     reset: () => term.reset(),
@@ -68,6 +77,7 @@ export const xtermFactory: TermFactory = (hooks, init) => {
     setTheme: (tokens) => void (term.options.theme = palette(tokens)),
     size: () => ({ cols: term.cols, rows: term.rows }),
     dispose: () => {
+      gone.abort();
       for (const type of ['keydown', 'pointerup'] as const) window.removeEventListener(type, touch, true);
       term.dispose();
     },
