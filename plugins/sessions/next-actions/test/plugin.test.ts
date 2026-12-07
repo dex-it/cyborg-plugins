@@ -57,7 +57,7 @@ describe('плагин next-actions', () => {
     assert.equal((await c.tool.call('другой', { actions: [] }, session)).isError, true);
   });
 
-  it('удалённая сессия получает ту же инструкцию первой (как SUGGEST_PROMPT в ai-cyborg) и разрешение только на этот инструмент', async () => {
+  it('удалённая сессия получает ту же инструкцию первой (как SUGGEST_PROMPT в ai-cyborg) и разрешение на этот инструмент', async () => {
     // Адресом, а не статическим import: исходники демона - копия ai-cyborg и проверяются типами своей сборки, а не этим плагином.
     const remote = new URL('../../../../companions/agentd/src/main/claude-args.ts', import.meta.url).href;
     const { REMOTE_SUGGEST_ALLOW, REMOTE_SUGGEST_PROMPT, REMOTE_SYSTEM_PROMPT } = (await import(remote)) as Record<string, string>;

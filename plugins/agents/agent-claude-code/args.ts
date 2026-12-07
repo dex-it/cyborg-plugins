@@ -22,7 +22,7 @@ export const LAUNCH_SCRIPT = `${LOGIN_GATE}\nexec claude --settings "$CYBORG_SET
 // Первый символ не дефис: id идёт в argv claude и не должен стать флагом.
 export const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-/** Сервер MCP сессии: имя в `--mcp-config` и в `permissions.allow` настроек (`mcp__<имя>`). */
+/** Сервер MCP сессии: имя в `--mcp-config` и в правилах настроек (`mcp__<имя>__<инструмент>`). */
 export const MCP_SERVER = 'cyborg';
 
 /**
