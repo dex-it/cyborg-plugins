@@ -128,7 +128,7 @@ test('say: ждущей сессии - вставкой и Enter отдельн�
   assert.equal(r.writes.get('s1')?.length, 2);
 });
 
-test('say: работающей сессии - в очередь, по сообщению после конца хода; ход с фоновыми задачами тоже кончен', async () => {
+test('say: работающей сессии - в очередь, по сообщению после конца хода; Stop с фоновыми задачами ход не кончает', async () => {
   const quiet = 200;
   const r = rig(quiet);
   const tab = r.open('s1', 'Claude Code 1');
@@ -137,11 +137,10 @@ test('say: работающей сессии - в очередь, по сооб�
   assert.equal(await r.delegation.say(1, 'первое'), 'queued');
   assert.equal(await r.delegation.say(1, 'второе'), 'queued');
   assert.equal(peerOf(r, 1, 1)?.queued, 2);
-  // Инструмент идёт: ход не кончен, очередь молчит.
-  r.feed(tab, { type: 'activity', tool: 'Bash' });
+  r.feed(tab, { type: 'turnEnd', background: true });
   await sleep(quiet + SUBMIT_DELAY_MS + 50);
   assert.deepEqual(writes, []);
-  r.feed(tab, { type: 'turnEnd', background: true });
+  r.feed(tab, { type: 'turnEnd', background: false });
   await sleep(quiet + SUBMIT_DELAY_MS + 50);
   assert.deepEqual(writes, ['\x1b[200~первое\x1b[201~', '\r']);
   assert.equal(peerOf(r, 1, 1)?.queued, 1);
@@ -255,20 +254,13 @@ test('проект сессии - id проекта: правка репозит
   assert.deepEqual([r.delegation.projectOf(1), r.delegation.projectOf(3), r.delegation.projectOf(9)], ['p', 'q', undefined]);
 });
 
-test('пауза после хода с фоновыми задачами принимает ввод: сообщение уходит, состояние остаётся working', async () => {
+test('пауза после хода с фоновыми задачами ввод не принимает: фоновый вызов мог открыть запрос разрешения, а о нём ещё не сообщено', async () => {
   const r = rig(20);
   const tab = r.open('s1', 'Claude Code 1');
-  r.feed(tab, { type: 'prompt' });
-  assert.equal(await r.delegation.say(1, 'до паузы'), 'queued');
-  r.feed(tab, { type: 'turnEnd', background: true });
-  assert.deepEqual(r.writes.get('s1'), [], 'тишина ещё не выдержана');
+  r.feed(tab, { type: 'prompt' }, { type: 'turnEnd', background: true });
+  assert.equal(await r.delegation.say(1, 'в паузе'), 'queued');
   await sleep(20 + SUBMIT_DELAY_MS + 60);
-  assert.deepEqual(r.writes.get('s1'), ['\x1b[200~до паузы\x1b[201~', '\r']);
-  assert.equal(peerOf(r, 1, 1)?.state, 'working');
-  await sleep(30);
-  assert.equal(await r.delegation.say(1, 'в паузе'), 'sent');
-  r.feed(tab, { type: 'activity' });
-  assert.equal(await r.delegation.say(1, 'в ходе'), 'queued', 'ход продолжился: пауза кончилась');
+  assert.deepEqual(r.writes.get('s1'), []);
   r.delegation.dispose();
 });
 
@@ -314,4 +306,28 @@ test('сообщение о закрытой вкладке дочерней: ч
     await sleep(SUBMIT_DELAY_MS + 50);
     assert.deepEqual(r.writes.get('s1'), text === null ? [] : [`\x1b[200~${text}\x1b[201~`, '\r'], String(closedBy));
   }
+});
+
+test('запрос разрешения сразу после конца хода - вопрос человеку: очередь не шлёт Enter в диалог', async () => {
+  const r = rig(50);
+  const tab = r.open('s1', 'Claude Code 1');
+  r.feed(tab, { type: 'prompt' });
+  assert.equal(await r.delegation.say(1, 'от соседки'), 'queued');
+  // Ход продолжен чужим Stop-хуком: инструмент ещё не отработал, и после конца хода приходит сразу запрос разрешения.
+  r.feed(tab, { type: 'turnEnd', background: false }, { type: 'waiting', reason: 'Просит разрешение' });
+  assert.deepEqual([peerOf(r, 1, 1)?.state, peerOf(r, 1, 1)?.reason], ['asking', 'Просит разрешение']);
+  await sleep(50 + SUBMIT_DELAY_MS + 80);
+  assert.deepEqual(r.writes.get('s1'), [], 'ни вставки, ни Enter');
+  await assert.rejects(r.delegation.say(1, 'ещё'), /ждёт человека/);
+  r.delegation.dispose();
+});
+
+test('запрос разрешения между вставкой и Enter сразу после конца хода: Enter не отправлен', async () => {
+  const r = rig();
+  const tab = r.open('s1', 'Claude Code 1');
+  r.feed(tab, { type: 'prompt' }, { type: 'turnEnd', background: false });
+  const pending = r.delegation.say(1, 'x');
+  r.feed(tab, { type: 'waiting', reason: 'Задаёт вопрос' });
+  await assert.rejects(pending, /Enter не отправлен/);
+  assert.deepEqual(r.writes.get('s1'), ['\x1b[200~x\x1b[201~']);
 });
