@@ -10,6 +10,9 @@ declare module '@cyborg-harness/contracts' {
     'cyborg.projects': { 1: Projects };
     'cyborg.project-settings': { 1: ProjectSettings };
     'cyborg.editor': { 1: Editor };
+    'cyborg.session-bar': { 1: SessionBar };
+    'cyborg.prompts': { 1: Prompts };
+    'cyborg.pr-lookup': { 1: PrLookup };
   }
 }
 
@@ -122,6 +125,58 @@ export interface Editor {
    * Функция проверки через границу плагинов не проходит, поэтому проверка - данные, а не обратный вызов.
    */
   openWithValidation(request: EditRequest & { readonly schema: Readonly<Record<string, unknown>> }): Promise<EditResult>;
+}
+
+// ---------- cyborg.session-bar ----------
+
+/** Кнопка полосы под терминалом сессии. */
+export interface SessionBarItem {
+  readonly id: string;
+  readonly label: string;
+  /** Подсказка кнопки, строки через `\n`. */
+  readonly title: string;
+  /** false - текст вставляется без Enter: полоса отмечает такую кнопку. */
+  readonly submit: boolean;
+  /** Перед кнопкой разделитель: дальше кнопки другого набора. */
+  readonly separated?: boolean;
+  /** Кнопка не пишет в сессию и доступна и после её завершения (настройка набора). */
+  readonly always?: boolean;
+}
+
+export interface SessionBarState {
+  readonly items: readonly SessionBarItem[];
+  /** Сообщение у полосы: ход подстановки, отказ или замечания к настройкам. */
+  readonly notice?: { readonly text: string; readonly title?: string; readonly warn?: boolean };
+}
+
+/** `cyborg.session-bar` 1, кратность many, опрашивает `sessions`: кнопки под терминалом активной сессии. Рисует `sessions`, поставляет другой плагин. */
+export interface SessionBar {
+  state(sessionId: string): Promise<SessionBarState>;
+  press(sessionId: string, itemId: string): Promise<void>;
+  /** Какая сессия сейчас на экране; `null` - ни одной (вид скрыт или вкладок нет). Сочетания клавиш кнопок действуют только при сессии на экране. */
+  shown(sessionId: string | null): Promise<void>;
+  /** Полоса изменилась: вид перечитает `state`. */
+  onChange(listener: () => void): Subscription;
+}
+
+// ---------- cyborg.prompts ----------
+
+export type PromptId = 'mr.review' | 'mr.rework' | 'mr.ci' | 'task.start' | 'jira.start';
+
+/** `cyborg.prompts` 1, кратность one, поставщик `command-buttons`: первое сообщение сессий, начатых кнопками трекеров. */
+export interface Prompts {
+  /** Действующий шаблон; негодная запись или нечитаемый файл - отказ с причиной, а не молчаливая замена встроенным. */
+  template(id: PromptId): Promise<string>;
+}
+
+// ---------- cyborg.pr-lookup ----------
+
+export type PrLookupResult = { readonly url: string } | { readonly reason: string };
+
+/** `cyborg.pr-lookup` 1, кратность many, поставщик `trackers`: открытый PR/MR ветки для подстановки `{pr}`. */
+export interface PrLookup {
+  /** `repo` - каталог, в котором начата сессия. */
+  find(request: { readonly repo: string; readonly branch: string }): Promise<PrLookupResult>;
 }
 
 // ---------- cyborg.sessions 1.2 ----------

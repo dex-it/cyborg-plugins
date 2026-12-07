@@ -21,7 +21,7 @@ export interface JiraStartDeps {
   /** Репозитории проекта (`cyborg.projects`); проекта нет - пусто. */
   readonly repos: (projectId: string) => Promise<readonly string[]>;
   /** Шаблон промпта `jira.start`; нет - встроенный. */
-  readonly template?: () => string | undefined;
+  readonly template?: () => string | undefined | Promise<string | undefined>;
 }
 
 /** Ключ метки сессии для задачи Jira. */
@@ -57,7 +57,7 @@ export function createJiraStart(deps: JiraStartDeps): (projectId: unknown, key: 
       const handle = await sessions.create({
         cwd: decision.repo,
         addDirs: projectRepos.filter((r) => r !== decision.repo),
-        prompt: jiraPrompt(key, deps.template?.()),
+        prompt: jiraPrompt(key, await deps.template?.()),
         labels: { task: toBinding(projectId, { key: bindingKey, title: `${key} ${issue.summary}`.trim(), ...(issue.status !== '' && { status: issue.status }) }) },
       });
       return { sessionId: handle.sessionId, reused: false };

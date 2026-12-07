@@ -77,6 +77,7 @@ export function activateTasks(env: TrackersEnv): void {
         project: async (id) => (await env.projects()?.list())?.find((p) => p.id === id),
         index,
         guard,
+        template: () => env.template('task.start'),
       },
       String(projectId),
       ref,

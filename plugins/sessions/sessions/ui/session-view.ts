@@ -1,3 +1,4 @@
+import { commandBars } from './command-bar.ts';
 import type { Disposable, UiContext, UiTerminal } from '@cyborg-harness/contracts';
 import { cy, el } from './dom.ts';
 import { returnTarget, tabTooltip, type TabInfo } from '../tab-info.ts';
@@ -106,6 +107,18 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     setTimer: (fn, ms) => void setTimeout(fn, ms),
   });
 
+  // ---------- полоса кнопок ----------
+  const bars = commandBars(
+    run,
+    () => {
+      const pane = active === null ? undefined : panes.get(active);
+      const sessionId = pane?.info.sessionId;
+      if (!pane || !sessionId) return undefined;
+      return { body: pane.body, sessionId, exited: pane.info.state === 'exited' || pane.exitCode !== undefined, fit: () => pane.term?.fit(), focus: () => pane.term?.focus() };
+    },
+    () => ctx.visible,
+  );
+
   // ---------- вкладки ----------
   const hide = (pane: Pane): void => {
     pane.body.hidden = pane.doc !== active;
@@ -125,6 +138,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       pane.term.fit();
       pane.term.focus();
     }
+    bars.refresh();
   }
 
   function describeTab(pane: Pane): void {
@@ -411,9 +425,11 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       void refresh().then(() => typeof doc === 'string' && select(doc));
     } else if (type === 'new-session') void newSession();
     else if (type === 'font-reset') setFontSize(DEFAULT_FONT_SIZE);
+    else if (type === 'bar') bars.refresh();
   });
   const visible = ctx.onVisibilityChange((shown) => {
     if (shown && active !== null) panes.get(active)?.term?.fit();
+    bars.refresh();
   });
 
   void refresh();
