@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { claudeArgs, REMOTE_AUTO_ALLOWED, remoteSystemPrompt } from '../main/claude-args.ts';
+import { claudeArgs, modelArgs, readModelChoice, REMOTE_AUTO_ALLOWED, remoteSystemPrompt } from '../main/claude-args.ts';
 import { listDir, readTextFile, walkFiles } from '../main/files.ts';
 import { gitBranch, gitFiles, gitHeadContent, gitRoot, gitStatus } from '../main/git.ts';
 import { gitDiffSearch, gitGrep } from '../main/git-search.ts';
@@ -268,7 +268,12 @@ export class Daemon {
     const conn: Conn = { send: (m) => client.send(m), instance: '', open: true };
     this.conns.add(conn);
     return {
-      receive: (msg) => void this.handle(conn, msg).catch((e) => conn.send({ type: 'error', rid: msg.rid, message: String((e as Error)?.message ?? e).slice(0, 500) })),
+      receive: (msg) => {
+        // НОВОЕ: приславшее сообщение соединение живо. У плагина канал управления и терминалы вкладок - разные соединения одного экземпляра,
+        // и `attach` терминала помечал канал, создавший сессию, мёртвым насовсем: после этого `ack` и `attach` по нему не снимали вышедшую сессию.
+        conn.open = true;
+        void this.handle(conn, msg).catch((e) => conn.send({ type: 'error', rid: msg.rid, message: String((e as Error)?.message ?? e).slice(0, 500) }));
+      },
       close: () => {
         conn.open = false;
         this.conns.delete(conn);
@@ -502,6 +507,8 @@ export class Daemon {
     const limits = { ...DEFAULT_LIMITS, ...msg.limits };
     if (this.liveCount() >= limits.maxPerHost) return fail(`на хосте уже ${this.liveCount()} удалённых сессий (предел ${limits.maxPerHost})`);
     if (!/^[0-9a-f-]{8,64}$/.test(msg.sid) || this.sessions.has(msg.sid)) return fail('некорректный номер сессии');
+    const choice = readModelChoice({ model: msg.model, effort: msg.effort });
+    if (typeof choice === 'string') return fail(choice);
     const dir = path.join(this.root, 'sessions', msg.sid);
     const work = path.join(this.root, 'work', msg.sid);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -511,6 +518,7 @@ export class Daemon {
     const selected = msg.selected;
     const now = this.deps.now();
     const meta: SessionMeta = {
+      ...choice,
       sid: msg.sid,
       dirs: [msg.repos[selected].local, ...msg.repos.filter((_, i) => i !== selected).map((r) => r.local)],
       origin: msg.origin,
@@ -683,11 +691,14 @@ export class Daemon {
     // Скиллы и настройки .claude/ клон даёт только своим --add-dir, каталог сессии лишь открывает доступ к тем, что агент склонирует после запуска.
     const addDirs = cloned.length < others.length ? [...cloned, path.dirname(sess.meta.cwd)] : cloned;
     const prompt = remoteSystemPrompt(others);
+    // meta лежит файлом на хосте: значения в argv - только из списка.
+    const choice = readModelChoice({ model: sess.meta.model, effort: sess.meta.effort });
+    const model = typeof choice === 'string' ? [] : modelArgs(choice);
     // Номер разговора задаётся при запуске: по нему wake продолжает тот же разговор.
     // В сессию, куда ни разу не писали, claude журнала не завёл: --resume упал бы «No conversation found», разговор начинается заново под тем же номером.
     const args = opts.resume && fs.existsSync(this.journalOf(sess.meta))
-      ? claudeArgs(addDirs, undefined, sess.sid, prompt)
-      : ['--session-id', sess.sid, ...claudeArgs(addDirs, opts.prompt, undefined, prompt)];
+      ? [...model, ...claudeArgs(addDirs, undefined, sess.sid, prompt)]
+      : ['--session-id', sess.sid, ...model, ...claudeArgs(addDirs, opts.prompt, undefined, prompt)];
     write(
       'launch.sh',
       `#!/bin/sh\ntty > "$CYBORG_DIR/tty"\nexec claude --settings "$CYBORG_SETTINGS" --mcp-config "$CYBORG_MCP" ${args.map(shQuote).join(' ')}\n`,

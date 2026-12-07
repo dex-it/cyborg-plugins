@@ -16,7 +16,8 @@ import {
 import { parseRemote } from './auth.ts';
 import { readHostDisk, readPurge, type HostDisk, type PurgeResult } from './host-disk.ts';
 import type { HostEnv } from './env.ts';
-import type { Host, Msg } from './host.ts';
+import { realTimers, type Host, type Msg, type Timers } from './host.ts';
+import type { Outcomes } from './outcome.ts';
 import { DEFAULT_LIMITS, START_SIZE } from './limits.ts';
 import { chosen, emptyMirrorHash, fromBase64, toBase64 as toB64, marketplaceUrl, sha256Hex, type ClaudeMirror, type McpServer, type MirrorConsent } from './mirror.ts';
 import type { Limits } from './protocol.ts';
@@ -119,7 +120,15 @@ export interface ServiceDeps {
   historyTimeoutMs?: number;
   /** Зеркало настройки Claude и выбор человека; без него (или `consent.enabled` false) на хост ничего не уходит. */
   mirror?: () => Promise<{ mirror: ClaudeMirror; consent: MirrorConsent } | null>;
+  /** Итоги сессий, чей терминал не смотрит: вышедшие при подхвате, отказ уборки, поздний ответ close. */
+  outcomes?: Pick<Outcomes, 'found' | 'closing' | 'refused' | 'late'>;
+  /** Таймер срока `close`. */
+  timers?: Timers;
+  log?(message: string): void;
 }
+
+/** Сколько `close` ждёт уборку на хосте: дольше - отказ по сроку, а итог приходит отдельно. */
+export const CLOSE_WAIT_MS = 30_000;
 
 /** Каждый вызов ssh с частями зеркала укладывается в предел `process.run`. */
 export const CONFIG_CALL_MS = 30_000;
@@ -137,7 +146,7 @@ const HOST_TEXT_MAX = 2000;
 export const hostText = (value: unknown): string =>
   Array.from((typeof value === 'string' ? value : '').replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '').trim()).slice(0, HOST_TEXT_MAX).join('');
 
-function hostCleanup(value: unknown): CleanupResult {
+export function hostCleanup(value: unknown): CleanupResult {
   const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   const list = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
   const field = (x: unknown, key: string): string => hostText(typeof x === 'object' && x !== null ? (x as Record<string, unknown>)[key] : undefined);
@@ -279,7 +288,10 @@ export class RemoteService {
     if (extra.keep !== undefined && typeof extra.keep !== 'boolean') throw new Error('keep - true или false');
     const spawnedBy = extra.spawnedBy;
     if (spawnedBy !== undefined && (typeof spawnedBy !== 'number' || !Number.isInteger(spawnedBy) || spawnedBy < 1)) throw new Error('spawnedBy - номер вкладки');
-    return this.spawn(project as ProjectView, args, { origin: 'tool', keep: extra.keep === true, limits: readToolLimits(extra.limits), ...(typeof spawnedBy === 'number' && { spawnedBy }) });
+    const { model, effort } = extra;
+    // Список значений проверяет демон: он же собирает argv claude на хосте.
+    if ((model !== undefined && typeof model !== 'string') || (effort !== undefined && typeof effort !== 'string')) throw new Error('model и effort - строки');
+    return this.spawn(project as ProjectView, args, { origin: 'tool', keep: extra.keep === true, limits: readToolLimits(extra.limits), ...(typeof spawnedBy === 'number' && { spawnedBy }), ...(typeof model === 'string' && { model }), ...(typeof effort === 'string' && { effort }) });
   }
 
   /** Хосты проекта: их спрашивает `sessions`, чтобы отдать агенту spawn_agent и close_agent. */
@@ -309,7 +321,7 @@ export class RemoteService {
     return this.deps.secret();
   }
 
-  private async spawn(project: ProjectView, args: RemoteCreateArgs, extra: { origin: 'human' | 'tool'; keep: boolean; limits: ToolLimits; spawnedBy?: number } = { origin: 'human', keep: false, limits: {} }): Promise<RemoteInfo> {
+  private async spawn(project: ProjectView, args: RemoteCreateArgs, extra: { origin: 'human' | 'tool'; keep: boolean; limits: ToolLimits; spawnedBy?: number; model?: string; effort?: string } = { origin: 'human', keep: false, limits: {} }): Promise<RemoteInfo> {
     const repos: RepoSpec[] = [];
     const withCredentials: string[] = [];
     for (const dir of project.repos) {
@@ -340,6 +352,8 @@ export class RemoteService {
       origin: extra.origin,
       keep: extra.keep,
       ...(extra.spawnedBy !== undefined && { spawnedBy: extra.spawnedBy }),
+      ...(extra.model !== undefined && { model: extra.model }),
+      ...(extra.effort !== undefined && { effort: extra.effort }),
       limits: daemonLimits(extra.limits),
       ...START_SIZE,
       auth,
@@ -367,7 +381,10 @@ export class RemoteService {
     return Array.isArray(list.sessions) ? (list.sessions as Record<string, unknown>[]) : [];
   }
 
-  /** remote:discover. Живые сессии проекта на его хостах, не занятые другим окном; хост, не ответивший, назван в `unreachable`. */
+  /**
+   * remote:discover. Живые сессии проекта на его хостах, не занятые другим окном; хост, не ответивший, назван в `unreachable`.
+   * Вышедшая без вкладки в список не идёт: её итог доставляется, и запись на хосте снимается.
+   */
   async discover(projectId: unknown): Promise<{ sessions: RemoteInfo[]; unreachable: { host: string; reason: string }[] }> {
     const project = typeof projectId === 'string' ? await this.deps.project(projectId) : undefined;
     if (!project) throw new Error('проект не найден');
@@ -378,7 +395,11 @@ export class RemoteService {
         for (const item of await this.listOf(this.deps.host(alias))) {
           const sid = String(item.sid);
           const dirs = item.dirs;
-          if (item.busy === true || item.asleep === true || item.exited === true || !SESSION_ID.test(sid) || !Array.isArray(dirs) || !sameDirs(dirs as string[], project.repos)) continue;
+          if (item.busy === true || item.asleep === true || !SESSION_ID.test(sid) || !Array.isArray(dirs) || !sameDirs(dirs as string[], project.repos)) continue;
+          if (item.exited === true) {
+            await this.deps.outcomes?.found(sid, alias);
+            continue;
+          }
           const clones = Array.isArray(item.clones) ? (item.clones as string[]) : [];
           const cwd = String(item.cwd);
           this.deps.remember(sid, alias);
@@ -540,17 +561,46 @@ export class RemoteService {
     return { sid: resumeId, alias, host: this.deps.host(alias) };
   }
 
-  /** Завершение живой сессии по правилам close_agent: процесс останавливается, клоны без keep убираются. */
+  /**
+   * Завершение живой сессии по правилам close_agent: процесс останавливается, клоны без keep убираются; отказ уборки - ещё и окном.
+   * Хост не ответил за `CLOSE_WAIT_MS` (уборка клона с node_modules длится дольше) - отказ вызвавшему, а ответ дожидается отдельно и уходит итогом.
+   */
   async close(resumeId: unknown, keep: unknown): Promise<string> {
     const id = await this.locate(resumeId);
     if (!id) throw new Error('Некорректный номер сессии');
-    const host = id.host;
+    const { host, sid, alias } = id;
     await host.ensure();
-    const result = hostCleanup(await host.request({ type: 'close', sid: id.sid, keep: keep === true }, CLOSE_LATE_MS));
-    // В ai-cyborg закрытую сессию снимал с демона выход, доставленный владельцу канала. Канала нет, поэтому запись снимает этот attach:
-    // иначе завершённая сессия оставалась бы у демона «живой» (и `purge` отказывал бы ей как работающей).
-    await host.request({ type: 'attach', sid: id.sid, outFrom: Number.MAX_SAFE_INTEGER, evFrom: Number.MAX_SAFE_INTEGER }).catch(() => undefined);
-    return closeText(id.sid.slice(0, 8), id.alias, result);
+    const release = this.deps.outcomes?.closing(sid, alias);
+    const reply = host.request({ type: 'close', sid, keep: keep === true }, CLOSE_LATE_MS);
+    const finish = async (msg: Msg): Promise<{ text: string; refusal: string | undefined }> => {
+      const result = hostCleanup(msg);
+      // В ai-cyborg закрытую сессию снимал с демона выход, доставленный владельцу канала. Здесь запись снимает этот attach:
+      // иначе завершённая сессия оставалась бы у демона «живой» (и `purge` отказывал бы ей как работающей).
+      await host.request({ type: 'attach', sid, outFrom: Number.MAX_SAFE_INTEGER, evFrom: Number.MAX_SAFE_INTEGER }).catch(() => undefined);
+      const text = closeText(sid.slice(0, 8), alias, result);
+      const refusal = keep !== true && result.kept.length > 0 ? text : undefined;
+      if (refusal !== undefined) this.deps.outcomes?.refused(alias, sid, refusal);
+      release?.(false);
+      return { text, refusal };
+    };
+    const timers = this.deps.timers ?? realTimers;
+    let timer: unknown = null;
+    const slow = new Promise<null>((resolve) => (timer = timers.set(() => resolve(null), CLOSE_WAIT_MS)));
+    let first: Msg | null;
+    try {
+      first = await Promise.race([reply, slow]);
+    } catch (error) {
+      release?.(true);
+      throw error;
+    } finally {
+      timers.clear(timer);
+    }
+    if (first) return (await finish(first)).text;
+    void reply.then(
+      (msg) => finish(msg).then(({ refusal }) => this.deps.outcomes?.late(sid, alias, refusal)),
+      () => release?.(true),
+    ).catch((error: unknown) => this.deps.log?.(`поздний итог уборки ${sid.slice(0, 8)} на ${alias}: ${error instanceof Error ? error.message : String(error)}`));
+    throw new Error(`хост ${alias} не ответил за ${String(CLOSE_WAIT_MS / 1000)} с: если уборка оставит клоны, отказ с путём придёт отдельно`);
   }
 
   /** remote:fs. Файловая операция над клонами сессии (только чтение): границу клонов проверяет демон. */

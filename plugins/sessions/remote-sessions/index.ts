@@ -11,6 +11,7 @@ import { CLAUDE_TOKEN_ENV, hostEnv } from './env.ts';
 import { Host } from './host.ts';
 import { buildMirror, previewOf, type ClaudeMirror, type MirrorConsent, type MirrorPreview } from './mirror.ts';
 import { MirrorStore } from './mirror-store.ts';
+import { Outcomes } from './outcome.ts';
 import { bundleOf, type AgentdBundle } from './install.ts';
 import { RemoteService } from './service.ts';
 import { Ssh } from './ssh.ts';
@@ -58,6 +59,8 @@ const SECTION: SettingsSection = {
 };
 
 const KNOWN_MAX = 200;
+/** Предел текста окна: длиннее ядро не примет. */
+const MAX_DIALOG_TEXT = 2000;
 /** 32 случайных байта, base64url без заполнителя: 43 знака (форма токенов `sessions`). */
 function token43(): string {
   let text = '';
@@ -128,6 +131,15 @@ const plugin: PluginModule = {
     // Выгрузка и выключение: каналы закрываются без остановки демонов, сессии на хостах живут дальше.
     ctx.subscriptions.add({ dispose: () => void [...hosts.values()].forEach((h) => h.close()) });
     let windows: Windows | undefined;
+    // Итоги сессий без смотрящего терминала: принимает `sessions`, окно с отказом уборки показывает этот плагин.
+    const outcomes = new Outcomes({
+      host: (alias) => hostFor(alias),
+      tell: (sid, outcome) => ctx.commands.run('sessions.remote-outcome', sid, { ...outcome }),
+      warn: (title, message) =>
+        void ctx.dialogs.show({ kind: 'ask', title, message: message.slice(0, MAX_DIALOG_TEXT), buttons: [{ id: 'ok', label: 'Закрыть' }] }).catch((error: unknown) => ctx.log(`${title}: ${message} (окно не показано: ${String(error)})`, 'warn')),
+      log: (message) => ctx.log(message, 'warn'),
+    });
+    ctx.subscriptions.add(outcomes);
     const hostFor = (alias: string): Host => {
       let host = hosts.get(alias);
       if (!host) {
@@ -138,7 +150,9 @@ const plugin: PluginModule = {
           instance,
           claudeToken: async () => (await tokenStore.get()) !== null || (await hostEnvironment.token()) !== null,
           onDisk: (name, disk) => windows?.lowSpace(name, disk),
-          wanted: () => links.wanted(alias),
+          wanted: () => links.wanted(alias) || outcomes.wanted(alias),
+          onMessage: (msg) => outcomes.message(msg),
+          onReconnect: () => outcomes.reconnected(alias),
           onState: (state) => {
             links.channel(alias, state.online);
             if (!state.online && state.reason) ctx.log(`канал к ${alias}: ${state.reason}`, 'warn');
@@ -185,6 +199,8 @@ const plugin: PluginModule = {
       env: hostEnvironment,
       uuid: () => crypto.randomUUID(),
       secret: token43,
+      outcomes,
+      log: (message) => ctx.log(message, 'warn'),
       mirror: async () => {
         const consent = await mirrorStore.get();
         return consent.enabled ? { mirror: await localMirror(), consent } : null;
@@ -255,6 +271,7 @@ const plugin: PluginModule = {
         },
       },
       links,
+      outcomes,
       ssh,
       service,
       bundle: () => bundle,
@@ -274,7 +291,7 @@ const plugin: PluginModule = {
       },
       log: (message, level) => ctx.log(message, level),
     });
-    ctx.subscriptions.add(ctx.contracts.provide('cyborg.agent', '1.0', agent));
+    ctx.subscriptions.add(ctx.contracts.provide('cyborg.agent', '1.2', agent));
 
     // cyborg.project-settings: секция «Удалённые хосты (SSH)» формы свойств проекта.
     const listeners = new Set<(projectId: string) => void>();

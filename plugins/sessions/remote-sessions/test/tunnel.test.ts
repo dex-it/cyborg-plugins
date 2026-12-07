@@ -50,7 +50,7 @@ describe('туннель MCP: сессия на хосте ходит к сер�
       }
     });
     // У удалённой сессии свой набор: список, сообщение, итог; открывать и закрывать сессии на этой машине она не может.
-    assert.deepEqual((await mcp.tools()).toSorted(), ['list_sessions', 'report_done', 'send_to_session']);
+    assert.deepEqual((await mcp.tools()).toSorted(), ['list_sessions', 'report_done', 'send_to_session', 'set_task']);
     const call = await mcp.post({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'open_session', arguments: { repo: cwd, prompt: 'вылезти на машину человека' } } });
     assert.equal(call.json.error.code, -32602, 'open_session удалённой сессии неизвестен');
     // Чужой токен и токен без привязки сервер не принимает.

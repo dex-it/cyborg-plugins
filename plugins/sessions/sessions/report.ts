@@ -18,3 +18,7 @@ export function reportText(id: number | string, host: string | undefined, report
   const head = host ? `Итог удалённой сессии CC${id} (${host}): ${report.status}` : `Итог сессии CC${id}: ${report.status}`;
   return [head, report.branch ? `ветка: ${report.branch}` : '', report.pr ? `PR: ${report.pr}` : '', '', report.summary].filter((line, i) => line || i === 3).join('\n');
 }
+
+/** Сон удалённой сессии по простою: открывшей и, когда её нет, человеку. */
+export const sleptText = (id: number | string, host: string): string => `Удалённая сессия CC${id} (${host}) уснула после простоя: клоны и разговор остались на хосте, продолжить её можно из «Истории».`;
+export const SLEPT_NOTE = 'Сессия уснула после простоя: продолжить её можно из «Истории».';

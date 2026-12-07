@@ -3,8 +3,9 @@
 // События (`watch`) читаются опросом файла хуков на хосте: потокового процесса у плагина нет (cyborg-harness#260).
 import type { Agent, AgentEvent, HistoryEntry, LaunchRequest, LaunchSpec, Subscription } from '@cyborg-harness/contracts';
 import type { ProjectView } from './args.ts';
-import { STOP_QUIET_MS, translate, waitAfterStop, wholeLines, type HookEvent } from './events.ts';
+import { remoteGate, STOP_QUIET_MS, translate, waitAfterStop, wholeLines, type HookEvent, type RemoteGate } from './events.ts';
 import type { AgentdBundle } from './install.ts';
+import type { Outcomes } from './outcome.ts';
 import type { RemoteService } from './service.ts';
 import { SSH_PTY_PINNED, type Ssh } from './ssh.ts';
 
@@ -12,6 +13,8 @@ import { SSH_PTY_PINNED, type Ssh } from './ssh.ts';
 export const NO_TARGET_SCRIPT = "echo 'remote-sessions: не выбрана удалённая сессия: создайте её командой remote-sessions.create и откройте по resumeId' >&2; exit 2";
 
 export const POLL_MS = 2000;
+/** Тишина хуков, после которой удалённой вкладке отдают ввод: чужой Stop-хук мог продолжить ход, а запрос разрешения - ещё не доехать. */
+export const INPUT_QUIET_MS = 2000;
 
 /**
  * Связь с хостом по вкладкам: опрос событий (`watch`) идёт `ssh` раз в 2 секунды, и ответ 255 (отказ, обрыв, срок) значит «связи нет», любой другой - есть.
@@ -64,7 +67,25 @@ interface Tracked {
   sid: string;
   /** Подхват живой сессии: прошлое уже показано, события идут с конца файла. */
   fromEnd: boolean;
+  input: Input;
 }
+
+/** Признак ввода (cyborg.agent 1.2): считается по строкам, которые читает `watch`; без подписки на события он всегда `false`. */
+interface Input {
+  readonly gate: RemoteGate;
+  readonly listeners: Set<(accepts: boolean) => void>;
+  accepts: boolean;
+  /** Когда прочитана последняя строка хука. */
+  lineAt: number;
+  /** Прочитать файл ещё раз, начиная не раньше этого вызова. */
+  fresh?: (() => Promise<void>) | undefined;
+}
+
+const publish = (input: Input, accepts: boolean): void => {
+  if (input.accepts === accepts) return;
+  input.accepts = accepts;
+  for (const listener of input.listeners) listener(accepts);
+};
 
 export interface AgentDeps {
   ssh: Ssh;
@@ -96,9 +117,24 @@ export interface AgentDeps {
     detach(sessionId: string): void;
   };
   pollMs?: number;
+  /** Тишина перед вводом, мс (`INPUT_QUIET_MS`). */
+  quietMs?: number;
   /** Куда записывать связь вкладок с хостом. */
   links?: Links;
+  /** Судьба сессии после выхода терминала: итог лимита, сон. */
+  outcomes?: Pick<Outcomes, 'attached' | 'detached'>;
 }
+
+/** Сколько хвоста файла событий читается при подхвате: как догон демона (EVENTS_TAIL_BYTES). */
+const PICKUP_TAIL_BYTES = 64 * 1024;
+
+const parseHook = (line: string): HookEvent | undefined => {
+  try {
+    return JSON.parse(line) as HookEvent;
+  } catch {
+    return undefined;
+  }
+};
 
 const MCP_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 /** Порт сервера MCP `sessions`: он слушает только 127.0.0.1 (право `serve` ядра). */
@@ -111,6 +147,7 @@ const randomHex = (bytes: number): string => [...crypto.getRandomValues(new Uint
 export function makeAgent(deps: AgentDeps): Agent {
   const tracked = new Map<string, Tracked>();
   const poll = deps.pollMs ?? POLL_MS;
+  const inputQuiet = deps.quietMs ?? INPUT_QUIET_MS;
   const eventsPath = (sid: string): string => `.cyborg/sessions/${sid}/events.jsonl`;
 
   return {
@@ -122,7 +159,7 @@ export function makeAgent(deps: AgentDeps): Agent {
         title: 'Claude Code на SSH-хосте',
         found: out !== undefined,
         ...(version !== undefined && { version }),
-        capabilities: { resume: true, history: true, events: true },
+        capabilities: { resume: true, history: true, events: true, input: true },
       };
     },
 
@@ -150,10 +187,12 @@ export function makeAgent(deps: AgentDeps): Agent {
       const cwd = String(item.cwd);
       const roots = [cwd, ...(Array.isArray(item.clones) ? (item.clones as string[]) : []).filter((r) => r !== cwd)];
       deps.links?.track(target.sid, target.alias);
+      deps.outcomes?.attached(target.sid);
       tracked.set(request.sessionId, {
         host: target.alias,
         sid: target.sid,
         fromEnd,
+        input: { gate: remoteGate(), listeners: new Set(), accepts: false, lineAt: 0 },
       });
       const remote = `sh .cyborg/agentd/${deps.bundle().version}/client.sh attach ${target.sid} ${deps.instance}`;
       const env = await deps.env();
@@ -206,47 +245,68 @@ export function makeAgent(deps: AgentDeps): Agent {
       let offset: number | undefined = t.fromEnd ? undefined : 0;
       let cwd: string | undefined;
       let closed = false;
-      let busy = false;
+      let running: Promise<void> | undefined;
       const file = eventsPath(t.sid);
-      const tick = async (): Promise<void> => {
-        if (busy || closed) return;
-        busy = true;
-        try {
-          if (offset === undefined) {
-            const size = await deps.ssh.exec(t.host, `wc -c < ${file}`);
-            deps.links?.seen(t.sid, size.code !== 255);
-            const n = Number(size.stdout.trim());
-            if (size.code !== 0 || !Number.isInteger(n)) return;
-            offset = n;
-          }
-          const res = await deps.ssh.exec(t.host, `tail -c +${String(offset + 1)} ${file}`);
-          if (!closed) deps.links?.seen(t.sid, res.code !== 255);
-          if (res.code !== 0 || closed) return;
-          const { lines, bytes } = wholeLines(res.stdout);
-          offset += bytes;
-          for (const line of lines) {
-            let hook: HookEvent;
-            try {
-              hook = JSON.parse(line) as HookEvent;
-            } catch {
-              continue;
-            }
-            // Любое событие хука, даже не дошедшее до контракта, значит «сессия не молчит».
-            quiet.touch();
-            for (const event of translate(hook, cwd)) {
-              if (event.type === 'cwd') cwd = event.cwd;
-              quiet.listener(event);
-            }
-          }
-        } finally {
-          busy = false;
+      /** Подхват: вопрос человеку, после которого событий не было, всё ещё ждёт ответа - он объявляется. Остальное прошлое уже показано. */
+      const askingNow = async (size: number): Promise<void> => {
+        if (size === 0) return;
+        const res = await deps.ssh.exec(t.host, `head -c ${String(size)} ${file} | tail -c ${String(PICKUP_TAIL_BYTES)}`);
+        if (res.code !== 0 || closed) return;
+        const past = remoteGate();
+        let question: HookEvent | undefined;
+        for (const line of wholeLines(res.stdout).lines) {
+          const hook = parseHook(line);
+          if (!hook) continue;
+          past.note(hook);
+          if (hook.hook_event_name === 'Notification' && translate(hook, hook.cwd).length > 0) question = hook;
         }
+        if (!question || !past.asking()) return;
+        t.input.gate.note(question);
+        for (const event of translate(question, question.cwd)) quiet.listener(event);
+      };
+      const read = async (): Promise<void> => {
+        if (closed) return;
+        if (offset === undefined) {
+          const size = await deps.ssh.exec(t.host, `wc -c < ${file}`);
+          deps.links?.seen(t.sid, size.code !== 255);
+          const n = Number(size.stdout.trim());
+          if (size.code !== 0 || !Number.isInteger(n)) return publish(t.input, false);
+          offset = n;
+          await askingNow(n);
+        }
+        const res = await deps.ssh.exec(t.host, `tail -c +${String(offset + 1)} ${file}`);
+        if (!closed) deps.links?.seen(t.sid, res.code !== 255);
+        // Без связи, что делает сессия, неизвестно: ввод не принимается.
+        if (res.code !== 0 || closed) return publish(t.input, false);
+        const { lines, bytes } = wholeLines(res.stdout);
+        offset += bytes;
+        for (const line of lines) {
+          const hook = parseHook(line);
+          if (!hook) continue;
+          // Любое событие хука, даже не дошедшее до контракта, значит «сессия не молчит». Кроме конца субагента: служебные приходят и после Stop.
+          if (hook.hook_event_name !== 'SubagentStop') quiet.touch();
+          t.input.gate.note(hook);
+          t.input.lineAt = Date.now();
+          for (const event of translate(hook, cwd)) {
+            if (event.type === 'cwd') cwd = event.cwd;
+            quiet.listener(event);
+          }
+        }
+        publish(t.input, t.input.gate.open() && Date.now() - t.input.lineAt >= inputQuiet);
+      };
+      // Одно чтение за раз: повторный опрос поверх медленного ssh не нужен.
+      const tick = (): Promise<void> => (running ??= read().finally(() => (running = undefined)));
+      t.input.fresh = async () => {
+        await running?.catch(() => undefined);
+        await tick();
       };
       const timer = setInterval(() => void tick().catch(() => undefined), poll);
       void tick().catch(() => undefined);
       return {
         dispose: () => {
           closed = true;
+          t.input.fresh = undefined;
+          publish(t.input, false);
           deps.links?.forget(t.sid);
           clearInterval(timer);
           quiet.dispose();
@@ -254,11 +314,33 @@ export function makeAgent(deps: AgentDeps): Agent {
       };
     },
 
+    async acceptsInput(sessionId: string): Promise<boolean> {
+      const t = tracked.get(sessionId);
+      if (!t?.input.fresh) return false;
+      const failed = await t.input.fresh().then(
+        () => false,
+        () => true,
+      );
+      return !failed && tracked.get(sessionId) === t && t.input.accepts;
+    },
+
+    onInput(sessionId: string, listener: (accepts: boolean) => void): Subscription {
+      const input = tracked.get(sessionId)?.input;
+      listener(input?.accepts ?? false);
+      input?.listeners.add(listener);
+      return { dispose: () => void input?.listeners.delete(listener) };
+    },
+
     async ended(sessionId, exit) {
       const t = tracked.get(sessionId);
-      if (t) deps.links?.forget(t.sid);
+      if (t) {
+        publish(t.input, false);
+        deps.links?.forget(t.sid);
+      }
       tracked.delete(sessionId);
       deps.voice?.detach(sessionId);
+      // -1 - терминал так и не запустился. Другая вкладка той же сессии смотрит за ней сама.
+      if (t && exit.code !== -1 && ![...tracked.values()].some((x) => x.sid === t.sid)) deps.outcomes?.detached(t.sid, t.host);
       if (exit.code === 127) return { kind: 'notFound', message: 'ssh не найден в PATH' };
       return null;
     },
