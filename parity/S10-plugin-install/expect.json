@@ -1,0 +1,290 @@
+{
+  "claude": {},
+  "input": {},
+  "events": {},
+  "opened": [],
+  "notifications": [],
+  "views": {
+    "область": "local"
+  },
+  "channels": {
+    "extensions:load": [
+      {
+        "args": [
+          {
+            "dirs": [
+              "<repo>"
+            ]
+          }
+        ],
+        "result": {
+          "claude": {
+            "version": "2.1.314"
+          },
+          "marketplaces": [
+            {
+              "name": "smoke-market",
+              "source": "directory <fixtures>/market",
+              "known": true,
+              "declaredBy": [],
+              "plugins": [
+                {
+                  "name": "smk-plugin",
+                  "description": "Плагин пробы",
+                  "remote": false,
+                  "components": [
+                    {
+                      "kind": "skill",
+                      "name": "smk-skill",
+                      "description": "Скилл плагина пробы"
+                    }
+                  ]
+                },
+                {
+                  "name": "smk-remote",
+                  "description": "Удалённый плагин пробы",
+                  "remote": true,
+                  "components": null
+                }
+              ],
+              "truncated": false
+            }
+          ],
+          "plugins": [
+            {
+              "id": "smk-plugin@smoke-market",
+              "name": "smk-plugin",
+              "marketplace": "smoke-market",
+              "version": "1.0.0",
+              "scope": "user",
+              "enabledGlobal": true,
+              "enabledIn": {
+                "<repo>": true
+              },
+              "components": [
+                {
+                  "kind": "skill",
+                  "name": "smk-skill",
+                  "description": "Скилл плагина пробы"
+                }
+              ],
+              "mcp": [],
+              "errors": []
+            }
+          ],
+          "standalone": [
+            {
+              "kind": "skill",
+              "name": "own-skill",
+              "description": "Личный скилл пробы",
+              "scope": "user"
+            }
+          ],
+          "mcp": [
+            {
+              "scope": "user",
+              "name": "smk-mcp",
+              "transport": "http",
+              "target": "https://mcp.example.com"
+            }
+          ],
+          "problems": []
+        }
+      },
+      {
+        "args": [
+          {
+            "dirs": [
+              "<repo>"
+            ]
+          }
+        ],
+        "result": {
+          "claude": {
+            "version": "2.1.314"
+          },
+          "marketplaces": [
+            {
+              "name": "smoke-market",
+              "source": "directory <fixtures>/market",
+              "known": true,
+              "declaredBy": [],
+              "plugins": [
+                {
+                  "name": "smk-plugin",
+                  "description": "Плагин пробы",
+                  "remote": false,
+                  "components": [
+                    {
+                      "kind": "skill",
+                      "name": "smk-skill",
+                      "description": "Скилл плагина пробы"
+                    }
+                  ]
+                },
+                {
+                  "name": "smk-remote",
+                  "description": "Удалённый плагин пробы",
+                  "remote": true,
+                  "components": null
+                }
+              ],
+              "truncated": false
+            }
+          ],
+          "plugins": [
+            {
+              "id": "smk-plugin@smoke-market",
+              "name": "smk-plugin",
+              "marketplace": "smoke-market",
+              "version": "1.0.0",
+              "scope": "user",
+              "enabledGlobal": true,
+              "enabledIn": {
+                "<repo>": true
+              },
+              "components": [
+                {
+                  "kind": "skill",
+                  "name": "smk-skill",
+                  "description": "Скилл плагина пробы"
+                }
+              ],
+              "mcp": [],
+              "errors": []
+            }
+          ],
+          "standalone": [
+            {
+              "kind": "skill",
+              "name": "own-skill",
+              "description": "Личный скилл пробы",
+              "scope": "user"
+            }
+          ],
+          "mcp": [
+            {
+              "scope": "user",
+              "name": "smk-mcp",
+              "transport": "http",
+              "target": "https://mcp.example.com"
+            }
+          ],
+          "problems": []
+        }
+      }
+    ],
+    "extensions:usage": [
+      {
+        "args": [],
+        "result": {
+          "calls": {},
+          "files": 0
+        }
+      },
+      {
+        "args": [],
+        "result": {
+          "calls": {},
+          "files": 0
+        }
+      }
+    ],
+    "extensions:act": [
+      {
+        "args": [
+          {
+            "kind": "install",
+            "plugin": "smk-remote@smoke-market",
+            "scope": "local",
+            "dir": "<repo>"
+          }
+        ],
+        "result": {
+          "ok": true,
+          "message": "Готово: smk-remote@smoke-market"
+        }
+      }
+    ],
+    "hubs:list": [
+      {
+        "args": [],
+        "result": [
+          {
+            "id": "anthropic",
+            "name": "Anthropic",
+            "description": "Магазины, которые публикует Anthropic: официальный, сообщества и тематические.",
+            "url": null,
+            "enabled": true,
+            "builtin": true
+          },
+          {
+            "id": "dex-it",
+            "name": "DEX",
+            "description": "Магазин команды DEX.",
+            "url": null,
+            "enabled": true,
+            "builtin": true
+          },
+          {
+            "id": "github-top",
+            "name": "GitHub",
+            "description": "Самые звёздные магазины на GitHub, где несколько плагинов: пример подключения. Список составлен 2026-10-30, звёзды и число плагинов - на эту дату. Anthropic эти магазины не проверяет.",
+            "url": null,
+            "enabled": true,
+            "builtin": true
+          },
+          {
+            "id": "github-topic",
+            "name": "GitHub: поиск по теме",
+            "description": "Репозитории с темой claude-code-marketplace (от 20 звёзд, по убыванию), у которых есть .claude-plugin/marketplace.json. Anthropic их не проверяет: прочтите описание и состав, прежде чем ставить плагины.",
+            "url": null,
+            "enabled": false,
+            "builtin": true
+          }
+        ]
+      },
+      {
+        "args": [],
+        "result": [
+          {
+            "id": "anthropic",
+            "name": "Anthropic",
+            "description": "Магазины, которые публикует Anthropic: официальный, сообщества и тематические.",
+            "url": null,
+            "enabled": true,
+            "builtin": true
+          },
+          {
+            "id": "dex-it",
+            "name": "DEX",
+            "description": "Магазин команды DEX.",
+            "url": null,
+            "enabled": true,
+            "builtin": true
+          },
+          {
+            "id": "github-top",
+            "name": "GitHub",
+            "description": "Самые звёздные магазины на GitHub, где несколько плагинов: пример подключения. Список составлен 2026-10-30, звёзды и число плагинов - на эту дату. Anthropic эти магазины не проверяет.",
+            "url": null,
+            "enabled": true,
+            "builtin": true
+          },
+          {
+            "id": "github-topic",
+            "name": "GitHub: поиск по теме",
+            "description": "Репозитории с темой claude-code-marketplace (от 20 звёзд, по убыванию), у которых есть .claude-plugin/marketplace.json. Anthropic их не проверяет: прочтите описание и состав, прежде чем ставить плагины.",
+            "url": null,
+            "enabled": false,
+            "builtin": true
+          }
+        ]
+      }
+    ],
+    "menu:extensions": [
+      "marketplaces"
+    ]
+  },
+  "journal": []
+}

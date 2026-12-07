@@ -1,5 +1,5 @@
-// Поставка, на которой играются записи: настоящая `cyborg-plugin delivery` плагинов набора. Бандла `ai-cyborg` ещё нет (ждёт next-actions, claude-extensions,
-// command-buttons), поэтому набор - `task-trackers` и `remote-sessions`; сценарии недостающих плагинов отложены в своих manifest.json.
+// Поставка, на которой играются записи: настоящая `cyborg-plugin delivery` плагинов набора. Бандла `ai-cyborg` ещё нет (#35), поэтому набор повторяет его
+// запланированный состав (`bundles/planned.json`): `task-trackers` и плагины ниже. С появлением бандла `BASE_BUNDLE` - он, а `EXTRA_PLUGINS` пуст.
 
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { REPO_ROOT } from '../../scripts/lib/util.ts';
 import type { Problem } from '../../scripts/lib/util.ts';
 
 export const BASE_BUNDLE = 'task-trackers';
-export const EXTRA_PLUGINS = ['remote-sessions'];
+export const EXTRA_PLUGINS = ['remote-sessions', 'project-passport', 'next-actions', 'claude-extensions', 'command-buttons'];
 
 export interface Delivery {
   readonly root: string;
