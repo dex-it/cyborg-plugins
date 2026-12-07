@@ -81,3 +81,70 @@ jobs:
       # Бандлы собираются целиком настоящим cyborg-plugin: поставка, bundle.json, config.json и архивы.
       - name: бандлы (сборка и упаковка)
         run: npm run bundle -- --all --pack
+
+  # Окно: приложение на ядре из ai-cyborg (harness-app/) собирается на поставке бандла ai-cyborg и открывается по-настоящему. Его дымовая
+  # проверка ждёт, что все плагины поставки активны, в журнале ядра нет отказов (rejected, invalid, failed и родственных), а виды отрисованы.
+  # Коммит приложения закреплён; другой задаёт переменная репозитория HARNESS_APP_REF.
+  window:
+    name: окно, бандл ai-cyborg (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-24.04]
+    env:
+      CYBORG_HARNESS_DIR: ${{ github.workspace }}/.harness
+      CYBORG_BUNDLE_DIR: ${{ github.workspace }}/dist/bundles/ai-cyborg
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ядро (клон)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dex-it/cyborg-harness
+          ref: ${{ vars.HARNESS_REF || 'master' }}
+          path: .harness
+          persist-credentials: false
+      - name: Приложение на ядре (клон ai-cyborg)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dex-it/ai-cyborg
+          ref: ${{ vars.HARNESS_APP_REF || '43f2be9c4a3619d5f2c610eaf06018fe98bc8819' }}
+          path: .harness-app
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            .harness/package-lock.json
+            .harness-app/harness-app/package-lock.json
+      - name: Ядро (сборка пакетов)
+        working-directory: .harness
+        run: |
+          npm ci --ignore-scripts
+          npm run build:packages
+      - run: npm ci
+      - name: Ссылки на собранное ядро
+        run: npm run harness:link -- .harness
+      - name: бандл ai-cyborg
+        run: npm run bundle -- ai-cyborg
+      - name: приложение на бандле ai-cyborg
+        working-directory: .harness-app/harness-app
+        run: |
+          printf '{ "bundle": "ai-cyborg" }\n' > app.config.json
+          npm ci
+          npm run build
+      - name: дымовая проверка окна (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 8
+        working-directory: .harness-app/harness-app
+        run: npm run smoke
+      - name: дымовая проверка окна (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        working-directory: .harness-app/harness-app
+        run: xvfb-run --auto-servernum node scripts/smoke.mjs --no-sandbox
