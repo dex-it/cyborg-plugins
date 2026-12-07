@@ -15,11 +15,13 @@ import {
 } from './args.ts';
 import { parseRemote } from './auth.ts';
 import { readHostDisk, readPurge, type HostDisk, type PurgeResult } from './host-disk.ts';
+import type { HostEnv } from './env.ts';
 import type { Host, Msg } from './host.ts';
 import { DEFAULT_LIMITS, START_SIZE } from './limits.ts';
 import { chosen, emptyMirrorHash, fromBase64, toBase64 as toB64, marketplaceUrl, sha256Hex, type ClaudeMirror, type McpServer, type MirrorConsent } from './mirror.ts';
 import type { Limits } from './protocol.ts';
-import type { Auth, CleanupResult, GitCred, RepoSpec } from './protocol.ts';
+import { CLAUDE_LOGIN_MISSING } from './preflight.ts';
+import type { Auth, CleanupResult, GitCred, RepoSpec, Vars } from './protocol.ts';
 
 /** Идентификатор сессии на хосте: UUID, как у isSessionId в ai-cyborg. */
 export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -101,7 +103,10 @@ export interface ServiceDeps {
   /** Адрес origin локального репозитория; нет origin - null. */
   originUrl(dir: string): Promise<string | null>;
   gitAuth(urls: string[]): Promise<GitCred[]>;
+  /** Токен, сохранённый во «Входе Claude». */
   claudeToken(): Promise<string | null>;
+  /** Управляемое окружение (окно «Окружение»): уходит на хост с запуском и пробуждением; токен входа отсюда - только когда во «Входе Claude» его нет. */
+  env?: HostEnv;
   uuid(): string;
   /** Случайная строка для токена сессии (в ai-cyborg - токен MCP; туннеля нет, демон требует непустой). */
   secret(): string;
@@ -170,8 +175,27 @@ export class RemoteService {
   private async auth(urls: string[], primaryUrl: string | undefined): Promise<Auth> {
     const git = await this.deps.gitAuth(urls).catch(() => []);
     const primary = primaryUrl ? parseRemote(primaryUrl)?.host : undefined;
-    const claude = await this.deps.claudeToken();
+    const claude = await this.claude();
     return { git, ...(primary ? { primary } : {}), ...(claude ? { claude } : {}) };
+  }
+
+  /** Токен входа агента: сохранённый во «Входе Claude», без него - тот, что получают локальные процессы. */
+  private async claude(): Promise<string | null> {
+    return (await this.deps.claudeToken()) ?? (await this.deps.env?.token()) ?? null;
+  }
+
+  /** Без токена агенту нужен вход на самом хосте: проверка при подключении могла пройти с прежним токеном. */
+  private async requireLogin(host: Host): Promise<void> {
+    if (!host.claudeLoggedIn && !(await this.claude())) throw new Error(CLAUDE_LOGIN_MISSING);
+  }
+
+  private async vars(): Promise<Vars> {
+    return (await this.deps.env?.vars()) ?? { set: {}, unset: [] };
+  }
+
+  private varNotes(host: Host, vars: Vars): string[] {
+    const named = Object.keys(vars.set).length + vars.unset.length;
+    return named && !host.features.includes('vars') ? ['демон на хосте старой версии не принял переменные окружения: сессия идёт без них, обновление демона - после закрытия сессий хоста'] : [];
   }
 
   /**
@@ -299,10 +323,12 @@ export class RemoteService {
     const selected = project.repos.indexOf(args.repo);
     const host = this.deps.host(args.host);
     await host.ensure();
+    await this.requireLogin(host);
     const sid = this.deps.uuid();
     const dirs = [args.repo, ...project.repos.filter((d) => d !== args.repo)];
     const setup = await this.configure(host);
     const auth = await this.auth(repos.map((r) => r.url), repos[selected]?.url);
+    const vars = await this.vars();
     const reply = await host.request({
       type: 'spawn',
       sid,
@@ -317,6 +343,7 @@ export class RemoteService {
       limits: daemonLimits(extra.limits),
       ...START_SIZE,
       auth,
+      vars,
       ...setup.extra,
       memory: [],
     });
@@ -330,7 +357,7 @@ export class RemoteService {
       dirs,
       cwd,
       roots: [cwd, ...roots.filter((r) => r !== cwd)],
-      notes: [...withCredentials.map((dir) => `адрес origin ${dir} содержит учётные данные: на хост они не переданы, клон идёт токеном gh или glab`), ...this.notes(host, repos.map((r) => r.url), auth), ...setup.notes],
+      notes: [...withCredentials.map((dir) => `адрес origin ${dir} содержит учётные данные: на хост они не переданы, клон идёт токеном gh или glab`), ...this.notes(host, repos.map((r) => r.url), auth), ...this.varNotes(host, vars), ...setup.notes],
     };
   }
 
@@ -429,13 +456,15 @@ export class RemoteService {
       if (url) urls.push(url);
     }
     const setup = await this.configure(host);
+    await this.requireLogin(host);
     const auth = await this.auth(urls, urls[0]);
+    const vars = await this.vars();
     // Номер вызвавшей из прошлого сна указывал бы на чужую вкладку: разбуженную ведёт человек.
-    const reply = await host.request({ type: 'wake', sid, token, ...START_SIZE, auth, ...setup.extra });
+    const reply = await host.request({ type: 'wake', sid, token, ...START_SIZE, auth, vars, ...setup.extra });
     const roots = Array.isArray(reply.clones) ? (reply.clones as string[]) : [];
     const cwd = String(reply.cwd ?? cwd0);
     this.deps.remember(sid, host.host);
-    return { resumeId: resumeIdOf(sid), sid, host: host.host, dirs, cwd, roots: [cwd, ...roots.filter((r) => r !== cwd)], reported: false, notes: [...this.notes(host, urls, auth), ...setup.notes] };
+    return { resumeId: resumeIdOf(sid), sid, host: host.host, dirs, cwd, roots: [cwd, ...roots.filter((r) => r !== cwd)], reported: false, notes: [...this.notes(host, urls, auth), ...this.varNotes(host, vars), ...setup.notes] };
   }
 
   /** remote:disk. Место на хосте и его сессии. */
@@ -460,6 +489,31 @@ export class RemoteService {
     await scope.host.ensure();
     const result = hostCleanup(await scope.host.request({ type: 'close', sid, keep: false }, CLOSE_LATE_MS));
     return result.kept.length ? closeText(sid.slice(0, 8), scope.host.host, result) : '';
+  }
+
+  /**
+   * Удаление из «Сессий проекта» (`<агент>.history.delete`): спящие убираются как `remote:remove-asleep`, живая остаётся.
+   * Отказ уборки клонов называется в `failed`, а сама запись из списка уходит.
+   */
+  async deleteHistory(cwd: unknown, ids: unknown): Promise<{ deleted: string[]; failed: { id: string; reason: string }[] }> {
+    if (typeof cwd !== 'string' || !Array.isArray(ids)) throw new Error('Некорректное удаление сессии');
+    const out = { deleted: [] as string[], failed: [] as { id: string; reason: string }[] };
+    for (const id of ids) {
+      try {
+        const found = await this.locate(id);
+        if (!found) throw new Error('Некорректное удаление сессии');
+        await found.host.ensure();
+        const item = (await this.listOf(found.host)).find((s) => s.sid === found.sid);
+        if (!item || !Array.isArray(item.dirs) || !item.dirs.includes(cwd)) throw new Error('Журнал сессии не найден');
+        if (item.asleep !== true) throw new Error('сессия работает: закройте её вкладку');
+        const result = hostCleanup(await found.host.request({ type: 'close', sid: found.sid, keep: false }, CLOSE_LATE_MS));
+        out.deleted.push(found.sid);
+        if (result.kept.length) out.failed.push({ id: found.sid, reason: closeText(found.sid.slice(0, 8), found.alias, result) });
+      } catch (error) {
+        out.failed.push({ id: String(id), reason: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return out;
   }
 
   /**

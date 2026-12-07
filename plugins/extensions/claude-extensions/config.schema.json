@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "hubHosts": {
+      "type": "array",
+      "title": "Хосты своих хабов",
+      "description": "Адреса, с которых разрешено читать свои хабы, например hubs.example.com; GitHub уже разрешён",
+      "maxItems": 20,
+      "items": { "type": "string", "minLength": 1, "maxLength": 260 }
+    }
+  },
+  "additionalProperties": false
+}

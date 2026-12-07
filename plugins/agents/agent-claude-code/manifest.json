@@ -4,9 +4,21 @@
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
   "provides": { "cyborg.agent": "1.0" },
+  "optional": { "cyborg.editor": "^1" },
   "commands": {
     "agent-claude-code.history.list": { "args": ["string"], "callers": "plugins", "guard": { "fs.read": 0 } },
-    "agent-claude-code.history.delete": { "args": ["string", "array"], "callers": "plugins", "guard": { "fs.write": 0 } }
+    "agent-claude-code.history.named": { "args": ["string", "array"], "callers": "plugins", "guard": { "fs.read": 0 } },
+    "agent-claude-code.history.delete": { "args": ["string", "array"], "callers": "plugins", "guard": { "fs.write": 0 } },
+    "agent-claude-code.builtins.list": { "callers": "plugins" },
+    "agent-claude-code.builtins.set": { "args": ["string", "boolean"], "callers": "plugins" },
+    "agent-claude-code.claude-md.edit": {},
+    "agent-claude-code.claude-md.open": {}
+  },
+  "contributes": {
+    "menus": [
+      { "id": "claude-md", "menu": "workspace", "title": "Глобальный CLAUDE.md…", "command": "agent-claude-code.claude-md.edit", "order": 130 },
+      { "id": "claude-md-system", "menu": "workspace", "title": "Открыть CLAUDE.md в системе", "command": "agent-claude-code.claude-md.open", "order": 131 }
+    ]
   },
   "permissions": {
     "process": [
@@ -16,12 +28,14 @@
         "deny": ["--dangerously-skip-permissions"]
       }
     ],
-    "fs.read": ["~/.claude/projects"],
+    "fs.read": ["~/.claude/projects", "~/.claude/CLAUDE.md", "workspace"],
     "fs.write": ["~/.claude/projects"],
+    "shell": ["~/.claude/CLAUDE.md"],
+    "env": ["CLAUDE_CONFIG_DIR"],
     "launch": [
       {
         "program": "$SHELL",
-        "args": ["-lc", "exec claude --settings \"$CYBORG_SETTINGS\" \"$@\"", "cyborg"],
+        "args": ["-lc", "if [ -z \"$CLAUDE_CODE_OAUTH_TOKEN$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN\" ]; then\n  a=$(claude auth status --json 2>/dev/null </dev/null)\n  if printf %s \"$a\" | grep -q '\"loggedIn\": *false' && printf %s \"$a\" | grep -q '\"apiProvider\": *\"firstParty\"'; then\n    printf '\\n\\033[1mClaude Code не залогинен.\\033[0m Без входа сессия не продолжится, а Code Mode не включится.\\n\\n'\n    printf 'Enter - войти (claude auth login), Ctrl+C - закрыть вкладку.\\n'\n    read -r _ || exit 1\n    claude auth login || { printf '\\nВход не выполнен. Enter - закрыть.\\n'; read -r _; exit 1; }\n  fi\nfi\nexec claude --settings \"$CYBORG_SETTINGS\" \"$@\"", "cyborg"],
         "env": ["CYBORG_EVENTS", "CYBORG_SETTINGS", "CYBORG_MCP_TOKEN"]
       }
     ]

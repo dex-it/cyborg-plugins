@@ -3,6 +3,7 @@ import type { Card, IssueDetailView, IssueRow, JiraSection, MrRow, MrSection } f
 import { reloadLabel } from '../status-card.ts';
 import type { DetailsAnswer, ToCardView } from '../status-activate.ts';
 import { cy, el, messageOf } from './status-dom.ts';
+import { NO_LAUNCH, ownButtons, readLaunch } from './launch.ts';
 
 // Вид `status-card` (окно, Escape принадлежит виду): карточка «Статус» (FR-11002, FR-11005..FR-11009; src/renderer/status.ts ai-cyborg, `render`).
 // Карточку целиком строит главная часть (`buildCard`), вид только рисует её через textContent и шлёт команды: «Обновить», детали задачи, «Начать» и кнопки MR, открыть в браузере.
@@ -18,6 +19,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   const errors = new Map<string, string>();
   let failure = '';
   let disposed = false;
+  let launch = NO_LAUNCH;
 
   const sheet = el('link', { rel: 'stylesheet', href: new URL('./status.css', import.meta.url).href });
   const box = el('div', { className: 'card' });
@@ -33,12 +35,20 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   };
 
   /** Действие над записью: окно закрывается, когда служба приняла (сессия открыта либо человек выбрал репозиторий); отказ остаётся в карточке. */
-  const start = (kind: 'mr' | 'jira', key: string, intent?: string): void => {
+  const start = (kind: 'mr' | 'jira', key: string, intent?: string, button?: string): void => {
     failure = '';
-    void run('trackers.status.start', kind, key, ...(intent ? [intent] : []))
+    void run('trackers.status.start', kind, button === undefined ? key : { key, button }, ...(intent ? [intent] : []))
       .then(() => close())
       .catch(fail);
   };
+
+  const loadLaunch = (): void =>
+    void readLaunch(run).then((next) => {
+      // Набора не прибавилось - карточка не перерисовывается.
+      if (disposed || JSON.stringify(next) === JSON.stringify(launch)) return;
+      launch = next;
+      render();
+    });
 
   function toggle(row: IssueRow): void {
     if (expanded.delete(row.key)) return render();
@@ -104,7 +114,10 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     const go = cy('cy-button', { textContent: row.session ? 'К сессии' : 'Начать', disabled: row.startBlocked !== '', title: row.session ? 'Перейти к открытой сессии задачи' : row.startBlocked || 'Открыть сессию Claude Code по задаче: прочитает её и предложит план' });
     if (!row.session) go.setAttribute('variant', 'primary');
     go.addEventListener('click', () => start('jira', row.key));
+    const hint = launch.hints['jira.start'];
+    if (!row.session && !row.startBlocked && hint) go.title = hint;
     actions.append(go);
+    if (!row.session) actions.append(...ownButtons(launch, 'jira', (label) => start('jira', row.key, undefined, label), row.startBlocked));
     line.append(main, actions);
     item.append(line);
     if (open) item.append(detailsBox(row));
@@ -145,8 +158,12 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       const button = cy('cy-button', { textContent: action.label });
       if (action.primary) button.setAttribute('variant', 'primary');
       button.addEventListener('click', () => start('mr', row.key, action.intent));
+      const hint = launch.hints[`mr.${action.intent}`];
+      if (action.label !== 'К сессии' && hint) button.title = hint;
       actions.append(button);
     }
+    // Пока по MR открыта сессия, вместо кнопок запуска только «К сессии» (FR-12013).
+    if (!row.actions.some((a) => a.label === 'К сессии')) actions.append(...ownButtons(launch, 'mr', (label) => start('mr', row.key, undefined, label)));
     line.append(main, actions);
     item.append(line);
     return item;
@@ -184,7 +201,8 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   }
 
   const subscription = ctx.channel.onMessage((message) => {
-    const m = message as ToCardView | undefined;
+    const m = message as ToCardView | { type: 'launch' } | undefined;
+    if (m?.type === 'launch') return loadLaunch();
     if (m?.type !== 'card') return;
     card = m.card;
     render();
@@ -199,6 +217,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   document.addEventListener('keydown', onKey);
   document.addEventListener('click', onOutside);
   render();
+  loadLaunch();
   box.focus({ preventScroll: true });
   return {
     dispose() {

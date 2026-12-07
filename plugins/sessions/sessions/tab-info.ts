@@ -23,6 +23,10 @@ export interface TabInfo {
   readonly labels: SessionLabels;
   /** Прошлый запуск приложения, процесса нет: вкладку поднимает `sessions.restore`. */
   readonly previous: boolean;
+  /** Документ вкладки открывшей сессии: новая дочерняя встаёт справа от неё. */
+  readonly parent?: string;
+  /** Вкладка привязана к задаче или MR, и список есть кому показать (trackers). */
+  readonly returnable?: boolean;
 }
 
 const part = (binding: SessionBinding | undefined): string | undefined => (binding === undefined ? undefined : [binding.title, binding.status].filter((s) => s !== undefined && s !== '').join(' · '));

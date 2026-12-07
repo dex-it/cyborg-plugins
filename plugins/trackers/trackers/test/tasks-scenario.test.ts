@@ -28,7 +28,7 @@ interface Outcome {
   reason?: string;
 }
 
-async function world(repos: { dir: string }[], ghItems = 3) {
+async function world(repos: { dir: string }[], ghItems = 3, extra: InlinePlugin[] = []) {
   const box = toolbox({ gh: { items: ghItems } });
   const claude = claudeHome();
   const data = mkdtempSync(path.join(tmpdir(), 'cyborg-trackers-data-'));
@@ -45,7 +45,7 @@ async function world(repos: { dir: string }[], ghItems = 3) {
   const kernel = await startKernel({
     config: memoryStore().store,
     state: memoryStore().store,
-    plugins: [AGENT_DIR, ISOLATION_DIR, SESSIONS_DIR, PROJECTS_DIR, GIT_DIR, PLUGIN_DIR, probe],
+    plugins: [AGENT_DIR, ISOLATION_DIR, SESSIONS_DIR, PROJECTS_DIR, GIT_DIR, PLUGIN_DIR, probe, ...extra],
     os: { home: claude.dir, dataDir: data, env: { PATH: box.env.PATH ?? '', HOME: claude.dir, SHELL: path.join(box.bin, 'shell') } },
     load: { bundled: ['trackers', 'projects', 'git', 'sessions', 'agent-claude-code', 'session-isolation'] },
   });
@@ -79,6 +79,29 @@ async function world(repos: { dir: string }[], ghItems = 3) {
 }
 
 describe('S6: старт сессии по задаче', () => {
+  it('FR-12013: своя кнопка запуска у задачи - сессия со своим первым сообщением и меткой задачи', async () => {
+    using r = repo({ remote: 'git@github.com:acme/demo.git' });
+    const launch: InlinePlugin = {
+      manifest: { id: 'own-launch', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'cyborg.launch-buttons': '1.0' } },
+      module: {
+        activate: (c: PluginContext) =>
+          void c.contracts.provide('cyborg.launch-buttons', '1.0', {
+            state: async () => ({ buttons: { mr: [], task: [{ label: 'Объясни', title: '' }], jira: [] }, hints: {} }),
+            template: async () => 'Объясни {task_url} ({status_command})',
+            onChange: () => ({ dispose: () => undefined }),
+          }),
+      },
+    };
+    await using w = await world([r], 3, [launch]);
+    await w.list(true);
+    const out = (await w.own('trackers.tasks.start', 'p1', { kind: 'github', host: 'github.com', path: 'acme/demo', number: 3, button: 'Объясни' })) as Outcome;
+    assert.equal(out.action, 'created');
+    const proc = w.kernel.pty.procs[0];
+    assert.ok(proc);
+    assert.ok(claudeArgs(proc).includes('Объясни https://github.com/acme/demo/issues/3 (gh issue edit)'), claudeArgs(proc).join('\n'));
+    assert.equal((await w.sessions().labels(out.sessionId ?? ''))?.task?.url, 'https://github.com/acme/demo/issues/3');
+  });
+
   it('список -> «Начать»: одна сессия в репозитории задачи, claude получает ссылку и команду gh без названия и автора; метки сессии - заголовок, статус и ссылка', async () => {
     using r = repo({ remote: 'git@github.com:acme/demo.git' });
     await using w = await world([r]);

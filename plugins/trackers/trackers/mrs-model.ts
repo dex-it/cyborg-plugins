@@ -1,3 +1,4 @@
+import { buttonOf } from './prompts.ts';
 import { DEFAULT_PROMPTS, fillPrompt, type PromptId } from './prompts.ts';
 import type { SourceResult } from './service.ts';
 import { MAX_TRACKED } from './tasks-list.ts';
@@ -119,6 +120,8 @@ export const validateMrDetailsArgs = (id: unknown): number | null => (typeof id 
 export interface MrStart {
   mr: MrRef;
   intent: MrIntent;
+  /** Своя кнопка запуска: промпт берётся у неё, а не у намерения. */
+  button?: string;
 }
 
 /** Аргумент старта сессии по MR: лишние поля игнорируются; null - аргумент некорректен. */
@@ -129,7 +132,8 @@ export function validateMrStart(value: unknown): MrStart | null {
   if (task !== undefined || jira !== undefined) return null;
   const ref = validateRef(mr);
   if (!ref || typeof intent !== 'string' || !INTENTS.includes(intent)) return null;
-  return { mr: ref, intent: intent as MrIntent };
+  const button = buttonOf(value);
+  return { mr: ref, intent: intent as MrIntent, ...(button !== undefined && { button }) };
 }
 
 // ---------- разбор ----------

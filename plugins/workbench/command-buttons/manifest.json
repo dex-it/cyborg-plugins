@@ -1,0 +1,29 @@
+{
+  "$schema": "../../../node_modules/@cyborg-harness/contracts/manifest.schema.json",
+  "id": "command-buttons",
+  "version": "1.0.0",
+  "engines": { "cyborg": "^1" },
+  "provides": { "cyborg.session-bar": "1.0", "cyborg.prompts": "1.0" },
+  "requires": { "cyborg.sessions": "^1.4" },
+  "optional": { "cyborg.git": "^1.1" },
+  "consumes": { "cyborg.pr-lookup": "^1" },
+  "commands": {
+    "command-buttons.edit": { "args": ["string?"] },
+    "command-buttons.press": { "args": ["string"] },
+    "command-buttons.commands-load": {},
+    "command-buttons.commands-save": { "args": ["string", "string"] },
+    "command-buttons.prompts-load": {},
+    "command-buttons.buttons-save": { "args": ["record"] },
+    "command-buttons.config-reveal": { "args": ["string"] },
+    "command-buttons.unsaved": { "args": ["any?"] },
+    "command-buttons.confirm": { "args": ["string"] }
+  },
+  "contributes": {
+    "menus": [{ "id": "edit", "menu": "workspace", "title": "Кнопки…", "command": "command-buttons.edit", "order": 200 }]
+  },
+  "permissions": {
+    "fs.read": ["workspace"],
+    "shell": ["plugin-data"]
+  },
+  "ui": { "views": { "buttons": { "module": "./ui/main.js", "area": "modal", "title": "Кнопки" } }, "inlineStyles": true }
+}

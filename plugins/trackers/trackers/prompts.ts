@@ -1,7 +1,7 @@
 import { taskUrl, type TaskRef } from './refs.ts';
 
 // Первое сообщение сессии из кнопок (src/main/prompts.ts ai-cyborg, встроенные тексты). Значения подставляются только из проверенных ссылок и ключей:
-// название, ветки и автор (чужой текст) в промпт не попадают (FR-1012, FR-1018). Редактируемые «свои фразы» - M-17 (command-buttons): здесь только встроенные.
+// название, ветки и автор (чужой текст) в промпт не попадают (FR-1012, FR-1018). Свой текст даёт `command-buttons` (`cyborg.prompts`); без него идут эти встроенные.
 
 export type PromptId = 'mr.review' | 'mr.rework' | 'mr.ci' | 'task.start' | 'jira.start';
 
@@ -54,3 +54,11 @@ export const fillPrompt = (template: string, values: Readonly<Record<string, str
 export function taskPrompt(ref: TaskRef, template: string = DEFAULT_PROMPTS['task.start'].text): string {
   return fillPrompt(template, { task_url: taskUrl(ref), status_command: ref.kind === 'github' ? 'gh issue edit' : 'glab issue update' });
 }
+
+/** Подпись своей кнопки из аргумента команды: строка по форме подписи или ничего. */
+export const buttonOf = (value: unknown): string | undefined => {
+  const button = typeof value === 'object' && value !== null ? (value as { button?: unknown }).button : undefined;
+  if (button === undefined) return undefined;
+  if (typeof button !== 'string' || !button || button.length > 200) throw new Error('Некорректная подпись кнопки');
+  return button;
+};

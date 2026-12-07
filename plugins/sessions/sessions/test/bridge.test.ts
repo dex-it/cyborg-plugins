@@ -89,6 +89,16 @@ test('sessions.history.list: история всех агентов по реп�
   await assert.rejects(r.run('sessions.history.list', 'нет-такого'), /Проект не найден/);
 });
 
+test('sessions.history.list: не больше 50 свежих на весь проект, а не на репозиторий (FR-8001)', async () => {
+  await using r = await rig();
+  for (let i = 0; i < 30; i++) {
+    const n = String(i).padStart(12, '0');
+    await writeJournal(r, r.repoA, `aaaaaaaa-0000-0000-0000-${n}`, `a${String(i)}`);
+    await writeJournal(r, r.repoB, `bbbbbbbb-0000-0000-0000-${n}`, `b${String(i)}`);
+  }
+  assert.equal(((await r.run('sessions.history.list', 'p1')) as Row[]).length, 50);
+});
+
 test('sessions.history.delete: репозиторий вне проекта, негодные id и незнакомый агент отвергаются до агента; удаление идёт только по репозиторию проекта', async () => {
   await using r = await rig();
   await writeJournal(r, r.repoA, UUID_A);

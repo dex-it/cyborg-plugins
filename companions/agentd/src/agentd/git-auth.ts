@@ -1,4 +1,4 @@
-import type { Auth, GitCred } from './protocol.ts';
+import type { Auth, GitCred, Vars } from './protocol.ts';
 
 const HOST = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$/;
 // Токен уходит строкой в ответ помощника учётных данных git: перевод строки дописал бы туда свои поля.
@@ -56,6 +56,32 @@ export function gitAuthEnv(auth: Auth): Record<string, string> {
     env.GITLAB_HOST = `https://${gitlab.host}`;
   }
   return env;
+}
+
+/** Имена, которые gitAuthEnv ставит сам: управляемая переменная с таким именем на хосте перебивается доступом. */
+export function isAuthEnvName(name: string): boolean {
+  return /^(GH_TOKEN|GH_ENTERPRISE_TOKEN|GH_HOST|GITLAB_TOKEN|GITLAB_HOST|GIT_CONFIG_COUNT|GIT_CONFIG_KEY_\d+|GIT_CONFIG_VALUE_\d+)$/.test(name);
+}
+
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+const MAX_VARS = 128;
+const MAX_VALUE = 64 * 1024;
+
+/** Управляемое окружение из сообщения Cyborg: негодное имя или значение отбрасывается без отказа. */
+export function readVars(value: unknown): Vars {
+  const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+  const set: Record<string, string> = {};
+  const unset: string[] = [];
+  const raw = typeof v.set === 'object' && v.set !== null && !Array.isArray(v.set) ? (v.set as Record<string, unknown>) : {};
+  for (const [name, val] of Object.entries(raw)) {
+    if (Object.keys(set).length >= MAX_VARS) break;
+    if (ENV_NAME.test(name) && typeof val === 'string' && val.length <= MAX_VALUE && !val.includes('\0')) set[name] = val;
+  }
+  for (const name of Array.isArray(v.unset) ? v.unset : []) {
+    if (unset.length >= MAX_VARS) break;
+    if (typeof name === 'string' && ENV_NAME.test(name) && !unset.includes(name)) unset.push(name);
+  }
+  return { set, unset };
 }
 
 /** Окружение агента: git-доступы и вход Claude по токену. */
