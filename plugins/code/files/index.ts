@@ -1,5 +1,7 @@
 import type { PluginContext, PluginModule, Remote } from '@cyborg-harness/contracts';
 import type { GitV11 } from '@cyborg-plugins/contracts';
+import type { TreeActionItem } from './actions.ts';
+import { registerActions } from './actions-host.ts';
 import { createLive } from './live.ts';
 import { cleanPath, listDir } from './listing.ts';
 import type { BranchList, ChangedMessage, ScopeInfo, ViewReply } from './protocol.ts';
@@ -64,7 +66,9 @@ const plugin: PluginModule = {
       return next;
     };
 
-    const reply = (): ViewReply => ({ epoch, version, scope: current.id, auto: current.auto, scopes: current.infos, hint: current.hint, roots: live.views() });
+    let items: readonly TreeActionItem[] = [];
+    const reply = (): ViewReply => ({ epoch, version, scope: current.id, auto: current.auto, scopes: current.infos, hint: current.hint, roots: live.views(), actions: items, mac: process.platform === 'darwin' });
+    const actions = registerActions(ctx, { scope: () => current.id, roots: () => live.views().map((r) => r.path), remote, changed: touch });
 
     async function ensure(requested: string | undefined): Promise<void> {
       const { infos, auto } = await scopes.list();
@@ -93,6 +97,7 @@ const plugin: PluginModule = {
       serial(async () => {
         await ensure(typeof requested === 'string' ? requested : undefined);
         if (refresh === true) await live.refresh();
+        items = await actions.items();
         return reply();
       }),
     );

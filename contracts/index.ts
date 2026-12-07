@@ -366,6 +366,8 @@ export interface TreeScope {
   /** Сессия дерева; у дерева проекта нет. */
   readonly sessionId?: string;
   readonly projectId?: string;
+  /** Дерево клонов удалённой сессии: пути строк - пути хоста. */
+  readonly remote?: boolean;
 }
 
 /** Строка дерева: `root` - абсолютный корень, `rel` - путь от него (`.` у самого корня). */
