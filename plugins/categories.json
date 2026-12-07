@@ -23,9 +23,7 @@
     "id": "trackers",
     "title": "Трекеры",
     "summary": "Задачи, MR и статус проекта из внешних трекеров.",
-    "planned": [
-      { "id": "trackers-http", "summary": "Трекер через HTTP API без внешних программ", "from": "стенд ядра" }
-    ]
+    "planned": []
   },
   {
     "id": "extensions",
