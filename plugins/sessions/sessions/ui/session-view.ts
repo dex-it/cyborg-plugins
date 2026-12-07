@@ -6,6 +6,7 @@ import { DEFAULT_FONT_SIZE, stepFontSize, WheelStepper } from './font-size.ts';
 import { neighborAfterClose } from './neighbor.ts';
 import { OutputGate } from './output-gate.ts';
 import { moveItem } from './reorder.ts';
+import { remoteTab } from './remote-paste.ts';
 import { bindTabDrag, bindTablist, markTab, selectTab } from './tabs.ts';
 import type { TermFacade, TermFactory } from './term-facade.ts';
 import { DecModes } from './term-modes.ts';
@@ -238,7 +239,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
           copy: (text) => void run('sessions.copy', text).catch(() => undefined),
           pasteFromClipboard: () => void run('sessions.paste-text').then((text) => typeof text === 'string' && text && term.paste(text), () => undefined),
         },
-        { fontSize, tokens: ctx.theme.tokens },
+        { fontSize, tokens: ctx.theme.tokens, remote: remoteTab(pane.info.agent) },
       );
       pane.term = term;
       pane.uiTerm = uiTerm;

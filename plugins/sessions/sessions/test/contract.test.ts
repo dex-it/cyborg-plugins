@@ -90,6 +90,7 @@ test('метки: объект трекера - у одной сессии; вы
   procA.exit(0);
   await until('выход', () => r.events.some((e) => e.sessionId === a.sessionId && e.change.type === 'exit'));
   assert.equal(await r.sessions.find('mr', 'p1!3'), null, 'вышедшая сессия задачу не держит');
+  assert.equal(await r.sessions.find('task', 'p1#7'), b.sessionId, 'выход прежней владелицы не снимает привязку у новой');
   const docB = r.kernel.documents.find((d) => d.title === b.title);
   assert.ok(docB);
   await r.kernel.closeDocument(docB.id);
