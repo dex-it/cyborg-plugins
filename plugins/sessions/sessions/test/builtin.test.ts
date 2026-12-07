@@ -9,7 +9,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { PluginOs } from '@cyborg-harness/contracts';
 import { builtinPlugins, builtinRoots, CORE_PLUGIN, hooksOf } from '../builtin.ts';
-import { PARALLEL_PROMPT, PARALLEL_SKILL } from '../delegate.ts';
+import { ASK_MOD_DIR, ASK_MOD_NAME, PARALLEL_PROMPT, PARALLEL_SKILL } from '../delegate.ts';
 import { rig } from './kit.ts';
 
 const manifest = (name: string): string => JSON.stringify({ name, description: `про ${name}`, version: '0.1.0' });
@@ -87,7 +87,7 @@ describe('встроенные плагины Cyborg', () => {
     const launch = async (): Promise<{ dir: boolean; prompt: boolean }> => {
       await r.sessions.create({ cwd: r.repoA });
       const { args } = r.last();
-      return { dir: args.some((a) => a.startsWith('--plugin-dir=') && a.includes('/sessions/')), prompt: args.some((a) => a.includes(PARALLEL_PROMPT)) };
+      return { dir: args.some((a) => a.startsWith('--plugin-dir=') && a.includes('/sessions/') && !a.endsWith(ASK_MOD_DIR)), prompt: args.some((a) => a.includes(PARALLEL_PROMPT)) };
     };
     assert.deepEqual(await launch(), { dir: true, prompt: true });
     await r.kernel.runOwn('sessions', 'sessions.builtins.set', CORE_PLUGIN, false);
@@ -95,5 +95,21 @@ describe('встроенные плагины Cyborg', () => {
     await r.kernel.runOwn('sessions', 'sessions.builtins.set', CORE_PLUGIN, true);
     assert.deepEqual(await launch(), { dir: true, prompt: true });
     await assert.rejects(Promise.resolve(r.kernel.runOwn('sessions', 'sessions.builtins.set', 'нет', false)), /Такого встроенного плагина нет/);
+  });
+
+  it('на ядре: мод cyborg-ask есть в списке и выключается отдельно от ядра', async () => {
+    await using r = await rig();
+    const dirs = async (): Promise<boolean[]> => {
+      await r.sessions.create({ cwd: r.repoA });
+      const flags = r.last().args.filter((a) => a.startsWith('--plugin-dir=') && a.includes('/sessions/'));
+      return [flags.some((a) => !a.endsWith(ASK_MOD_DIR)), flags.some((a) => a.endsWith(ASK_MOD_DIR))];
+    };
+    assert.deepEqual(((await r.kernel.runOwn('sessions', 'sessions.builtins.list')) as { name: string }[]).map((p) => p.name), [CORE_PLUGIN, ASK_MOD_NAME]);
+    assert.deepEqual(await dirs(), [true, true]);
+    await r.kernel.runOwn('sessions', 'sessions.builtins.set', ASK_MOD_NAME, false);
+    assert.deepEqual(await dirs(), [true, false]);
+    await r.kernel.runOwn('sessions', 'sessions.builtins.set', ASK_MOD_NAME, true);
+    await r.kernel.runOwn('sessions', 'sessions.builtins.set', CORE_PLUGIN, false);
+    assert.deepEqual(await dirs(), [false, true]);
   });
 });

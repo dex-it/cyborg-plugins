@@ -1,14 +1,17 @@
 import type { UiContext } from '@cyborg-harness/contracts';
 import { parseFontSize } from './font-size.ts';
+import { parseBox, type Box } from './side-geometry.ts';
 
 // Память вида: ключи `localStorage` окна ai-cyborg (prefs.ts) переехали в `ctx.state` - состояние воркспейса, у каждого воркспейса своя.
 // Память недоступна или не записывается - настройка действует до закрытия вида (как при недоступном `localStorage`).
-// Что лежит: `fontSize` (ключ `cyborg.fontSize`), `order` (порядок вкладок по документам), `modes` (режимы DEC терминала по документам, см. term-modes.ts).
+// Что лежит: `fontSize` (ключ `cyborg.fontSize`), `order` (порядок вкладок по документам), `modes` (режимы DEC терминала по документам, см. term-modes.ts),
+// `sideBox` (место и размер окна «Вопрос по сессии», ключ `cyborg.sideDialog`).
 
 export interface ViewMemoryData {
   readonly fontSize: number;
   readonly order: readonly string[];
   readonly modes: Readonly<Record<string, string>>;
+  readonly sideBox?: Box;
 }
 
 const MAX_TABS = 200;
@@ -20,7 +23,8 @@ export function readMemory(raw: unknown): ViewMemoryData {
   const order = Array.isArray(data.order) ? data.order.filter((x): x is string => typeof x === 'string').slice(0, MAX_TABS) : [];
   const modes: Record<string, string> = {};
   if (isRecord(data.modes)) for (const [doc, text] of Object.entries(data.modes).slice(0, MAX_TABS)) if (typeof text === 'string' && text.length <= 512) modes[doc] = text;
-  return { fontSize: parseFontSize(data.fontSize), order, modes };
+  const sideBox = isRecord(data.sideBox) ? parseBox(JSON.stringify(data.sideBox)) : null;
+  return { fontSize: parseFontSize(data.fontSize), order, modes, ...(sideBox && { sideBox }) };
 }
 
 /** Порядок вкладок: сохранённый порядок для знакомых документов, новые - в конец в порядке появления. */
@@ -55,6 +59,12 @@ export class ViewMemory {
     this.pending = this.pending.then(() => this.state.set(next).catch(() => undefined));
   }
 
+  get sideBox(): Box | null {
+    return this.data.sideBox ?? null;
+  }
+  setSideBox(box: Box): void {
+    if (JSON.stringify(box) !== JSON.stringify(this.data.sideBox)) this.save({ ...this.data, sideBox: box });
+  }
   setFontSize(size: number): void {
     if (size !== this.data.fontSize) this.save({ ...this.data, fontSize: size });
   }
