@@ -198,6 +198,24 @@ describe('remote:wake, remote:remove-asleep, remote:purge, remote:disk, закр
     await assert.rejects(svc.removeAsleep('p1', 'dev1', 'x'), /Некорректное удаление/);
   });
 
+  it('«Сессии проекта» (history.delete): спящая убирается без keep, живая и чужая остаются с причиной, отказ уборки назван', async () => {
+    const log: Record<string, unknown>[] = [];
+    const dev1 = stubHost(
+      'dev1',
+      (m) => (m.type === 'list' ? { type: 'list', sessions: [item(SID_A), item(SID_B, { asleep: true }), item(SID_C, { asleep: true })] } : { type: 'close', removed: [], kept: m.sid === SID_C ? [{ path: '/h/a', reason: 'не запушено' }] : [] }),
+      log,
+    );
+    const svc = service({ dev1 });
+    const result = await svc.deleteHistory('/r/a', [SID_A, SID_B, SID_C]);
+    assert.deepEqual(result.deleted, [SID_B, SID_C]);
+    assert.deepEqual(result.failed.map((f) => f.id), [SID_A, SID_C]);
+    assert.match(result.failed[0]?.reason ?? '', /сессия работает/);
+    assert.match(result.failed[1]?.reason ?? '', /не запушено/);
+    assert.deepEqual(log.filter((m) => m.type === 'close'), [{ type: 'close', sid: SID_B, keep: false }, { type: 'close', sid: SID_C, keep: false }]);
+    assert.match((await svc.deleteHistory('/чужой', [SID_B])).failed[0]?.reason ?? '', /Журнал сессии не найден/);
+    await assert.rejects(svc.deleteHistory('/r/a', 'x'), /Некорректное удаление/);
+  });
+
   it('purge: список из UUID, force только булевым true; ответ разобран (пути и тексты очищены)', async () => {
     const log: Record<string, unknown>[] = [];
     const dev1 = stubHost('dev1', () => ({ type: 'purge', results: [{ sid: SID_A, removed: ['/h/a'], kept: [{ path: '/h/b', reason: 'грязный\x07' }] }] }), log);

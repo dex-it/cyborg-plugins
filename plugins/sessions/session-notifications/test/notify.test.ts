@@ -76,6 +76,29 @@ describe('уведомления о ждущих сессиях', () => {
     assert.equal(r.notices.shown.length, 1);
   });
 
+  it('окно в фокусе: молчит только об активной вкладке, о соседней уведомляет (FR-10006)', async () => {
+    const sessions = fakeSessions({ active: true });
+    await using r = await rig({ sessions, windowFocused: () => true });
+    sessions.select('a');
+    await settle();
+    sessions.emit(waiting('a'));
+    sessions.emit(waiting('b'));
+    await waitFor('уведомление о соседней вкладке', () => r.notices.shown.length === 1);
+    await settle();
+    assert.equal(r.notices.shown.length, 1);
+    assert.match(r.notices.shown[0]?.title ?? '', / b /);
+  });
+
+  it('сессию открыли (вкладка стала активной в окне в фокусе) - уведомление гаснет (FR-10006)', async () => {
+    const sessions = fakeSessions({ active: true });
+    await using r = await rig({ sessions, windowFocused: () => true });
+    sessions.emit(waiting('b'));
+    await waitFor('уведомление', () => r.notices.shown.length === 1);
+    assert.equal(r.notices.shown[0]?.closed, false);
+    sessions.select('b');
+    await waitFor('уведомление снято', () => r.notices.shown[0]?.closed === true);
+  });
+
   it('выключенный не уведомляет и гасит показанные; выключатель действует без перезапуска', async () => {
     await using r = await rig();
     r.sessions.emit(waiting('s1'));

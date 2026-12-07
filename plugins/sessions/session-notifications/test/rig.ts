@@ -56,18 +56,32 @@ export interface FakeSessions {
   listeners(): number;
   /** Вызовы `reveal` поставщика. */
   readonly revealed: string[];
+  /** Человек выбрал вкладку: `active` и `onActive` поставщика 1.4. */
+  select(sessionId: string | null): void;
 }
 
 /** Подставной поставщик `cyborg.sessions` (настоящего в репозитории ещё нет): шлёт события, какие скажет тест. `reveal: false` - поставщик 1.0 без члена `reveal`. */
-export function fakeSessions(options: { readonly reveal?: boolean; readonly id?: string } = {}): FakeSessions {
+export function fakeSessions(options: { readonly reveal?: boolean; readonly active?: boolean; readonly id?: string } = {}): FakeSessions {
+  const watchers = new Set<(sessionId: string | null) => void>();
+  let current: string | null = null;
   const heard = new Set<(event: SessionEvent) => void>();
   const revealed: string[] = [];
   const withReveal = options.reveal !== false;
+  const version = options.active ? '1.4' : withReveal ? '1.1' : '1.0';
   const plugin: InlinePlugin = {
-    manifest: { id: options.id ?? 'fake-sessions', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'cyborg.sessions': withReveal ? '1.1' : '1.0' } },
+    manifest: { id: options.id ?? 'fake-sessions', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'cyborg.sessions': version } },
     module: {
       activate(ctx: PluginContext) {
-        ctx.contracts.provide('cyborg.sessions', withReveal ? '1.1' : '1.0', {
+        ctx.contracts.provide('cyborg.sessions', version, {
+          ...(options.active
+            ? {
+                active: () => Promise.resolve(current),
+                onActive: (listener: (sessionId: string | null) => void) => {
+                  watchers.add(listener);
+                  return { dispose: () => void watchers.delete(listener) };
+                },
+              }
+            : {}),
           onChange: (listener) => {
             heard.add(listener);
             return { dispose: () => void heard.delete(listener) };
@@ -92,6 +106,10 @@ export function fakeSessions(options: { readonly reveal?: boolean; readonly id?:
     },
     listeners: () => heard.size,
     revealed,
+    select: (sessionId) => {
+      current = sessionId;
+      for (const watcher of [...watchers]) watcher(sessionId);
+    },
   };
 }
 
