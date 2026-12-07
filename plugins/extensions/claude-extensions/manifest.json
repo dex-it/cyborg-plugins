@@ -38,6 +38,19 @@
       "args": [
         "number"
       ]
+    },
+    "claude-extensions.usage": {},
+    "claude-extensions.hubs-list": {},
+    "claude-extensions.hubs-change": {
+      "args": [
+        "record"
+      ]
+    },
+    "claude-extensions.hubs-fetch": {
+      "args": [
+        "string",
+        "any"
+      ]
     }
   },
   "contributes": {
@@ -87,7 +100,8 @@
       "~/.claude",
       "~/.claude.json",
       "/Library/Application Support/ClaudeCode",
-      "/etc/claude-code"
+      "/etc/claude-code",
+      "plugin-data"
     ],
     "process": [
       {
@@ -233,7 +247,19 @@
     "shell": [
       "http:",
       "https:"
+    ],
+    "fs.write": [
+      "plugin-data"
+    ],
+    "net": [
+      "api.github.com",
+      "raw.githubusercontent.com",
+      "config:hubHosts"
     ]
+  },
+  "config": {
+    "version": 1,
+    "schema": "./config.schema.json"
   },
   "state": {
     "version": 1,

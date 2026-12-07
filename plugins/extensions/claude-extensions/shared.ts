@@ -171,3 +171,61 @@ export function marketplaceSourceProblem(source: string): string | null {
     return 'Нужен владелец/репозиторий, https-адрес, git@хост:путь или абсолютный путь';
   }
 }
+
+// ---------- хабы: каталоги магазинов ----------
+
+/** Хаб - список магазинов, в котором ищут и откуда подключают. builtin: встроенный, удалить нельзя, отключить можно. */
+export interface Hub {
+  id: string;
+  name: string;
+  /** Что за список и чему в нём верить: показывается у хаба. */
+  description?: string;
+  /** https-адрес файла хаба; у встроенного null. */
+  url: string | null;
+  enabled: boolean;
+  builtin: boolean;
+}
+
+export interface HubEntry {
+  name: string;
+  description: string;
+  /** Что передать `plugin marketplace add`. */
+  source: string;
+  /** Откуда магазин, для подписи: `github владелец/репозиторий`. */
+  label: string;
+  /** Звёзды репозитория на GitHub, если хаб их знает. */
+  stars?: number;
+  /** Плагинов в магазине, если хаб проверил его каталог. */
+  plugins?: number;
+}
+
+export interface HubContent {
+  entries: HubEntry[];
+  /** Записей файла, отброшенных как негодные (чужой тип источника, неверный адрес). */
+  skipped?: number;
+  /** Хаб не получен либо не разобран. */
+  error?: string;
+}
+
+export type HubOp = { op: 'add'; name: string; url: string } | { op: 'remove' | 'enable' | 'disable'; id: string };
+
+export const MAX_HUB_ENTRIES = 500;
+export const MAX_HUB_BYTES = 1024 * 1024;
+export const MAX_HUBS = 20;
+
+/** Вызовы по журналам сессий Claude Code: сколько раз и когда последний (мс). */
+export interface UsageCount {
+  count: number;
+  last: number;
+}
+
+/**
+ * Ключ вызова: `/имя` - скилл или команда (вызов инструментом Skill либо набором в чате), `agent:имя` - субагент,
+ * `mcp:сервер` - инструмент сервера MCP (у сервера плагина имя `plugin_<плагин>_<сервер>`).
+ */
+export interface UsageReply {
+  calls: Record<string, UsageCount>;
+  /** Журналов прочитано. */
+  files: number;
+  error?: string;
+}

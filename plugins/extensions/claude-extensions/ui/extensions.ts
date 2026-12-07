@@ -1,9 +1,10 @@
 import type { Disposable, UiContext } from '@cyborg-harness/contracts';
-import { filterTree, flatten, installedTree, marketplaceTree, mcpTree, requestedDirs, slice, viewNote, type ExtData, type ExtNode, type ExtTab, type ExtView, type NodeAction } from '../extensions-model.ts';
+import { filterTree, flatten, hubTree, installedTree, marketplaceTree, mcpTree, requestedDirs, slice, viewNote, type ExtData, type ExtNode, type ExtTab, type ExtView, type NodeAction } from '../extensions-model.ts';
 import { basename } from '../paths.ts';
 import { compileMatcher, queryProblem, type Matcher } from '../pattern.ts';
 import { DEFAULT_HEIGHT, MAX_HEIGHT, MIN_HEIGHT, TABS, type OpenData } from '../protocol.ts';
-import { marketplaceSourceProblem, type ActionReply, type ActionScope, type ExtensionsAction, type ExtensionsReply, type ProbeEntry, type ProbeReply } from '../shared.ts';
+import { marketplaceSourceProblem, type ActionReply, type ActionScope, type ExtensionsAction, type ExtensionsReply, type Hub, type HubContent, type HubOp, type ProbeEntry, type ProbeReply, type UsageCount, type UsageReply } from '../shared.ts';
+import { ago } from './ago.ts';
 import { el } from './dom.ts';
 import { bindTree, markItem, replaceTree } from './tree.ts';
 
@@ -15,7 +16,9 @@ const INFO: Record<ExtTab, { label: string; list: string }> = {
   marketplaces: { label: 'Магазины', list: 'Магазины плагинов и их плагины' },
   installed: { label: 'Установленные', list: 'Установленные плагины, скиллы, команды и агенты' },
   mcp: { label: 'MCP', list: 'Серверы MCP' },
+  hubs: { label: 'Хабы', list: 'Хабы магазинов' },
 };
+const HUBS_NOTE = 'Хаб - список магазинов, в котором ищут магазин и откуда его подключают. Хабы общие для всех воркспейсов; в списках GitHub магазины не проверялись Anthropic.';
 const VIEWS: readonly { id: ExtView; label: string; title: string }[] = [
   { id: 'session', label: 'Сессия', title: 'Репозиторий активной сессии и общее для пользователя' },
   { id: 'project', label: 'Проект', title: 'Все репозитории проекта и общее для пользователя' },
@@ -38,7 +41,9 @@ interface Remembered {
 }
 
 /** Что за форма открыта в панели действия. */
-type Panel = { kind: 'node'; action: NodeAction } | { kind: 'market-manual' };
+type Panel = { kind: 'node'; action: NodeAction } | { kind: 'market-manual' } | { kind: 'hub-add' };
+
+type HubsOutcome = { hubs?: Hub[]; error?: string };
 
 const EMPTY: ExtensionsReply = { claude: {}, marketplaces: [], plugins: [], standalone: [], mcp: [], problems: [] };
 
@@ -57,6 +62,16 @@ function field(id: string, label: string, control: HTMLElement): { box: HTMLElem
   return { box, caption };
 }
 
+function callsLabel(calls: UsageCount): HTMLElement {
+  if (!calls.count) return el('span', { className: 'ext-usage none', textContent: 'не вызывался', title: 'В журналах сессий Claude Code на этом компьютере вызовов нет' });
+  const last = calls.last ? `; последний ${new Date(calls.last).toLocaleString('ru-RU')}` : '';
+  return el('span', {
+    className: 'ext-usage',
+    textContent: `вызовов ${String(calls.count)}${calls.last ? ` · ${ago(calls.last, Date.now())}` : ''}`,
+    title: `Вызовов по журналам сессий Claude Code на этом компьютере: ${String(calls.count)}${last}`,
+  });
+}
+
 export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   const data = ctx.modal?.data as OpenData | undefined;
   const context = data?.context ?? { repos: [], session: null };
@@ -68,6 +83,10 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   let reply: ExtensionsReply = EMPTY;
   let loaded = false;
   const health = new Map<string, ProbeEntry>();
+  let hubs: Hub[] = [];
+  const hubContent = new Map<string, HubContent>();
+  let usage: UsageReply | null = null;
+  let usageLoading = false;
   const overrides = new Map<string, boolean>();
   let panel: Panel | null = null;
   let running = false;
@@ -115,6 +134,8 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   form.setAttribute('aria-labelledby', 'ext-action-title');
   const formTitle = el('h3', { id: 'ext-action-title' });
   const formText = el('p', { id: 'ext-action-text' });
+  const name = el('input', { id: 'ext-action-name', autocomplete: 'off', spellcheck: false });
+  const nameField = field('name', 'Название', name);
   const source = el('input', { id: 'ext-action-source', autocomplete: 'off', spellcheck: false });
   const sourceField = field('source', 'Адрес', source);
   const scope = el('select', { id: 'ext-action-scope' });
@@ -131,14 +152,15 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   run.className = 'primary';
   const formButtons = el('div', { className: 'ext-action-buttons' });
   formButtons.append(cancel, run);
-  form.append(formTitle, formText, sourceField.box, scopeField.box, dirField.box, result, formButtons);
+  form.append(formTitle, formText, nameField.box, sourceField.box, scopeField.box, dirField.box, result, formButtons);
 
   const footer = el('footer');
   const refresh = button('ext-refresh', 'Обновить', 'Перечитать магазины, плагины и серверы');
   const probeButton = button('ext-probe', 'Проверить связь', 'Запускает программы серверов и ходит по сети: перечень серверов Claude Code проверяет командой claude mcp list');
   const addMarket = button('ext-add-market', 'Подключить магазин…');
+  const addHub = button('ext-add-hub', 'Добавить хаб…');
   const close = button('ext-close', 'Закрыть');
-  footer.append(refresh, probeButton, addMarket, el('span', { className: 'spacer' }), close);
+  footer.append(refresh, probeButton, addMarket, addHub, el('span', { className: 'spacer' }), close);
   const grip = el('div', { id: 'ext-grip', title: 'Потяните или нажимайте стрелки вверх и вниз, чтобы изменить высоту; двойной щелчок или Home - высота по умолчанию' });
   grip.setAttribute('role', 'button');
   grip.setAttribute('aria-label', 'Высота окна: стрелки вверх и вниз меняют, Home - высота по умолчанию');
@@ -161,7 +183,8 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   };
 
   function build(): ExtNode[] {
-    const model: ExtData = { reply, health };
+    const model: ExtData = { reply, hubs, hubContent, health, usage: usage?.calls ?? null };
+    if (tab === 'hubs') return hubTree(model);
     if (tab === 'marketplaces') return marketplaceTree(model, view(), context);
     return tab === 'installed' ? installedTree(model, view(), context) : mcpTree(model, view(), context);
   }
@@ -176,6 +199,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     const meta = el('span', { className: 'ext-meta' });
     for (const badge of n.badges) meta.append(el('span', { className: 'ext-badge', textContent: badge }));
     if (n.detail) meta.append(el('span', { textContent: n.detail }));
+    if (n.calls) meta.append(callsLabel(n.calls));
     for (const { label, action } of n.actions) {
       const node = el('button', { textContent: label });
       node.setAttribute('type', 'button');
@@ -206,8 +230,11 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     toggles.caseSensitive.setAttribute('aria-pressed', String(options.caseSensitive));
     toggles.regex.setAttribute('aria-pressed', String(options.regex));
     probeButton.hidden = tab !== 'mcp';
-    addMarket.hidden = tab !== 'marketplaces';
-    note.textContent = viewNote(view(), context);
+    const onHubs = tab === 'hubs';
+    views.hidden = onHubs;
+    addMarket.hidden = tab !== 'marketplaces' && !onHubs;
+    addHub.hidden = !onHubs;
+    note.textContent = onHubs ? HUBS_NOTE : viewNote(view(), context);
 
     filter.removeAttribute('aria-invalid');
     let matcher: (Matcher & { ok: true }) | null = null;
@@ -221,19 +248,21 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     }
     if (problem) filter.setAttribute('aria-invalid', 'true');
 
-    const nodes = loaded ? filterTree(build(), matcher) : [];
+    const nodes = loaded || onHubs ? filterTree(build(), matcher) : [];
     const { rows, hidden } = flatten(nodes, overrides, ROW_LIMIT);
     replaceTree(tree, rows.map((row) => rowOf(row.node, row.expanded)));
 
     const lines: string[] = [];
     if (problem) lines.push(problem);
-    else if (!loaded) lines.push('Читаю магазины, плагины и серверы…');
+    else if (!loaded && !onHubs) lines.push('Читаю магазины, плагины и серверы…');
     else if (!rows.length) lines.push(query ? 'Нет совпадений' : 'Пусто');
     if (hidden) lines.push(`Показаны первые ${String(ROW_LIMIT)}, уточните запрос`);
     if (message) lines.push(message);
-    if (loaded) {
+    if (loaded && !onHubs) {
       if (reply.claude.problem) lines.push(reply.claude.problem);
       lines.push(...reply.problems.slice(0, 2));
+      if (usageLoading && tab !== 'marketplaces') lines.push('Считаю вызовы по журналам сессий…');
+      else if (usage?.error) lines.push(usage.error);
       if (reply.claude.version && !lines.length) lines.push(`Claude Code ${reply.claude.version}`);
     }
     status.textContent = lines.join('. ');
@@ -241,20 +270,75 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
 
   // ---------- чтение и проверка связи ----------
 
-  async function reload(): Promise<void> {
+  async function reload(force = false): Promise<void> {
     const mine = ++ticket;
+    if (force) hubContent.clear();
     loaded = false;
     render();
+    const listed = ctx.commands.run('claude-extensions.hubs-list').then(
+      (list) => list as Hub[],
+      (error: unknown) => {
+        message = `Хабы: ${messageOf(error)}`;
+        return hubs;
+      },
+    );
     let next: ExtensionsReply;
     try {
       next = (await ctx.commands.run('claude-extensions.load', { dirs: requestedDirs(context) })) as ExtensionsReply;
     } catch (error) {
       next = { ...EMPTY, claude: { problem: messageOf(error) } };
     }
+    const found = await listed;
     if (mine !== ticket || closed) return;
     reply = next;
+    hubs = found;
     loaded = true;
     render();
+    void loadUsage();
+    if (tab === 'hubs') void loadHubs(force);
+  }
+
+  /** Отдельно от reload: первый проход по журналам сессий идёт десятки секунд и не держит список. */
+  async function loadUsage(): Promise<void> {
+    if (usageLoading) return;
+    usageLoading = true;
+    render();
+    try {
+      usage = (await ctx.commands.run('claude-extensions.usage')) as UsageReply;
+    } catch (error) {
+      usage = { calls: {}, files: 0, error: `Статистика вызовов: ${messageOf(error)}` };
+    } finally {
+      usageLoading = false;
+    }
+    render();
+  }
+
+  async function loadHubs(force: boolean): Promise<void> {
+    const mine = ticket;
+    const pending = hubs.filter((hub) => hub.enabled && (force || !hubContent.has(hub.id)));
+    await Promise.all(
+      pending.map(async (hub) => {
+        const content = (await ctx.commands.run('claude-extensions.hubs-fetch', hub.id, force).catch((error: unknown): HubContent => ({ entries: [], error: messageOf(error) }))) as HubContent;
+        if (mine !== ticket || closed) return;
+        hubContent.set(hub.id, content);
+        render();
+      }),
+    );
+  }
+
+  // ---------- хабы ----------
+
+  const changeHubs = async (op: HubOp): Promise<HubsOutcome> =>
+    (await ctx.commands.run('claude-extensions.hubs-change', op).catch((error: unknown): HubsOutcome => ({ error: messageOf(error) }))) as HubsOutcome;
+
+  function afterHubChange(outcome: HubsOutcome): void {
+    if (outcome.error) message = outcome.error;
+    else if (outcome.hubs) {
+      message = '';
+      hubs = outcome.hubs;
+    }
+    render();
+    if (tab === 'hubs') void loadHubs(false);
   }
 
   async function probe(): Promise<void> {
@@ -284,6 +368,10 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       });
       return;
     }
+    if (action.type === 'hub-toggle') {
+      void changeHubs({ op: action.hub.enabled ? 'disable' : 'enable', id: action.hub.id }).then(afterHubChange);
+      return;
+    }
     openPanel({ kind: 'node', action });
   }
 
@@ -294,21 +382,28 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     result.className = '';
     run.disabled = false;
     cancel.textContent = 'Отмена';
+    name.value = '';
     source.value = '';
-    let fields = { source: false, scope: false };
-    if (next.kind === 'market-manual') {
+    let fields = { name: false, source: false, scope: false };
+    if (next.kind === 'hub-add') {
+      formTitle.textContent = 'Добавить хаб';
+      formText.textContent = 'Хаб - JSON-файл по https-адресу со списком магазинов: {"name": "…", "marketplaces": [{"name", "description", "source": {"source": "github", "repo": "владелец/репозиторий"}}]}. Файл только читается, магазины подключаются отдельно и по вашей команде. Хост хаба нужно разрешить в настройке hubHosts плагина.';
+      sourceField.caption.textContent = 'Адрес файла хаба (https)';
+      run.textContent = 'Добавить';
+      fields = { name: true, source: true, scope: false };
+    } else if (next.kind === 'market-manual') {
       formTitle.textContent = 'Подключить магазин';
       formText.textContent = 'Магазин - каталог плагинов. Подключение скачивает каталог и ничего не устанавливает. Подключайте магазины, которым доверяете: плагины из них запускают программы с вашими правами.';
       sourceField.caption.textContent = 'Адрес: владелец/репозиторий, https-адрес, git@хост:путь или путь на этом компьютере';
       run.textContent = 'Подключить';
-      fields = { source: true, scope: true };
+      fields = { name: false, source: true, scope: true };
     } else {
       const a = next.action;
       run.textContent = 'Выполнить';
       if (a.type === 'install') {
         formTitle.textContent = `Установить ${a.plugin}`;
         formText.textContent = 'Claude Code скачает плагин из магазина. Плагин может запускать программы и серверы MCP с вашими правами: ставьте плагины, которым доверяете. Запущенные сессии подхватят его после /reload-plugins, новые - сразу.';
-        fields = { source: false, scope: true };
+        fields = { name: false, source: false, scope: true };
       } else if (a.type === 'uninstall') {
         formTitle.textContent = `Удалить ${a.plugin.id}`;
         formText.textContent = `Область: ${a.plugin.scope}${a.plugin.dir ? `, ${basename(a.plugin.dir)}` : ''}. Claude Code удалит плагин из этой области вместе с его данными.`;
@@ -320,9 +415,13 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
         formText.textContent = 'Магазин - каталог плагинов. Подключение скачивает каталог и ничего не устанавливает. Подключайте магазины, которым доверяете.';
         source.value = a.source;
         sourceField.caption.textContent = 'Адрес';
-        fields = { source: true, scope: true };
+        fields = { name: false, source: true, scope: true };
+      } else if (a.type === 'hub-remove') {
+        formTitle.textContent = `Удалить хаб ${a.hub.name}`;
+        formText.textContent = 'Хаб пропадёт из списка. Подключённые из него магазины останутся.';
       }
     }
+    nameField.box.hidden = !fields.name;
     sourceField.box.hidden = !fields.source;
     scopeField.box.hidden = !fields.scope;
     const repos = [...new Set([...(context.session ? slice('session', context).own : []), ...context.repos])];
@@ -331,7 +430,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     scope.value = view() === 'everywhere' || !context.repos.length ? 'user' : 'local';
     syncPanelFields();
     form.hidden = false;
-    (fields.source ? source : run).focus();
+    (fields.name ? name : fields.source ? source : run).focus();
   }
 
   /** Репозиторий нужен только для областей «Проект» и «Локально». */
@@ -359,6 +458,28 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       result.className = 'failed';
       run.disabled = false;
     };
+    const finish = (text: string): void => {
+      result.textContent = text;
+      result.className = '';
+      cancel.textContent = 'Закрыть';
+    };
+    const hubOp: HubOp | null =
+      current.kind === 'hub-add'
+        ? { op: 'add', name: name.value, url: source.value }
+        : current.kind === 'node' && current.action.type === 'hub-remove'
+          ? { op: 'remove', id: current.action.hub.id }
+          : null;
+    if (hubOp) {
+      running = true;
+      run.disabled = true;
+      const outcome = await changeHubs(hubOp);
+      running = false;
+      if (closed) return;
+      if (outcome.error) return again(outcome.error);
+      afterHubChange(outcome);
+      return finish(hubOp.op === 'add' ? 'Хаб добавлен' : 'Хаб удалён');
+    }
+    if (current.kind === 'hub-add') return;
     let action: ExtensionsAction;
     if (current.kind === 'market-manual' || current.action.type === 'market-add') {
       const value = source.value.trim();
@@ -380,8 +501,8 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     running = false;
     if (closed) return;
     if (!answer.ok) return again(answer.message);
-    result.textContent = answer.message;
-    cancel.textContent = 'Закрыть';
+    finish(answer.message);
+    hubContent.clear();
     void reload();
   }
 
@@ -449,6 +570,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     closePanel();
     overrides.clear();
     render();
+    if (next === 'hubs') void loadHubs(false);
   }
 
   function setView(next: ExtView): void {
@@ -475,19 +597,22 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       render();
     });
   }
-  refresh.addEventListener('click', () => void reload());
+  refresh.addEventListener('click', () => void reload(true));
+  addHub.addEventListener('click', () => openPanel({ kind: 'hub-add' }));
   probeButton.addEventListener('click', () => void probe());
   addMarket.addEventListener('click', () => openPanel({ kind: 'market-manual' }));
   close.addEventListener('click', () => void ctx.modal?.close());
   cancel.addEventListener('click', closePanel);
   scope.addEventListener('change', syncPanelFields);
   run.addEventListener('click', () => void runPanel());
-  source.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      void runPanel();
-    }
-  });
+  for (const input of [name, source]) {
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        void runPanel();
+      }
+    });
+  }
   // Escape сначала закрывает форму действия, и только потом окно (окно открыто с `escape: "view"`).
   page.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;

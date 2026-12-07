@@ -6,10 +6,10 @@
 
 import { basename } from './paths.ts';
 import type { Matcher } from './pattern.ts';
-import type { Component, ExtensionsReply, InstalledPlugin, Marketplace, McpHealth, McpServer, ProbeEntry, Scope, StandaloneComponent } from './shared.ts';
+import type { Component, ExtensionsReply, Hub, HubContent, InstalledPlugin, Marketplace, McpHealth, McpServer, ProbeEntry, Scope, StandaloneComponent, UsageCount } from './shared.ts';
 
 export type ExtView = 'session' | 'project' | 'everywhere';
-export type ExtTab = 'marketplaces' | 'installed' | 'mcp';
+export type ExtTab = 'marketplaces' | 'installed' | 'mcp' | 'hubs';
 
 export interface ExtContext {
   /** Репозитории проекта. */
@@ -34,12 +34,14 @@ export type NodeAction =
   | { type: 'uninstall'; plugin: InstalledPlugin }
   | { type: 'market-remove'; market: Marketplace; installed: string[] }
   | { type: 'market-add'; source: string; name: string }
+  | { type: 'hub-toggle'; hub: Hub }
+  | { type: 'hub-remove'; hub: Hub }
   | { type: 'open-url'; url: string };
 
 export interface ExtNode {
   key: string;
   level: number;
-  kind: 'group' | 'marketplace' | 'plugin' | 'component' | 'mcp' | 'note';
+  kind: 'group' | 'marketplace' | 'plugin' | 'component' | 'mcp' | 'hub' | 'entry' | 'note';
   label: string;
   /** Короткая подпись справа: версия, число, транспорт. */
   detail?: string;
@@ -49,6 +51,8 @@ export interface ExtNode {
   children: ExtNode[];
   /** Раскрыт, пока человек не решил иначе. */
   open?: boolean;
+  /** Вызовы по журналам сессий; нет поля - статистика не прочитана или к узлу не относится. */
+  calls?: UsageCount | undefined;
 }
 
 const SCOPE_BADGE: Record<Scope | 'plugin' | 'claudeai', string> = {
@@ -165,8 +169,32 @@ export function invocation(pluginName: string | null, c: Component): string {
 
 const KIND_LABEL = { skill: 'скилл', command: 'команда', agent: 'агент' } as const;
 
-function componentNode(key: string, level: number, pluginName: string | null, c: Component): ExtNode {
-  return node(key, level, 'component', invocation(pluginName, c), { detail: KIND_LABEL[c.kind], description: c.description });
+/** Ключ вызова компонента в статистике: `/имя` для скилла и команды, `agent:имя` для агента. */
+export function callKey(pluginName: string | null, c: Component): string {
+  const name = pluginName ? `${pluginName}:${c.name}` : c.name;
+  return c.kind === 'agent' ? `agent:${name}` : `/${name}`;
+}
+
+/** Ключ сервера MCP: Claude Code заменяет в имени инструмента всё, кроме букв, цифр, `_` и `-`, на `_`. */
+export function mcpKey(server: string, plugin?: string): string {
+  const name = plugin ? `plugin_${plugin.split('@')[0]}_${server}` : server;
+  return `mcp:${name.replace(/[^\w-]/g, '_')}`;
+}
+
+const callsOf = (usage: ExtData['usage'], keys: string[]): UsageCount | undefined => {
+  if (!usage || !keys.length) return undefined;
+  const out = { count: 0, last: 0 };
+  for (const key of keys) {
+    const hit = Object.hasOwn(usage, key) ? usage[key] : undefined;
+    if (!hit) continue;
+    out.count += hit.count;
+    out.last = Math.max(out.last, hit.last);
+  }
+  return out;
+};
+
+function componentNode(key: string, level: number, pluginName: string | null, c: Component, usage: ExtData['usage']): ExtNode {
+  return node(key, level, 'component', invocation(pluginName, c), { detail: KIND_LABEL[c.kind], description: c.description, calls: callsOf(usage, [callKey(pluginName, c)]) });
 }
 
 /** Страница источника магазина в браузере: репозиторий GitHub либо https-адрес; путь на диске - null. */
@@ -200,7 +228,12 @@ const linkAction = (descriptor: string): ExtNode['actions'] => {
 
 export interface ExtData {
   reply: ExtensionsReply;
+  /** Содержимое включённых хабов по идентификатору; нет записи - не загружено. */
+  hubs: Hub[];
+  hubContent: Map<string, HubContent>;
   health: Map<string, ProbeEntry>;
+  /** Вызовы по ключам callKey и mcpKey; null - не прочитаны. */
+  usage?: Record<string, UsageCount> | null;
 }
 
 const enabledText = (p: InstalledPlugin, view: ExtView, ctx: ExtContext): string | null => {
@@ -248,7 +281,7 @@ export function marketplaceTree(data: ExtData, view: ExtView, ctx: ExtContext): 
       });
       if (market.known) n.actions.push({ label: 'Установить…', action: { type: 'install', plugin: id, marketplace: market.name } });
       if (plugin.components === null) n.children.push(node(`${n.key}/?`, 3, 'note', 'Состав виден после установки: исходники плагина не в клоне магазина'));
-      else plugin.components.forEach((c, i) => n.children.push(componentNode(`${n.key}/${i}`, 3, plugin.name, c)));
+      else plugin.components.forEach((c, i) => n.children.push(componentNode(`${n.key}/${i}`, 3, plugin.name, c, mine.length ? data.usage : null)));
       top.children.push(n);
     }
     out.push(top);
@@ -267,27 +300,29 @@ export function installedTree(data: ExtData, view: ExtView, ctx: ExtContext): Ex
       detail: p.version,
       description: [`${p.id}`, ...p.errors].join(' · '),
       badges: [SCOPE_BADGE[p.scope], ...(state ? [state] : []), ...(p.errors.length ? ['ошибка'] : [])],
+      calls: callsOf(data.usage, [...p.components.map((c) => callKey(p.name, c)), ...p.mcp.map((name) => mcpKey(name, p.name))]),
     });
     if (p.scope === 'user' || p.scope === 'project' || p.scope === 'local') n.actions.push({ label: 'Удалить…', action: { type: 'uninstall', plugin: p } });
     const market = markets.get(p.marketplace);
     if (market) n.actions.push(...linkAction(market.source));
-    p.components.forEach((c, i) => n.children.push(componentNode(`${n.key}/c${i}`, 3, p.name, c)));
-    p.mcp.forEach((name) => n.children.push(node(`${n.key}/m:${name}`, 3, 'component', name, { detail: 'MCP' })));
+    p.components.forEach((c, i) => n.children.push(componentNode(`${n.key}/c${i}`, 3, p.name, c, data.usage)));
+    p.mcp.forEach((name) => n.children.push(node(`${n.key}/m:${name}`, 3, 'component', name, { detail: 'MCP', calls: callsOf(data.usage, [mcpKey(name, p.name)]) })));
     groups.of(where).children.push(n);
   }
   for (const s of data.reply.standalone) {
     const where = place(view, ctx, s.scope, s.dir, 'config');
     if (!where) continue;
-    groups.of(where).children.push(standaloneNode(s));
+    groups.of(where).children.push(standaloneNode(s, data.usage));
   }
   return groups.result();
 }
 
-function standaloneNode(s: StandaloneComponent): ExtNode {
+function standaloneNode(s: StandaloneComponent, usage: ExtData['usage']): ExtNode {
   return node(`installed/own/${s.scope}/${s.dir ?? ''}/${s.kind}/${s.name}`, 2, 'component', invocation(null, s), {
     detail: KIND_LABEL[s.kind],
     description: s.description,
     badges: [SCOPE_BADGE[s.scope]],
+    calls: callsOf(usage, [callKey(null, s)]),
   });
 }
 
@@ -301,7 +336,7 @@ const HEALTH_TEXT: Record<McpHealth, string> = {
 
 const APPROVAL_TEXT = { approved: 'одобрен', pending: 'ждёт одобрения', disabled: 'отключён' } as const;
 
-function mcpNode(server: McpServer, health: ProbeEntry | undefined, key: string): ExtNode {
+function mcpNode(server: McpServer, health: ProbeEntry | undefined, key: string, usage: ExtData['usage']): ExtNode {
   const badges = [SCOPE_BADGE[server.scope]];
   if (server.approval) badges.push(APPROVAL_TEXT[server.approval]);
   if (health) badges.push(HEALTH_TEXT[health.health]);
@@ -309,6 +344,7 @@ function mcpNode(server: McpServer, health: ProbeEntry | undefined, key: string)
     detail: `${server.transport}${server.target ? ` · ${server.target}` : ''}`,
     description: [server.plugin ? `плагин ${server.plugin}` : '', health?.detail ?? ''].filter(Boolean).join(' · '),
     badges,
+    calls: callsOf(usage, [mcpKey(server.name, server.scope === 'plugin' ? server.plugin : undefined)]),
   });
 }
 
@@ -320,7 +356,7 @@ export function mcpTree(data: ExtData, view: ExtView, ctx: ExtContext): ExtNode[
   const add = (server: McpServer, where: Where) => {
     if (!where) return;
     const health = data.health.get(server.name) ?? data.health.get(`plugin:${server.plugin?.split('@')[0]}:${server.name}`);
-    groups.of(where).children.push(mcpNode(server, health, `mcp/${server.scope}/${server.dir ?? ''}/${server.plugin ?? ''}/${server.name}`));
+    groups.of(where).children.push(mcpNode(server, health, `mcp/${server.scope}/${server.dir ?? ''}/${server.plugin ?? ''}/${server.name}`, data.usage));
     seen.add(server.name);
   };
   for (const server of data.reply.mcp) {
@@ -335,7 +371,7 @@ export function mcpTree(data: ExtData, view: ExtView, ctx: ExtContext): ExtNode[
   // Коннекторы claude.ai в настройках не записаны, их называет только проверка связи.
   for (const entry of data.health.values()) {
     if (!entry.name.startsWith('claude.ai ') || seen.has(entry.name)) continue;
-    groups.of({ group: 'user' }).children.push(mcpNode({ name: entry.name, scope: 'claudeai', transport: 'http', target: '' }, entry, `mcp/claudeai/${entry.name}`));
+    groups.of({ group: 'user' }).children.push(mcpNode({ name: entry.name, scope: 'claudeai', transport: 'http', target: '' }, entry, `mcp/claudeai/${entry.name}`, data.usage));
   }
   return groups.result();
 }
@@ -344,6 +380,56 @@ export function mcpTree(data: ExtData, view: ExtView, ctx: ExtContext): ExtNode[
 export function addableSource(descriptor: string): string | null {
   const m = /^(github|git|url)\s+(\S+)$/.exec(descriptor);
   return m ? (m[2] as string) : null;
+}
+
+/** Совпадает ли адрес из хаба с подписью подключённого магазина (регистр и `.git` не важны). */
+export function sameSource(entrySource: string, marketSource: string): boolean {
+  const target = marketSource.replace(/^\S+\s+/, '');
+  const norm = (value: string) => value.toLowerCase().replace(/\.git$/, '').replace(/\/$/, '');
+  return norm(entrySource) === norm(target);
+}
+
+/** Звёзды компактно: 1234 - 1.2k. */
+export function compact(value: number): string {
+  return value >= 1000 ? `${(value / 1000).toFixed(value >= 10_000 ? 0 : 1).replace(/\.0$/, '')}k` : String(value);
+}
+
+/** Вкладка «Хабы»: хаб → магазины, которые в нём названы. */
+export function hubTree(data: ExtData): ExtNode[] {
+  const out: ExtNode[] = [];
+  for (const hub of data.hubs) {
+    const content = data.hubContent.get(hub.id);
+    const top = node(`hubs/${hub.id}`, 1, 'hub', hub.name, {
+      detail: hub.builtin ? 'встроенный' : hub.url ? new URL(hub.url).host : '',
+      description: hub.description ?? hub.url ?? '',
+      badges: hub.enabled ? [] : ['отключён'],
+      open: hub.enabled,
+    });
+    top.actions.push({ label: hub.enabled ? 'Отключить' : 'Подключить', action: { type: 'hub-toggle', hub } });
+    if (!hub.builtin) top.actions.push({ label: 'Удалить…', action: { type: 'hub-remove', hub } });
+    if (hub.enabled) {
+      if (!content) top.children.push(node(`${top.key}/…`, 2, 'note', 'Загрузка…'));
+      else if (content.error) top.children.push(node(`${top.key}/!`, 2, 'note', content.error));
+      else {
+        for (const entry of content.entries) {
+          const connected = data.reply.marketplaces.some((m) => m.known && sameSource(entry.source, m.source));
+          const n = node(`${top.key}/${entry.source}`, 2, 'entry', entry.name, {
+            detail: entry.label,
+            description: entry.description,
+            badges: [...(entry.stars !== undefined ? [`★ ${compact(entry.stars)}`] : []), ...(entry.plugins !== undefined ? [`плагинов ${entry.plugins}`] : []), ...(connected ? ['подключён'] : [])],
+          });
+          if (!connected) n.actions.push({ label: 'Подключить…', action: { type: 'market-add', source: entry.source, name: entry.name } });
+          // В подписи у git и url только хост: ссылка строится из полного адреса.
+          n.actions.push(...linkAction(`${entry.label.split(' ')[0]} ${entry.source}`));
+          top.children.push(n);
+        }
+        if (content.skipped) top.children.push(node(`${top.key}/skipped`, 2, 'note', `Записей отброшено как негодные: ${content.skipped}`));
+        if (!content.entries.length && !content.skipped) top.children.push(node(`${top.key}/empty`, 2, 'note', 'В хабе нет магазинов'));
+      }
+    }
+    out.push(top);
+  }
+  return out;
 }
 
 // ---------- фильтр ----------

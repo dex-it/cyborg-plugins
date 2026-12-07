@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { basename, dirname, isInside, join, resolve } from '../paths.ts';
 import { compileMatcher, queryProblem } from '../pattern.ts';
+import { ago } from '../ui/ago.ts';
 import { bindTree, markItem, replaceTree, restoreIndex, treeKeyAction } from '../ui/tree.ts';
 import { FakeElement, withDocument } from './dom.ts';
 
@@ -132,5 +133,17 @@ describe('дерево в документе', () => {
       const [, again] = draw() as [FakeElement, FakeElement];
       assert.equal(globalThis.document.activeElement as unknown, again);
     });
+  });
+});
+
+describe('давность последнего вызова', () => {
+  it('«только что», минуты, часы, дни, старше недели - дата', () => {
+    const now = Date.UTC(2026, 9, 30, 12);
+    const MIN = 60_000;
+    assert.deepEqual(
+      [0, 5 * MIN, 3 * 60 * MIN, 2 * 24 * 60 * MIN].map((delta) => ago(now - delta, now)),
+      ['только что', '5 мин', '3 ч', '2 дн'],
+    );
+    assert.equal(ago(now - 8 * 24 * 60 * MIN, now), new Date(now - 8 * 24 * 60 * MIN).toLocaleDateString('ru-RU'));
   });
 });

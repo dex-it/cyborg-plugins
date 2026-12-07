@@ -95,7 +95,8 @@ button:disabled {
 }
 
 .ext-row.group .ext-label,
-.ext-row.marketplace .ext-label {
+.ext-row.marketplace .ext-label,
+.ext-row.hub .ext-label {
   font-weight: 600;
 }
 
@@ -122,6 +123,14 @@ button:disabled {
   border-radius: 8px;
 }
 
+.ext-usage {
+  font-variant-numeric: tabular-nums;
+}
+
+.ext-usage.none {
+  opacity: 0.6;
+}
+
 .ext-row button {
   padding: 0 8px;
 }
@@ -134,6 +143,7 @@ button:disabled {
 }
 
 #ext-action[hidden],
+#ext-views[hidden],
 .field[hidden],
 button[hidden] {
   display: none;

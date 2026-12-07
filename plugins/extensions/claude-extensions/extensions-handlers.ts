@@ -1,11 +1,11 @@
 /**
- * Обработчики команд `claude-extensions.load`, `.probe`, `.act` (каналы `extensions:*` ai-cyborg): форма аргумента и каждый путь
+ * Обработчики команд плагина (каналы `extensions:*` и `hubs:*` ai-cyborg): форма аргумента и каждый путь
  * проверяются до чтения и до запуска claude. Перенос src/main/extensions-handlers.ts и `AllowedPaths` из allowed-paths.ts.
  */
 
 import { validateAction } from './extensions-act.ts';
 import { isInside } from './paths.ts';
-import { MAX_DIRS, type ActionReply, type ExtensionsAction, type ExtensionsReply, type ProbeReply } from './shared.ts';
+import { MAX_DIRS, type ActionReply, type ExtensionsAction, type ExtensionsReply, type Hub, type HubContent, type ProbeReply, type UsageReply } from './shared.ts';
 
 const OUTSIDE = 'Путь вне репозиториев проектов и каталогов сессий';
 
@@ -54,6 +54,9 @@ export interface ExtensionsHandlerDeps {
   load: (dirs: string[]) => Promise<ExtensionsReply>;
   probe: (dir: string | null) => Promise<ProbeReply>;
   act: (action: ExtensionsAction) => Promise<ActionReply>;
+  hubs: { list: () => Hub[]; apply: (op: unknown) => Hub[]; find: (id: unknown) => Hub | undefined };
+  fetchHub: (hub: Hub, force: boolean) => Promise<HubContent>;
+  usage: () => Promise<UsageReply>;
 }
 
 export function createExtensionsHandlers(deps: ExtensionsHandlerDeps) {
@@ -75,6 +78,15 @@ export function createExtensionsHandlers(deps: ExtensionsHandlerDeps) {
       if (!action) throw new Error('Некорректное действие');
       if ('dir' in action && action.dir) await deps.allowed.assert(action.dir);
       return deps.act(action);
+    },
+    usage: () => deps.usage(),
+    hubList: () => deps.hubs.list(),
+    hubApply: (op: unknown) => deps.hubs.apply(op),
+    /** force - обойти сохранённый ответ GitHub (кнопка «Обновить»). */
+    hubFetch(id: unknown, force?: unknown): Promise<HubContent> {
+      const hub = deps.hubs.find(id);
+      if (!hub) throw new Error('Такого хаба нет');
+      return deps.fetchHub(hub, force === true);
     },
   };
 }

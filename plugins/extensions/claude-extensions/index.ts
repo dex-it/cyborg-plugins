@@ -2,13 +2,18 @@ import type { PluginContext, PluginModule, Remote, Sessions } from '@cyborg-harn
 import type { GitV11 } from '@cyborg-plugins/contracts';
 import { createActionRunner } from './extensions-act.ts';
 import { AllowedPaths, createExtensionsHandlers } from './extensions-handlers.ts';
+import { codeOf } from './extensions-read.ts';
+import { UsageStore } from './extensions-usage.ts';
+import { fetchHub, HubStore } from './hubs.ts';
+import { gatewayFetch } from './net.ts';
 import type { ExtContext, ExtTab } from './extensions-model.ts';
 import { claudePaths, createClaudeRunner, loadExtensions, probeMcp, type ClaudeRunner, type ExtensionsEnv } from './extensions.ts';
-import { isInside } from './paths.ts';
-import { DEFAULT_HEIGHT, MAX_HEIGHT, MIN_HEIGHT, TABS, WINDOW_WIDTH, type OpenData } from './protocol.ts';
+import { isInside, join } from './paths.ts';
+import { DEFAULT_HEIGHT, MAX_HEIGHT, MENU_TABS, MIN_HEIGHT, WINDOW_WIDTH, type OpenData } from './protocol.ts';
 
 // Расширения Claude Code (фича 14 ai-cyborg): магазины, плагины, скиллы и серверы MCP. Список магазинов и плагинов даёт сам Claude Code, остальное читается из его файлов;
 // плагин ничего в них не пишет: установка и удаление - вызов `claude plugin ...` по команде человека. Команды открыты только виду и человеку, не другим плагинам.
+// Своё плагин держит в своих данных: список хабов (`hubs.json`) и кэш статистики вызовов (`extensions-usage.json`).
 
 /** Каналы ai-cyborg и команды плагина; проверяется тестом. */
 export const CHANNELS = {
@@ -16,6 +21,10 @@ export const CHANNELS = {
   'extensions:probe': 'claude-extensions.probe',
   'extensions:act': 'claude-extensions.act',
   'url:open': 'claude-extensions.link',
+  'extensions:usage': 'claude-extensions.usage',
+  'hubs:list': 'claude-extensions.hubs-list',
+  'hubs:change': 'claude-extensions.hubs-change',
+  'hubs:fetch': 'claude-extensions.hubs-fetch',
   'menu:extensions': 'claude-extensions.open-*',
 } as const;
 
@@ -23,6 +32,8 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 
 const plugin: PluginModule = {
   state: { defaults: { height: DEFAULT_HEIGHT } },
+  // `hubHosts` - хосты своих хабов для права `net`: их задаёт только человек, плагин это поле не пишет.
+  config: { defaults: { hubHosts: [] } },
 
   activate(ctx: PluginContext) {
     const { fs, paths } = ctx.os;
@@ -82,6 +93,38 @@ const plugin: PluginModule = {
       return { repos, session: { root, repo: repos.find((repo) => isInside(tab.cwd, repo)) ?? root } };
     }
 
+    const hubsFile = join(paths.data, 'hubs.json');
+    let hubsText: string | null = null;
+    let hubsDirty = false;
+    const store = new HubStore({
+      read: () => hubsText,
+      write: (text) => {
+        hubsText = text;
+        hubsDirty = true;
+      },
+    });
+    let hubsQueue: Promise<unknown> = Promise.resolve();
+    /** Операции со списком хабов идут по одной: прочитать файл, изменить, записать. */
+    function withHubs<T>(body: () => T): Promise<T> {
+      const next = hubsQueue.then(async () => {
+        hubsText = await fs.readText(hubsFile).catch((error: unknown) => {
+          if (codeOf(error) === 'NotFound') return null;
+          throw error;
+        });
+        hubsDirty = false;
+        const result = body();
+        if (hubsDirty && hubsText !== null) {
+          await fs.mkdir(paths.data);
+          await fs.writeText(hubsFile, hubsText);
+        }
+        return result;
+      });
+      hubsQueue = next.catch(() => undefined);
+      return next;
+    }
+
+    let usage: UsageStore | undefined;
+
     // Одно действие за раз: две установки не должны писать настройки Claude Code одновременно.
     const action = createActionRunner(claude, neutralDir);
     const handlers = createExtensionsHandlers({
@@ -89,11 +132,35 @@ const plugin: PluginModule = {
       load: async (dirs) => loadExtensions(dirs, await environment()),
       probe: (dir) => probeMcp(dir ?? neutralDir, claude),
       act: action,
+      hubs: store,
+      fetchHub: async (hub, force) => {
+        const net = ctx.os.net;
+        if (net === undefined) return { entries: [], error: 'Нет права ходить в сеть' };
+        return fetchHub(hub, gatewayFetch(net), force);
+      },
+      usage: async () => {
+        usage ??= new UsageStore(join((await environment()).configDir, 'projects'), join(paths.data, 'extensions-usage.json'), fs);
+        return usage.read();
+      },
     });
 
     ctx.commands.register('claude-extensions.load', (request) => handlers.load(request));
     ctx.commands.register('claude-extensions.probe', (dir) => handlers.probe(dir));
     ctx.commands.register('claude-extensions.act', (value) => handlers.act(value));
+    ctx.commands.register('claude-extensions.usage', () => handlers.usage());
+    ctx.commands.register('claude-extensions.hubs-list', () => withHubs(() => handlers.hubList()));
+    ctx.commands.register('claude-extensions.hubs-change', (op) =>
+      withHubs(() => handlers.hubApply(op)).then(
+        (hubs) => ({ hubs }),
+        (error: unknown) => ({ error: messageOf(error) }),
+      ),
+    );
+    ctx.commands.register('claude-extensions.hubs-fetch', async (id, force) => {
+      // Сеть - вне очереди списка: медленный хаб не держит остальные.
+      const hub = await withHubs(() => store.find(id));
+      if (!hub) throw new Error('Такого хаба нет');
+      return handlers.hubFetch(hub.id, force);
+    });
     ctx.commands.register('claude-extensions.link', async (url) => {
       if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('Открывается только http и https');
       await ctx.os.shell?.openExternal?.(url);
@@ -122,7 +189,7 @@ const plugin: PluginModule = {
         opening = false;
       }
     }
-    for (const tab of TABS) ctx.commands.register(`claude-extensions.open-${tab}`, () => open(tab));
+    for (const tab of MENU_TABS) ctx.commands.register(`claude-extensions.open-${tab}`, () => open(tab));
     return undefined;
   },
 };

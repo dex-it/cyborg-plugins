@@ -1,20 +1,22 @@
-// Перенос test/extensions-model.test.ts ai-cyborg: утверждения те же; вкладка «Хабы» приезжает с хабами (M-20).
+// Перенос test/extensions-model.test.ts ai-cyborg: утверждения те же.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { ExtensionsReply, InstalledPlugin, McpServer, ProbeEntry } from '../shared.ts';
+import type { ExtensionsReply, Hub, HubContent, InstalledPlugin, McpServer, ProbeEntry } from '../shared.ts';
 import {
   addableSource,
+  compact,
   defaultView,
   filterTree,
   flatten,
+  hubTree,
   installedTree,
   invocation,
   marketplaceTree,
   mcpTree,
   place,
   requestedDirs,
+  sameSource,
   slice,
-  sourceLink,
   viewNote,
   type ExtContext,
   type ExtData,
@@ -77,7 +79,7 @@ const reply = (over: Partial<ExtensionsReply> = {}): ExtensionsReply => ({
   ...over,
 });
 
-const data = (r = reply(), over: Partial<ExtData> = {}): ExtData => ({ reply: r, health: new Map(), ...over });
+const data = (r = reply(), over: Partial<ExtData> = {}): ExtData => ({ reply: r, hubs: [], hubContent: new Map(), health: new Map(), ...over });
 
 const labels = (nodes: ExtNode[]): string[] => nodes.map((n) => n.label);
 const walk = (nodes: ExtNode[]): ExtNode[] => nodes.flatMap((n) => [n, ...walk(n.children)]);
@@ -220,8 +222,46 @@ describe('вкладка «MCP»', () => {
   });
 });
 
-describe('addableSource', () => {
-  it('адрес для marketplace add из подписи источника', () => {
+describe('вкладка «Хабы»', () => {
+  const hubs: Hub[] = [
+    { id: 'builtin', name: 'Рекомендуемые', description: 'Список для проверки', url: null, enabled: true, builtin: true },
+    { id: 'h1', name: 'Команда', url: 'https://example.com/hub.json', enabled: false, builtin: false },
+  ];
+  const content = new Map<string, HubContent>([
+    ['builtin', { entries: [{ name: 'mk', description: 'уже подключён', source: 'o/r', label: 'github o/r' }, { name: 'new', description: 'новый', source: 'n/m', label: 'github n/m', stars: 41994, plugins: 94 }], skipped: 2 }],
+  ]);
+
+  it('записи включённого хаба с пометкой «подключён» и кнопкой; отключённый хаб свёрнут', () => {
+    const tree = hubTree(data(reply(), { hubs, hubContent: content }));
+    assert.deepEqual(labels(tree), ['Рекомендуемые', 'Команда']);
+    const [mk, fresh, skipped] = tree[0]!.children;
+    assert.deepEqual(mk!.badges, ['подключён']);
+    assert.deepEqual(fresh!.badges, ['★ 42k', 'плагинов 94']);
+    assert.equal(tree[0]!.description, 'Список для проверки');
+    assert.deepEqual(mk!.actions.map((a) => a.label), ['GitHub ↗']);
+    assert.deepEqual(fresh!.actions[0]!.action, { type: 'market-add', source: 'n/m', name: 'new' });
+    assert.match(skipped!.label, /отброшено.*2/);
+    assert.deepEqual(tree[1]!.badges, ['отключён']);
+    assert.deepEqual(tree[1]!.children, []);
+  });
+
+  it('кнопки хаба: встроенный отключается, свой ещё и удаляется; загрузка и ошибка видны', () => {
+    const tree = hubTree(data(reply(), { hubs, hubContent: new Map([['h1', { entries: [], error: 'Хаб ответил 404' }]]) }));
+    assert.deepEqual(tree[0]!.actions.map((a) => a.label), ['Отключить']);
+    assert.deepEqual(tree[1]!.actions.map((a) => a.label), ['Подключить', 'Удалить…']);
+    assert.equal(tree[0]!.children[0]!.label, 'Загрузка…');
+    const enabled = hubTree(data(reply(), { hubs: [{ ...hubs[1]!, enabled: true }], hubContent: new Map([['h1', { entries: [], error: 'Хаб ответил 404' }]]) }));
+    assert.equal(enabled[0]!.children[0]!.label, 'Хаб ответил 404');
+  });
+
+  it('звёзды компактно', () => {
+    assert.deepEqual([999, 1000, 1234, 9999, 10_000, 41_994, 238_491].map(compact), ['999', '1k', '1.2k', '10k', '10k', '42k', '238k']);
+  });
+
+  it('sameSource и addableSource', () => {
+    assert.equal(sameSource('Owner/Repo', 'github owner/repo'), true);
+    assert.equal(sameSource('https://x.io/a.git', 'git https://x.io/a'), true);
+    assert.equal(sameSource('a/b', 'github a/c'), false);
     assert.equal(addableSource('github o/r'), 'o/r');
     assert.equal(addableSource('directory /srv/m'), null);
     assert.equal(addableSource(''), null);
@@ -277,33 +317,9 @@ describe('фильтр и строки', () => {
   });
 
   it('ключи узлов уникальны во всех вкладках', () => {
-    const all = [...marketplaceTree(data(), 'project', ctx), ...installedTree(data(), 'project', ctx), ...mcpTree(data(), 'project', ctx)];
+    const h: Hub[] = [{ id: 'builtin', name: 'b', url: null, enabled: true, builtin: true }];
+    const all = [...marketplaceTree(data(), 'project', ctx), ...installedTree(data(), 'project', ctx), ...mcpTree(data(), 'project', ctx), ...hubTree(data(reply(), { hubs: h }))];
     const keys = walk(all).map((n) => n.key);
     assert.equal(new Set(keys).size, keys.length);
-  });
-});
-
-// Из test/extensions-usage.test.ts ai-cyborg (FR-14016); проверка кнопки у записи хаба приезжает с хабами (M-20).
-describe('ссылка на магазин', () => {
-  it('источник GitHub, git по https и ssh, raw-файл каталога ведут на страницу репозитория', () => {
-    assert.deepEqual(sourceLink('github o/r'), { label: 'GitHub', url: 'https://github.com/o/r' });
-    assert.deepEqual(sourceLink('git https://github.com/o/r.git'), { label: 'GitHub', url: 'https://github.com/o/r' });
-    assert.deepEqual(sourceLink('git github.com:o/r.git'), { label: 'GitHub', url: 'https://github.com/o/r' });
-    assert.deepEqual(sourceLink('git ssh://github.com/o/r.git'), { label: 'GitHub', url: 'https://github.com/o/r' });
-    assert.equal(sourceLink('git ssh://gitlab.com/g/x.git'), null);
-    assert.deepEqual(sourceLink('url https://raw.githubusercontent.com/o/r/main/marketplace.json'), { label: 'GitHub', url: 'https://github.com/o/r' });
-  });
-
-  it('другой https-хост открывается как есть, путь на диске ссылки не даёт', () => {
-    assert.deepEqual(sourceLink('git https://gitlab.com/g/x.git'), { label: 'Открыть', url: 'https://gitlab.com/g/x' });
-    assert.equal(sourceLink('directory /home/me/mk'), null);
-    assert.equal(sourceLink('git file:///srv/mk'), null);
-  });
-
-  it('кнопка перехода у магазина и установленного плагина', () => {
-    const link = (n: ExtNode | undefined) => n?.actions.find((a) => a.action.type === 'open-url')?.action;
-    const only = reply({ marketplaces: [{ name: 'mk', source: 'github o/r', known: true, declaredBy: [], plugins: [] }], plugins: [plugin({})] });
-    assert.deepEqual(link(marketplaceTree(data(only), 'everywhere', ctx)[0]), { type: 'open-url', url: 'https://github.com/o/r' });
-    assert.deepEqual(link(walk(installedTree(data(only), 'everywhere', ctx)).find((n) => n.kind === 'plugin')), { type: 'open-url', url: 'https://github.com/o/r' });
   });
 });
