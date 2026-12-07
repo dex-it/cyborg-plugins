@@ -28,7 +28,7 @@
       }
     ],
     "fs.read": ["~/.claude/projects", "~/.claude/CLAUDE.md", "workspace"],
-    "fs.write": ["~/.claude/projects", "~/.claude/CLAUDE.md"],
+    "fs.write": ["~/.claude/projects"],
     "shell": ["~/.claude/CLAUDE.md"],
     "env": ["CLAUDE_CONFIG_DIR"],
     "launch": [
