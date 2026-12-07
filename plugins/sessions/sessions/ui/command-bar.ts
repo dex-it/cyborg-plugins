@@ -186,8 +186,10 @@ export function commandBars(run: (command: string, ...args: unknown[]) => Promis
       paint();
       void run('sessions.bar', at.sessionId)
         .then((view) => {
+          // Опоздавший ответ не затирает более новый.
+          if (mine !== generation) return;
           views.set(at.sessionId, view as BarView);
-          if (mine === generation) render(at, view as BarView);
+          render(at, view as BarView);
         })
         .catch(() => undefined);
     },
