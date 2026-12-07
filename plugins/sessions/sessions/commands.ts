@@ -7,12 +7,13 @@ import type { Registry } from './registry.ts';
 /**
  * Соответствие каналов владельца ai-cyborg командам плагина; тест сверяет его с манифестом.
  * `session:input` и `session:resize` решает pty-хост ядра (вид пишет в терминал по билету), `sessions.write` и `sessions.resize` - для плагинов и видов без терминала ядра.
- * `history:list` и `history:delete` отдаёт вид «Сессии проекта» (команды заведены в view-bridge.ts). `session:handoffFailed` - часть передачи задачи другой сессии: отказ открыть вкладку возвращается вызвавшей модели (`Handoffs.fail` в handoff.ts, M-04); окна в этой цепочке нет.
+ * `history:list` и `history:delete` отдаёт вид «Сессии проекта» (команды заведены в view-bridge.ts). `session:handoffFailed` - часть передачи задачи другой сессии: отказ открыть вкладку возвращается вызвавшей модели (`Handoffs.fail` в handoff.ts, M-04); окна в этой цепочке нет. `session:restart` заведён в env-restart.ts; `env:stale` и событие `session:env-stale` - поле `env` у `sessions.tabs` и толчок `tabs`.
  */
 export const CHANNELS = {
   'session:create': 'sessions.create',
   'session:resume': 'sessions.resume',
   'session:kill': 'sessions.kill',
+  'session:restart': 'sessions.restart',
   'history:list': 'sessions.history.list',
   'history:delete': 'sessions.history.delete',
 } as const;
