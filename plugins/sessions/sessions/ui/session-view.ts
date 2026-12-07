@@ -6,6 +6,7 @@ import { DEFAULT_FONT_SIZE, stepFontSize, WheelStepper } from './font-size.ts';
 import { neighborAfterClose } from './neighbor.ts';
 import { OutputGate } from './output-gate.ts';
 import { moveItem } from './reorder.ts';
+import { createSuggestedBar, NO_OFFER, type Offer, type SuggestedBar } from './suggested.ts';
 import { bindTabDrag, bindTablist, markTab, selectTab } from './tabs.ts';
 import type { TermFacade, TermFactory } from './term-facade.ts';
 import { DecModes } from './term-modes.ts';
@@ -13,7 +14,7 @@ import { applyOrder, ViewMemory } from './view-memory.ts';
 
 // Вид «Сессии»: полоса вкладок и терминалы. Вкладки, состояние и метки - у главной части (`sessions.tabs`), вид ничего не хранит, кроме памяти вида
 // (размер шрифта, порядок вкладок, режимы терминала) и перечитывает вкладки по толчку канала. Вывод идёт из ядра прямо в терминал по билету `pty.share()`,
-// мимо хоста плагина; ввод и размер вид отправляет в тот же терминал. Диалоги - слой ядра (вместо alert и confirm окна ai-cyborg).
+// мимо хоста плагина; ввод и размер вид отправляет в тот же терминал. Диалоги - слой ядра (вместо alert и confirm окна ai-cyborg). Под терминалом - кнопки модели (suggested.ts).
 
 const SESSION_COLORS = ['#d97757', '#3b82f6', '#10b981', '#a855f7', '#f59e0b', '#ec4899', '#14b8a6', '#6366f1'];
 /** Цвет вкладки по документу: тот же у одной вкладки в любом запуске, у соседних разный. */
@@ -58,6 +59,7 @@ interface Pane {
   readonly body: HTMLElement;
   readonly host: HTMLElement;
   readonly notice: HTMLElement;
+  readonly suggested: SuggestedBar;
   term: TermFacade | undefined;
   uiTerm: UiTerminal | undefined;
   /** Сессия, к чьему терминалу вид подключён. */
@@ -74,6 +76,8 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
   const run = (command: string, ...args: unknown[]): Promise<unknown> => ctx.commands.run(command, ...args);
   const commandKey = deps.commandKey ?? ((event) => (/Mac/i.test(navigator.platform) ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey));
   const panes = new Map<string, Pane>();
+  // Кнопки модели по сессиям: толчок канала может прийти раньше, чем появится вкладка.
+  const offers = new Map<string, Offer>();
   let order: string[] = [];
   let active: string | null = null;
   let fontSize = memory.fontSize;
@@ -151,10 +155,18 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     const host = el('div', { className: 'term-host' });
     const notice = el('div', { className: 'notice' });
     notice.hidden = true;
-    body.append(host, notice);
+    const suggested = createSuggestedBar({
+      exited: () => pane.info.state === 'exited' || !pane.uiTerm,
+      write: (data) => pane.uiTerm?.write(data) ?? Promise.reject(new Error('терминал сессии не открыт')),
+      focus: () => pane.term?.focus(),
+      layout: () => {
+        if (pane.doc === active) pane.term?.fit();
+      },
+    });
+    body.append(host, suggested.element, notice);
     body.style.setProperty('--session', sessionColor(info.doc));
     stage.append(body);
-    const pane: Pane = { doc: info.doc, info, tab, label, body, host, notice, term: undefined, uiTerm: undefined, attached: null, attaching: false, modes: new DecModes(), modesTimer: undefined, subscriptions: [], exitCode: undefined };
+    const pane: Pane = { doc: info.doc, info, tab, label, body, host, notice, suggested, term: undefined, uiTerm: undefined, attached: null, attaching: false, modes: new DecModes(), modesTimer: undefined, subscriptions: [], exitCode: undefined };
     tab.addEventListener('click', () => select(pane.doc));
     close.addEventListener('click', (event) => {
       (event as Event).stopPropagation();
@@ -175,6 +187,22 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     });
     describeTab(pane);
     return pane;
+  }
+
+  // ---------- кнопки модели ----------
+  function showOffer(pane: Pane): void {
+    pane.suggested.show((pane.info.sessionId === null ? undefined : offers.get(pane.info.sessionId)) ?? NO_OFFER);
+  }
+
+  function receiveOffer(sessionId: string, offer: Offer): void {
+    offers.set(sessionId, offer);
+    for (const pane of panes.values()) if (pane.info.sessionId === sessionId) showOffer(pane);
+  }
+
+  /** Вид открылся позже кнопок (перезагрузка окна): спрашивает их; толчок, пришедший раньше ответа, новее. */
+  async function askOffer(sessionId: string): Promise<void> {
+    const offer = (await run('sessions.actions', sessionId).catch(() => undefined)) as Offer | undefined;
+    if (offer && !offers.has(sessionId)) receiveOffer(sessionId, offer);
   }
 
   async function closeTab(pane: Pane): Promise<void> {
@@ -244,6 +272,8 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       pane.uiTerm = uiTerm;
       pane.attached = opened.sessionId;
       term.open(pane.host);
+      showOffer(pane);
+      void askOffer(opened.sessionId);
       // Режимы терминала, включённые до начала хвоста (Claude включает их один раз), возвращаются перед хвостом: иначе после перезагрузки окна вставка и мышь не работают.
       const modes = new DecModes();
       const saved = memory.modesOf(pane.doc);
@@ -311,6 +341,8 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       pane.term?.dispose();
       pane.tab.remove();
       pane.body.remove();
+      pane.suggested.dispose();
+      if (pane.info.sessionId !== null) offers.delete(pane.info.sessionId);
       panes.delete(doc);
     }
     for (const info of tabs) {
@@ -337,6 +369,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     memory.setOrder(order);
     for (const pane of panes.values()) {
       showNotice(pane);
+      showOffer(pane);
       void attach(pane);
     }
     if (active === null || !panes.has(active)) select(order[order.length - 1] ?? null);
@@ -409,6 +442,9 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     else if (type === 'reveal') {
       const doc = (message as { doc?: unknown }).doc;
       void refresh().then(() => typeof doc === 'string' && select(doc));
+    } else if (type === 'actions') {
+      const { sessionId, actions, ready } = message as { sessionId?: unknown; actions?: unknown; ready?: unknown };
+      if (typeof sessionId === 'string' && Array.isArray(actions)) receiveOffer(sessionId, { actions: actions as Offer['actions'], ready: ready === true });
     } else if (type === 'new-session') void newSession();
     else if (type === 'font-reset') setFontSize(DEFAULT_FONT_SIZE);
   });
@@ -430,6 +466,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
         memory.setModes(pane.doc, pane.modes.restore());
         detach(pane);
         pane.term?.dispose();
+        pane.suggested.dispose();
       }
       panes.clear();
       root.replaceChildren();

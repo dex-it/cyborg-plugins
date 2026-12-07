@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { claudeArgs, remoteSystemPrompt } from '../main/claude-args.ts';
+import { claudeArgs, REMOTE_SUGGEST_ALLOW, remoteSystemPrompt } from '../main/claude-args.ts';
 import { listDir, readTextFile, walkFiles } from '../main/files.ts';
 import { gitBranch, gitFiles, gitHeadContent, gitRoot, gitStatus } from '../main/git.ts';
 import { gitDiffSearch, gitGrep } from '../main/git-search.ts';
@@ -652,7 +652,8 @@ export class Daemon {
     }
     sess.meta.port = port;
     this.saveMeta(sess);
-    write('settings.json', JSON.stringify(hookSettings()), 0o600);
+    // Правка переноса (M-18): кнопки следующих шагов - инструмент MCP, вопрос о разрешении на него снял бы их и остановил ход.
+    write('settings.json', JSON.stringify({ ...hookSettings(), permissions: { allow: [REMOTE_SUGGEST_ALLOW] } }), 0o600);
     write('events.jsonl', '', 0o600);
     sess.evOff = 0;
     const user = hostMcp(sess.extra.mcp, this.deps.home, process.env.PATH ?? '');
