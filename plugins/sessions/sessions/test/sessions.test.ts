@@ -1,11 +1,15 @@
 // Перенос части test/sessions.test.ts ai-cyborg (SessionManager: события хуков, cwd, ожидание, выход, ввод и размер, каталоги работающих сессий, окружение запуска)
 // на настоящее ядро: вместо `SessionManager` с подставным node-pty - плагин `sessions` с настоящим `agent-claude-code` и `fakePty()` тест-кита.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { access } from 'node:fs/promises';
 import { test } from 'node:test';
 import type { PluginContext } from '@cyborg-harness/contracts';
 import type { InlinePlugin } from '@cyborg-harness/testing';
 import { claudeArgs, rig, settle, until, writeJournal, UUID_A } from './kit.ts';
+
+// Закреплённый скрипт запуска: то же правило, что у `agent-claude-code` (сверяет его тест login-gate).
+const SCRIPT = (JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')) as { permissions: { pty: { args: string[] }[] } }).permissions.pty[0]?.args[1] ?? '';
 
 const exists = (file: string): Promise<boolean> => access(file).then(() => true, () => false);
 
@@ -24,7 +28,7 @@ test('сессия открывается, принимает ввод и раз
   assert.notEqual(opened.ticket, '');
   const proc = r.last();
   // Запуск: оболочка входа, закреплённый скрипт, рабочий каталог - репозиторий проекта, размер как в ai-cyborg (120x40).
-  assert.deepEqual(proc.args.slice(0, 3), ['-lc', 'exec claude --settings "$CYBORG_SETTINGS" "$@"', 'cyborg']);
+  assert.deepEqual(proc.args.slice(0, 3), ['-lc', SCRIPT, 'cyborg']);
   assert.equal(proc.options.cwd, r.repoA);
   assert.deepEqual([proc.options.cols, proc.options.rows], [120, 40]);
   assert.ok(proc.options.env.CYBORG_EVENTS?.endsWith(`${opened.sessionId}.jsonl`), 'файл событий называется по id сессии, а не по pid приложения');
@@ -151,7 +155,7 @@ test('сессия с запросом и дополнительными кат�
 });
 
 test('флаги, ослабляющие режим разрешений, запрещены правилом pty плагина sessions: и от агента, и из запроса человека', async () => {
-  const script = 'exec claude --settings "$CYBORG_SETTINGS" "$@"';
+  const script = SCRIPT;
   const evil: InlinePlugin = {
     manifest: {
       id: 'evil-agent',

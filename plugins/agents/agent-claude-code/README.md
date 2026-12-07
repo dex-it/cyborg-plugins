@@ -24,7 +24,7 @@ needs: [claude]
 | Член | Что делает |
 |---|---|
 | `facts` | Находит `claude` (`claude --version` через оболочку входа), отдаёт версию |
-| `launch` | Пишет пустой файл событий сессии и описывает запуск: `$SHELL -lc 'exec claude --settings "$CYBORG_SETTINGS" "$@"' cyborg <аргументы>` |
+| `launch` | Пишет пустой файл событий сессии и описывает запуск: `$SHELL -lc '<проверка входа>; exec claude --settings "$CYBORG_SETTINGS" "$@"' cyborg <аргументы>` |
 | `watch` | Подписка на события сессии: `cwd`, `session`, `activity`, `prompt`, `turnEnd`, `waiting` |
 | `ended` | Убирает файлы сессии и называет причину выхода (`notFound`, `resumeFailed`) |
 | `history` | Прошлые интерактивные сессии каталога и его worktree, свежие первыми, до 50 |
@@ -33,6 +33,10 @@ needs: [claude]
 
 - `agent-claude-code.history.list <каталог>` - то же, что `history`;
 - `agent-claude-code.history.delete <каталог> <ids>` - удаляет сессии каталога по списку UUID и отвечает `{ deleted, failed }`: сбой одной сессии остальные не останавливает.
+
+### Проверка входа
+
+Нет `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` и `ANTHROPIC_AUTH_TOKEN` - скрипт вкладки до запуска зовёт `claude auth status --json`. При `loggedIn: false` у провайдера `firstParty` вкладка пишет, что Claude Code не залогинен; по Enter идёт `claude auth login`, затем `claude` (с `--resume`, если вкладка продолжает разговор). Закрытый ввод или неудачный вход - выход с кодом 1. Сбой самой проверки запуск не держит. Скрипт целиком закреплён в `args.ts` (`LOGIN_GATE`) и в правилах обоих манифестов.
 
 ### Порядок аргументов
 
@@ -76,7 +80,7 @@ needs: [claude]
 
 | Право | Зачем |
 |---|---|
-| `launch`: `$SHELL -lc 'exec claude --settings "$CYBORG_SETTINGS" "$@"' cyborg`, переменные `CYBORG_EVENTS`, `CYBORG_SETTINGS`, `CYBORG_MCP_TOKEN` | Описание запуска, которое плагин отдаёт потребителю. Потребитель запустит его своим правом `pty`; ядро сверяет запуск и с этим правом, поэтому описание шире названного не пройдёт. Скрипт закреплён: меняется только список аргументов |
+| `launch`: `$SHELL -lc '<проверка входа>; exec claude --settings "$CYBORG_SETTINGS" "$@"' cyborg`, переменные `CYBORG_EVENTS`, `CYBORG_SETTINGS`, `CYBORG_MCP_TOKEN` | Описание запуска, которое плагин отдаёт потребителю. Потребитель запустит его своим правом `pty`; ядро сверяет запуск и с этим правом, поэтому описание шире названного не пройдёт. Скрипт закреплён: меняется только список аргументов |
 | `process`: `$SHELL -lc 'claude --version'` | `facts`: найти `claude` и узнать версию. Опасный флаг `--dangerously-skip-permissions` в хвосте отклоняется |
 | `fs.read`: `~/.claude/projects` | Список прошлых сессий: журналы Claude Code, заголовок берётся с краёв файла |
 | `fs.read`: `workspace` | Проверить, что worktree из журнала продолженной сессии ещё существует. Плагин спрашивает только сведения о каталоге (`stat`), содержимое файлов проектов не читает |
