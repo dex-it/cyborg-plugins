@@ -5,9 +5,11 @@ import { installAssets } from './assets.generated.ts';
 import { ChildSessions } from './child-sessions.ts';
 import { Delegation, type Lineage, type RemoteInfo } from './delegation.ts';
 import { Handoffs } from './handoff.ts';
+import { builtinPlugins, CORE_PLUGIN } from './builtin.ts';
 import type { Launcher, LauncherHooks } from './launcher.ts';
 import { MCP_PATH, mcpHandler, type McpBackend } from './mcp.ts';
 import type { Registry, Tab } from './registry.ts';
+import { SideQuestions } from './side-questions.ts';
 import { Tokens } from './tokens.ts';
 import { createSessionTools, OWN_TOOLS, type HandoffRequest, type Limits, type RemoteToolsPort } from './tools.ts';
 
@@ -16,6 +18,12 @@ import { createSessionTools, OWN_TOOLS, type HandoffRequest, type Limits, type R
 
 /** Номер версии, который сервер называет клиенту MCP. */
 export const SERVER_VERSION = '1.0.0';
+
+/** Мод вопросов по выделенному: отдельный плагин Claude Code внутри ресурсов, его можно будет выключать отдельно (T-39). */
+export const ASK_MOD_NAME = 'cyborg-ask';
+export const ASK_MOD_DIR = `mods/${ASK_MOD_NAME}`;
+/** Предел текста одного вопроса: фрагмент и прошлые вопросы окна уже обрезаны (side-question.ts). */
+const MAX_SIDE_PROMPT = 100_000;
 
 /** Повод для делегирования в системном промпте: порядок работы лежит в скилле, а его описание в длинном списке скиллов сессии обрезается. */
 export const PARALLEL_SKILL = 'cyborg:parallel-sessions';
@@ -44,6 +52,8 @@ export interface Delegate {
 
 export function createDelegate(ctx: PluginContext, registry: Registry): Delegate {
   const tokens = new Tokens();
+  const builtins = builtinPlugins(ctx.os);
+  const sideQuestions = new SideQuestions();
   /** Сессии, чьи клоны на хосте уже убраны вызовом close_agent: закрытие их вкладки хост больше не трогает. */
   const closedRemotely = new Set<string>();
   const children = new ChildSessions(`${ctx.os.paths.data}/child-sessions.json`, ctx.os.fs);
@@ -79,17 +89,24 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       }
       void notify.show(title, body).catch((error: unknown) => ctx.log(`${title}: уведомление об итоге не показано - ${String(error)}`, 'warn'));
     },
-    revoke: (sessionId) => tokens.revoke(sessionId),
+    revoke: (sessionId) => {
+      tokens.revoke(sessionId);
+      sideQuestions.drop(sessionId);
+    },
   });
 
   // Удалённая часть - команды плагина remote-sessions (callers: plugins). Нет плагина или проекта - хостов нет, spawn_agent и close_agent не отдаются.
-  const projectIdOf = async (dirs: readonly string[]): Promise<string | undefined> => {
+  /** Проект вызывающей: id, с которым открыта её вкладка; вкладка из документа прежней версии - по набору каталогов запуска. */
+  const projectOf = async (number: number): Promise<{ id: string; repos: readonly string[] } | undefined> => {
     const projects = ctx.contracts.get('cyborg.projects', 1);
-    return (await projects?.list())?.find((p) => sameDirs(p.repos, dirs))?.id;
+    const all = (await projects?.list()) ?? [];
+    const id = delegation.projectOf(number);
+    const dirs = delegation.dirsOf(number);
+    return id !== undefined ? all.find((p) => p.id === id) : all.find((p) => dirs !== null && sameDirs(p.repos, dirs));
   };
   const remoteTools: RemoteToolsPort = {
-    async prepare(dirs, host, limits?: Limits) {
-      const project = await projectIdOf(dirs);
+    async prepare(caller, host, limits?: Limits) {
+      const project = (await projectOf(caller))?.id;
       if (project === undefined) throw new Error('проект сессии не найден');
       await ctx.commands.run('remote-sessions.prepare', project, host, limits ?? {});
     },
@@ -122,16 +139,17 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       const parent = delegation.sessionOf(request.from);
       const dirs = delegation.dirsOf(request.from);
       if (!launcher || parent === undefined || !dirs) throw new Error('сессия, поручившая работу, завершилась');
-      const addDirs = dirs.filter((d) => d !== request.repo);
+      // Дочерняя открывается в проекте поручившей с его нынешними репозиториями.
+      const project = await projectOf(request.from);
+      const addDirs = (project?.repos ?? dirs).filter((d) => d !== request.repo);
       let opened;
       if (entry.remote) {
         // spawn_agent: клоны и демон на хосте готовит remote-sessions, вкладка подхватывает созданную сессию по её идентификатору (resumeId).
-        const project = await projectIdOf(dirs);
         if (project === undefined) throw new Error('проект сессии не найден');
         const { host, branch, keep, limits } = entry.remote;
-        const created = (await ctx.commands.run('remote-sessions.create-task', project, { host, repo: request.repo, branch, prompt: entry.prompt, keep, spawnedBy: request.from, ...(limits && { limits }) })) as { resumeId: string };
-        opened = await launcher.open({ cwd: request.repo, addDirs, agent: REMOTE_AGENT, resumeId: created.resumeId }, { parent });
-      } else opened = await launcher.open({ cwd: request.repo, addDirs, prompt: entry.prompt }, { parent });
+        const created = (await ctx.commands.run('remote-sessions.create-task', project.id, { host, repo: request.repo, branch, prompt: entry.prompt, keep, spawnedBy: request.from, ...(limits && { limits }) })) as { resumeId: string };
+        opened = await launcher.open({ cwd: request.repo, addDirs, agent: REMOTE_AGENT, resumeId: created.resumeId }, { parent, ...(project && { project: project.id }) });
+      } else opened = await launcher.open({ cwd: request.repo, addDirs, prompt: entry.prompt }, { parent, ...(project && { project: project.id }) });
       const number = delegation.numberOf(opened.sessionId);
       if (number === undefined) throw new Error('вкладка открыта, но уже закрыта');
       announce({ type: 'session:handoff', from: request.from, sessionId: opened.sessionId, number });
@@ -159,8 +177,9 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       isChild: (id) => delegation.isChild(id),
       reportLocal: (id, report) => delegation.reportLocal(id, report),
       kindOf: (id) => delegation.kindOf(id),
-      hostsOf: async (dirs) => {
-        const project = await projectIdOf(dirs);
+      noteClosing: (id, caller) => delegation.noteClosing(id, caller),
+      hostsOf: async (caller) => {
+        const project = (await projectOf(caller))?.id;
         if (project === undefined) return [];
         const hosts = await ctx.commands.run('remote-sessions.hosts', project);
         return Array.isArray(hosts) ? hosts.filter((h): h is string => typeof h === 'string') : [];
@@ -179,14 +198,15 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       const mine = await own.tools(caller);
       // Сессии нет (вышла, токен ещё жив до отзыва) - никаких инструментов.
       if (mine.length === 0) return [];
-      const vendors = await collectTools(sources(), OWN_TOOLS, (m) => ctx.log(m));
+      const sessionId = delegation.sessionOf(caller);
+      const vendors = await collectTools(sources(), OWN_TOOLS, (m) => ctx.log(m), sessionId === undefined ? undefined : { sessionId });
       return [...mine, ...[...vendors.values()].map(({ spec }) => ({ name: spec.name, description: spec.description, inputSchema: spec.inputSchema }))];
     },
     async call(caller, name, value) {
       if (OWN_TOOLS.includes(name)) return own.call(caller, name, value);
       const sessionId = delegation.sessionOf(caller);
       if (sessionId === undefined) throw new Error('сессия завершена');
-      const tool = (await collectTools(sources(), OWN_TOOLS, (m) => ctx.log(m))).get(name);
+      const tool = (await collectTools(sources(), OWN_TOOLS, (m) => ctx.log(m), { sessionId })).get(name);
       if (!tool) throw new Error(`инструмента ${name} нет`);
       const answer = await tool.source.impl.call(name, value, { sessionId });
       const actions = readActions(answer.actions);
@@ -211,6 +231,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
           },
           backend,
           version: SERVER_VERSION,
+          side: { questions: sideQuestions, sessionOf: (token) => tokens.sessionOf(token) },
         }),
       )
       .then((s) => `${s.url}${MCP_PATH}`);
@@ -232,19 +253,25 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     async prepare(sessionId) {
       const url = await mcpUrl();
       const dir = await assets();
+      // Выключенное человеком ядро сессия не получает - ни скилла, ни повода делегировать.
+      const off = await builtins.disabled();
+      const core = dir !== undefined && !off.includes(CORE_PLUGIN);
+      const ask = dir !== undefined && !off.includes(ASK_MOD_NAME);
       let tools: AgentToolsEndpoint | undefined;
       if (url !== undefined) tools = { url, token: tokens.issue(sessionId) };
       return {
         ...(tools && { tools }),
         // Повод для делегирования - только когда есть и инструменты, и скилл, на который он ссылается.
-        fragments: tools && dir !== undefined ? [PARALLEL_PROMPT] : [],
-        args: dir !== undefined ? [`--plugin-dir=${dir}`] : [],
+        fragments: tools && core ? [PARALLEL_PROMPT] : [],
+        // Мод опрашивает сервер сессии: без адреса и токена ему нечего делать. Выключается отдельно от ядра.
+        args: [...(core ? [`--plugin-dir=${dir}`] : []), ...(ask && tools ? [`--plugin-dir=${dir}/${ASK_MOD_DIR}`] : [])],
       };
     },
     lineageOf: (parent) => delegation.lineageOf(parent),
     attach: (tab, lineage: Lineage, adopted) => void delegation.attach(tab, lineage, adopted),
     event: (tab: Tab, e: AgentEvent) => delegation.event(tab, e),
     ended: (sessionId) => delegation.forget(sessionId),
+    exited: (sessionId, code) => delegation.exited(sessionId, code),
     // Крестик вкладки (FR-17012): удалённая сессия завершается на хосте, клоны убираются; обрыв ssh сюда не приходит - вкладка остаётся в реестре.
     closed: (sessionId) => {
       const remote = delegation.remoteOf(sessionId);
@@ -275,11 +302,22 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     registerCommands() {
       // Данные для вида: номер и подпись `CC<n> ↳<родитель>`, семья (цвет у всей семьи один; рисует вид).
       ctx.commands.register('sessions.family', () => delegation.family());
+      // Встроенные плагины Claude Code этих сессий: окно «Расширения Claude Code» (claude-extensions) показывает и выключает их.
+      ctx.commands.register('sessions.builtins.list', () => builtins.list());
+      ctx.commands.register('sessions.builtins.set', (name, enabled) => builtins.set(name, enabled));
+      // Вопрос по выделенному в терминале: ответ даёт мод cyborg-ask этой сессии; нет мода - причина `no-mod`.
+      ctx.commands.register('sessions.side-ask', (sessionId, prompt) => {
+        if (typeof sessionId !== 'string' || typeof prompt !== 'string' || prompt.length > MAX_SIDE_PROMPT) return { ok: false, reason: 'bad-request' };
+        return sideQuestions.ask(sessionId, prompt);
+      });
       // Номера разговоров Claude Code, открытых другой сессией: «История» помечает их как дочерние.
       ctx.commands.register('sessions.children', async () => [...(await children.all())]);
-      // Кнопки, которые предложили инструменты поставщиков; вид спрашивает их при открытии, дальше следит за сообщениями.
-      ctx.commands.register('sessions.actions', (sessionId) => (typeof sessionId === 'string' ? delegation.actionsOf(sessionId) : []));
+      // Кнопки, которые предложили инструменты поставщиков, и ждёт ли агент реплики; вид спрашивает их при открытии, дальше следит за сообщениями.
+      ctx.commands.register('sessions.actions', (sessionId) => delegation.actionsOf(typeof sessionId === 'string' ? sessionId : ''));
     },
-    dispose: () => delegation.dispose(),
+    dispose: () => {
+      sideQuestions.dispose();
+      delegation.dispose();
+    },
   };
 }

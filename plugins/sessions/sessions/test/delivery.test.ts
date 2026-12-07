@@ -46,6 +46,8 @@ test('собранный плагин несёт навык и хук строк
 });
 
 // Перенос из test/sessions.test.ts ai-cyborg: повод к делегированию ссылается на скилл и на инструменты, без любого из двух его в системном промпте нет.
+// Свой `--plugin-dir` (скилл и хук `sessions`), а не мод агента `cyborg-limits`.
+const ownPluginDir = (a: string): boolean => a.startsWith('--plugin-dir=') && !a.includes('/agent-claude-code/');
 const promptHasReason = (args: readonly string[]): boolean => args.some((a) => a.includes(PARALLEL_PROMPT));
 
 test('плагин Claude Code не записался: сессия идёт с инструментами, без --plugin-dir и без повода к делегированию', async () => {
@@ -58,7 +60,7 @@ test('плагин Claude Code не записался: сессия идёт с
     await r.sessions.create({ cwd: r.repoA });
     const args = r.last().args;
     assert.ok(args.some((a) => a.startsWith('--mcp-config=')), 'инструменты есть');
-    assert.ok(!args.some((a) => a.startsWith('--plugin-dir=')));
+    assert.ok(!args.some(ownPluginDir));
     assert.ok(!promptHasReason(args));
   } finally {
     await shared.dispose();
@@ -78,7 +80,7 @@ test('сервера MCP нет: скилл подключён, а повода 
     await using r = await rig({ pluginDir: out });
     await r.sessions.create({ cwd: r.repoA });
     const args = r.last().args;
-    assert.ok(args.some((a) => a.startsWith('--plugin-dir=')), 'скилл подключён');
+    assert.ok(args.some(ownPluginDir), 'скилл подключён');
     assert.ok(!args.some((a) => a.startsWith('--mcp-config=')));
     assert.ok(!promptHasReason(args));
   } finally {

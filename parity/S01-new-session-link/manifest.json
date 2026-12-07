@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "S01",
+  "title": "Новая сессия и ссылка из вывода",
+  "about": "Клавиша своей системы открывает сессию: pty стартует подставным claude с аргументами Cyborg, вывод идёт в терминал. Клик по ссылке и пути в выводе зовёт url:open и path:open (подменены: браузер и файловый менеджер не запускаются).",
+  "status": "played",
+  "baseline": "ai-cyborg",
+  "claudeCode": "2.1.314",
+  "source": {
+    "commit": "6fd308f",
+    "file": "test/parity/S01-new-session-link.json",
+    "recordedOn": "e4beb72"
+  }
+}

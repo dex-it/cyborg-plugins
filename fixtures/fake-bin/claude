@@ -17,6 +17,8 @@ _fd=$(dirname "$0"); [ -f "$_fd/fake.env" ] && . "$_fd/fake.env"
 # FAKE_FLOOD_STYLE=trickle - сделать это мелкими кусками (как `trickle`), а не одним потоком.
 case "$1" in
   --version) echo "2.1.314 (Claude Code)"; exit 0;;
+  # Входа у подставного нет: проверка вкладки не удаётся и запуск идёт, а хост для remote-sessions остаётся незалогиненным.
+  auth) exit 1;;
   plugin)
     echo "$*" >> "$FAKE_PLUGIN_LOG"
     case "$2 $3" in

@@ -1,8 +1,11 @@
 import type { AgentEvent } from '@cyborg-harness/contracts';
 import { MCP_SERVER, SESSION_ID } from './args.ts';
 
-/** Хук дописывает JSON события со своего stdin в файл сессии: Claude Code не оборачивается. */
-export const HOOK_COMMAND = '{ cat; echo; } >> "$CYBORG_EVENTS"';
+/**
+ * Хук дописывает JSON события со своего stdin в файл сессии: Claude Code не оборачивается.
+ * Код выхода всегда 0: код 2 у `PreToolUse` запрещает вызов, а недоступный файл событий не должен останавливать сессию.
+ */
+export const HOOK_COMMAND = '{ cat; echo; } >> "$CYBORG_EVENTS" || true';
 // Упавший инструмент шлёт PostToolUseFailure, а не PostToolUse: без него ход из одних отказов выглядел бы простоем.
 export const HOOK_EVENTS: readonly string[] = ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'Notification'];
 /** Пауза после Stop, в течение которой сессия обязана молчать, чтобы «ждёт» было объявлено. */
@@ -27,13 +30,19 @@ export interface HookEvent {
 }
 
 /**
- * Содержимое `--settings`: хуки и разрешение инструментов сервера cyborg без вопроса на каждый вызов.
- * Режим разрешений человека не меняется: больше ничего не разрешается и не запрещается (SAD 3.7).
+ * Инструменты сервера cyborg без вопроса на вызов, поимённо: `set_task` только подписывает сессию для соседок (`AUTO_ALLOWED_TOOLS` ai-cyborg),
+ * `suggest_actions` только показывает кнопки, нажимает их человек. Остальное, в том числе новый инструмент любого поставщика `cyborg.agent-tool`,
+ * Claude Code спрашивает (FR-15 ai-cyborg, D-11). Тот же список у демона SSH-хоста (`REMOTE_AUTO_ALLOWED`), тест сверяет их.
  */
-export function hookSettings(): { hooks: Record<string, unknown[]>; permissions: { allow: string[] } } {
+export const AUTO_ALLOWED_TOOLS: readonly string[] = ['set_task', 'suggest_actions'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
+
+/** Содержимое `--settings`: хуки и разрешения. Режим разрешений человека не меняется: больше ничего не разрешается и не запрещается (SAD 3.7). */
+export function hookSettings(): { hooks: Record<string, unknown[]>; permissions: { allow: string[]; ask: string[] } } {
   return {
     hooks: Object.fromEntries(HOOK_EVENTS.map((event) => [event, [{ ...(isToolEvent(event) ? { matcher: '*' } : {}), hooks: [{ type: 'command', command: HOOK_COMMAND }] }]])),
-    permissions: { allow: [`mcp__${MCP_SERVER}`] },
+    // `ask` сильнее `allow`, в том числе правил самого человека на весь сервер: закрытие пункта паспорта пишет в репозиторий (паспорт, NFR-20002),
+    // запись кнопок остаётся надолго (FR-15012 ai-cyborg, D-29) - и то и другое человек подтверждает в терминале.
+    permissions: { allow: [...AUTO_ALLOWED_TOOLS], ask: ['close_passport_item', 'add_button', 'update_button', 'disable_button'].map((tool) => `mcp__${MCP_SERVER}__${tool}`) },
   };
 }
 

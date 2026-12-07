@@ -1,7 +1,7 @@
 // Сервер MCP сессий на настоящем ядре (фича 15, M-04): `agent-claude-code` пишет конфиг и отдаёт токен процессу, `sessions` держит сервер по праву `serve`.
 // Терминал - `fakePty()`, хуки Claude Code изображает запись строки JSON в файл событий. Настоящего `claude` в тестах нет: клиент MCP тесты играют сами по конфигу запуска.
 import assert from 'node:assert/strict';
-import { access, readFile } from 'node:fs/promises';
+import { access, mkdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { PARALLEL_PROMPT } from '../delegate.ts';
@@ -110,7 +110,7 @@ test('инструменты: у сессии, открытой человеко
   assert.deepEqual(calls, [{ name: 'echo', input: { text: 'привет' }, sessionId }]);
   assert.deepEqual(await mcp.tool('boom'), { text: 'не вышло', isError: true });
   // Кнопки инструмента: очищены от управляющих символов, ждут человека у плагина.
-  assert.deepEqual(await r.run('sessions.actions', sessionId), [{ label: 'Ещё', text: 'ещё раз', submit: true }]);
+  assert.deepEqual(await r.run('sessions.actions', sessionId), { actions: [{ label: 'Ещё', text: 'ещё раз', submit: true }], ready: false });
   // Подделка не вызывается: берётся свой open_session (ошибка проверки аргументов, а не вызов поставщика).
   const fake = await mcp.tool('open_session', {});
   assert.equal(fake.isError, true);
@@ -158,9 +158,13 @@ test('S19, FR-15003, FR-15004: open_session открывает вкладку в
 test('FR-15005, FR-15006: list_sessions - вкладки проекта с состоянием по событиям агента и хвостом ответа', async () => {
   await using r = await rig();
   const parent = await human(r);
-  const other = await r.sessions.create({ cwd: r.repoB });
+  const repoC = path.join(path.dirname(r.repoA), 'repo-c');
+  await mkdir(repoC, { recursive: true });
+  await r.projects.setRoots([r.repoA, r.repoB, await realpath(repoC)]);
+  r.projects.others.push({ id: 'p2', repos: [await realpath(repoC)] });
+  const other = await r.sessions.create({ cwd: await realpath(repoC) });
   const foreign = r.last();
-  // Вкладка другого проекта (иной набор каталогов запуска) в перечне не видна; запускающаяся - starting.
+  // Вкладка другого проекта в перечне не видна; запускающаяся - starting.
   const peers = async (): Promise<any[]> => JSON.parse((await parent.mcp.tool('list_sessions')).text) as any[];
   assert.deepEqual((await peers()).map((p) => [p.id, p.tab, p.self === true, p.state]), [[1, 'CC1', true, 'working']]);
   const same = await r.sessions.create({ cwd: r.repoA, addDirs: [r.repoB] });
@@ -420,7 +424,7 @@ test('повод к делегированию и плагин Claude Code: си
   assert.ok(await exists(path.join(dir, 'hooks', 'lsp-reap.sh')));
   // Все ресурсы на месте без `.txt` и без бита исполнения: хук зовётся как `bash <файл>`.
   const files = (await textsUnder(dir)).map((f) => path.relative(dir, f.file)).sort();
-  assert.deepEqual(files, ['.claude-plugin/plugin.json', '.installed', 'hooks/hooks.json', 'hooks/lsp-reap.sh', 'skills/parallel-sessions/SKILL.md']);
+  assert.deepEqual(files, ['.claude-plugin/plugin.json', '.installed', 'hooks/hooks.json', 'hooks/lsp-reap.sh', 'mods/cyborg-ask/.claude-plugin/plugin.json', 'mods/cyborg-ask/hooks/ask.ts', 'mods/cyborg-ask/hooks/hooks.json', 'skills/parallel-sessions/SKILL.md']);
   r.clean();
 });
 
@@ -468,4 +472,42 @@ test('вид получает сообщения о поручении и зак
   await until('толчок перечитать вкладки', () => sent.filter((m) => m.type === 'tabs').length > tabsBefore);
   assert.ok(!JSON.stringify(sent).includes(secret), 'задание виду не уходит');
   assert.ok(!JSON.stringify(sent).includes(parent.mcp.token), 'токен виду не уходит');
+});
+
+test('вышедшая дочерняя: list_sessions показывает exited с кодом, send_to_session отказывает, close_session закрывает вкладку без force', async () => {
+  await using r = await rig();
+  const parent = await human(r);
+  await parent.mcp.tool('open_session', { prompt: 'задание', repo: r.repoA });
+  r.last().exit(3);
+  const peers = async (): Promise<any[]> => JSON.parse((await parent.mcp.tool('list_sessions')).text) as any[];
+  await until('вышла', async () => (await peers()).find((p) => p.id === 2)?.state === 'exited');
+  assert.equal((await peers()).find((p) => p.id === 2).exit_code, 3);
+  const sent = await parent.mcp.tool('send_to_session', { id: 2, message: 'эй' });
+  assert.equal(sent.isError, true);
+  assert.match(sent.text, /завершилась: её вкладку закрывает close_session/);
+  assert.equal(r.kernel.documents.length, 2);
+  const closed = await parent.mcp.tool('close_session', { id: 2 });
+  assert.equal(closed.isError, false, closed.text);
+  assert.equal(r.kernel.documents.length, 1);
+  assert.deepEqual((await peers()).map((p) => p.id), [1]);
+});
+
+test('дочерняя открывается с нынешними репозиториями проекта открывшей и видна ей после правки проекта', async () => {
+  await using r = await rig();
+  const { sessionId } = await r.sessions.create({ cwd: r.repoA });
+  await working(r, r.last());
+  const mcp = await mcpOf(r.last());
+  await mcp.tool('open_session', { prompt: 'задание', repo: r.repoA });
+  assert.ok(r.last().args.some((a) => a.includes(r.repoB)), 'подключён репозиторий проекта, которого у открывшей не было');
+  const list = JSON.parse((await mcp.tool('list_sessions')).text) as any[];
+  assert.deepEqual(list.map((p) => p.id), [1, 2]);
+  assert.ok(sessionId);
+});
+
+test('вид получает документ открывшей у дочерней вкладки', async () => {
+  await using r = await rig();
+  const parent = await human(r);
+  await parent.mcp.tool('open_session', { prompt: 'задание', repo: r.repoA });
+  const tabs = (await r.run('sessions.tabs')) as { doc: string; parent?: string }[];
+  assert.deepEqual(tabs.map((t) => t.parent), [undefined, tabs[0]?.doc]);
 });

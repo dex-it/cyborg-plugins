@@ -42,19 +42,19 @@ function decorator(id: string, marks: () => TreeMark[]): { plugin: InlinePlugin;
 }
 
 describe('плагин files', () => {
-  it('проверка состава: манифест, файлы, правило импортов - без замечаний; право одно - читать workspace, процессов и записи нет', async () => {
+  it('проверка состава: манифест, файлы, правило импортов - без замечаний; права - читать и писать workspace (только «Удалить» в корзину), открыть в системе и класть в буфер; процессов нет', async () => {
     const report = await checkPlugin(PLUGIN_DIR, { ignore: ['dist'], declarationPackages: ['@cyborg-plugins/contracts'] });
     assert.deepEqual(report.problems, []);
-    assert.equal(report.permissions.length, 1, report.permissions.join('; '));
+    assert.equal(report.permissions.length, 4, report.permissions.join('; '));
     assert.ok(report.permissions[0]?.startsWith('читает файлы'), report.permissions.join('; '));
-    assert.deepEqual(Object.keys(manifest.permissions), ['fs.read']);
+    assert.deepEqual(manifest.permissions, { 'fs.read': ['workspace'], 'fs.write': ['workspace'], shell: ['workspace'], clipboard: ['write'] }, 'запись без workspace.git: в .git плагин не пишет');
     assert.equal(manifest.provides, undefined, 'контракты только потребляются: отметки и ветки отдают git и другие');
     assert.equal(manifest.requires, undefined, 'без соседей плагин активен (дерево без проектов, отметок и git)');
   });
 
-  it('потребляет cyborg.tree-decoration и берёт при наличии projects, sessions и git; команды видов закрыты чужим плагинам, вид один - в боковой колонке', () => {
+  it('потребляет cyborg.tree-decoration и берёт при наличии projects, sessions, git, terminal и tree-actions; команды видов закрыты чужим плагинам, вид один - в боковой колонке', () => {
     assert.deepEqual(manifest.consumes, { 'cyborg.tree-decoration': '^1' });
-    assert.deepEqual(Object.keys(manifest.optional).sort(), ['cyborg.git', 'cyborg.projects', 'cyborg.sessions']);
+    assert.deepEqual(Object.keys(manifest.optional).sort(), ['cyborg.git', 'cyborg.projects', 'cyborg.sessions', 'cyborg.terminal', 'cyborg.tree-actions']);
     for (const [name, spec] of Object.entries(manifest.commands)) assert.equal(spec.callers ?? 'user', 'user', `${name}: команды вида открыты только человеку`);
     assert.deepEqual(manifest.ui.views['tree']?.area, 'sidebar');
   });

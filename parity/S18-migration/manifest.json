@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "id": "S18",
+  "title": "Миграция данных воркспейса",
+  "about": "Миграции данных нет: решение владельца 7 - чистый лист, история Claude Code остаётся в ~/.claude. Проверять нечего.",
+  "status": "withdrawn",
+  "baseline": "new",
+  "claudeCode": "2.1.314",
+  "source": {
+    "commit": "6fd308f",
+    "file": "test/parity/S18-migration.json",
+    "recordedOn": "нет"
+  },
+  "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/docs/guide/development/decisions.md#7-данные-пользователей"
+}

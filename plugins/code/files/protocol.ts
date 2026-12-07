@@ -1,4 +1,5 @@
 import type { TreeMarkKind } from '@cyborg-harness/contracts';
+import type { TreeActionItem } from './actions.ts';
 
 // Что главная часть отдаёт виду командой `files.view`: только данные (проходят structuredClone), типы общие для главной части и вида.
 
@@ -48,6 +49,9 @@ export interface ViewReply {
   /** Пояснение, когда корней нет (нет проекта, нет репозиториев); иначе `null`. */
   readonly hint: string | null;
   readonly roots: readonly RootView[];
+  /** Действия строки дерева этой области (фича 22): набор `cyborg.tree-actions` или встроенный. */
+  readonly actions: readonly TreeActionItem[];
+  readonly mac: boolean;
 }
 
 export interface BranchList {

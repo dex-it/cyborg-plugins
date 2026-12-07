@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "id": "S10",
+  "title": "Установка плагина Claude Code",
+  "about": "Окно «Расширения» -> «Магазины»: фильтр находит удалённый плагин, форма установки (область local по умолчанию), submit зовёт claude plugin install <плагин>@<магазин> --scope local --json без подтверждения чужих команд.",
+  "status": "deferred",
+  "baseline": "ai-cyborg",
+  "claudeCode": "2.1.314",
+  "source": {
+    "commit": "6fd308f",
+    "file": "test/parity/S10-plugin-install.json",
+    "recordedOn": "e4beb72"
+  },
+  "waits": [
+    "claude-extensions"
+  ]
+}

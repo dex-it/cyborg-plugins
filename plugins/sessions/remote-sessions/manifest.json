@@ -41,6 +41,13 @@
       ],
       "callers": "plugins"
     },
+    "remote-sessions.history.delete": {
+      "args": [
+        "string",
+        "array"
+      ],
+      "callers": "plugins"
+    },
     "remote-sessions.wake": {
       "args": [
         "string",

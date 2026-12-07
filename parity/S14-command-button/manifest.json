@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "id": "S14",
+  "title": "Кнопка-команда",
+  "about": "Встроенная «Сливай» шлёт текст с Enter; набор из воркспейса (commands:save) добавляет кнопку с подстановкой {branch}, нажатие шлёт «ветка main».",
+  "status": "deferred",
+  "baseline": "ai-cyborg",
+  "claudeCode": "2.1.314",
+  "source": {
+    "commit": "6fd308f",
+    "file": "test/parity/S14-command-button.json",
+    "recordedOn": "e4beb72"
+  },
+  "waits": [
+    "command-buttons"
+  ]
+}
