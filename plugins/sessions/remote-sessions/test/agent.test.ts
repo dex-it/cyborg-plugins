@@ -214,3 +214,41 @@ describe('перевод хуков (копия agent-claude-code)', () => {
     assert.deepEqual(wholeLines('a\n\n  \nb\n').lines, ['a', 'b']);
   });
 });
+
+// Перенос из test/remote-link.test.ts ai-cyborg: путь сокета на хосте длиннее sun_path. Расхождение: ai-cyborg отказывал в запуске («слишком длинный для сокета»),
+// здесь терминал открывается без туннелей MCP и голоса, а причина уходит в журнал.
+describe('launch: длинный домашний каталог на хосте', () => {
+  const attach = async (home: string) => {
+    const warnings: string[] = [];
+    const adopted: string[] = [];
+    const host = {
+      host: 'dev1',
+      home,
+      ensure: () => Promise.resolve(),
+      request: async () => ({ type: 'list', sessions: [{ sid: SID, token: 'T'.repeat(43), dirs: ['/r/a'], cwd: '/h/a' }] }),
+    } as unknown as Host;
+    const agent = agentWith(fakeFile().ssh, {
+      host,
+      adopt: async (sessionId) => (adopted.push(sessionId), true),
+      voice: { enabled: () => true, socketPath: async () => '/tmp/mic.sock', attach: () => undefined } as unknown as NonNullable<AgentDeps['voice']>,
+      log: (message) => void warnings.push(message),
+    });
+    const spec = await agent.launch({ sessionId: 'tab', cwd: '/l', resumeId: SID, tools: { url: 'http://127.0.0.1:9/mcp', token: 'local' } });
+    return { forwards: spec.args.filter((a) => a === '-R').length, command: spec.args.join(' '), warnings, adopted };
+  };
+
+  it('в пределе: два проброса, MCP и голос', async () => {
+    const r = await attach('/home/u');
+    assert.equal(r.forwards, 2);
+    assert.deepEqual(r.warnings, []);
+  });
+
+  it('сверх предела: проброса нет, токен не передаётся, обе причины в журнале', async () => {
+    const r = await attach(`/home/${'x'.repeat(100)}`);
+    assert.equal(r.forwards, 0);
+    assert.doesNotMatch(r.command, /--mic=|--upstream=/);
+    assert.deepEqual(r.adopted, []);
+    assert.equal(r.warnings.length, 2);
+    assert.match(r.warnings.join('\n'), /без MCP[\s\S]*без голоса/);
+  });
+});

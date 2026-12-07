@@ -9,6 +9,7 @@ import { moveItem } from './reorder.ts';
 import { AppSelection, ShiftTap } from './shift-tap.ts';
 import { SideDialog } from './side-dialog.ts';
 import type { SideAnswer } from '../side-question.ts';
+import { remoteTab } from './remote-paste.ts';
 import { bindTabDrag, bindTablist, markTab, selectTab } from './tabs.ts';
 import type { TermFacade, TermFactory } from './term-facade.ts';
 import { DecModes } from './term-modes.ts';
@@ -297,7 +298,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
           pasteFromClipboard: () => void run('sessions.paste-text').then((text) => typeof text === 'string' && text && term.paste(text), () => undefined),
           programCopied: (text) => pane.appSelection.copied(text, performance.now()),
         },
-        { fontSize, tokens: ctx.theme.tokens },
+        { fontSize, tokens: ctx.theme.tokens, remote: remoteTab(pane.info.agent) },
       );
       pane.term = term;
       pane.uiTerm = uiTerm;

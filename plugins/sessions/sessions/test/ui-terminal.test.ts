@@ -239,6 +239,7 @@ describe('вид «Сессии»: пути, ссылки и буфер обме
     await r.sessions.create({ cwd: r.repoA });
     await mounted(r, async (m) => {
       const term = await until(() => m.ui.terms[0], 'терминал');
+      assert.equal(term.remote, false, 'правый клик локальной вкладки остаётся терминалу');
       term.hooks.copy('выделенный текст');
       await until(() => s.copied.length === 1, 'записано в буфер');
       assert.deepEqual(s.copied, ['выделенный текст']);
