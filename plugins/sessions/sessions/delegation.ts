@@ -184,6 +184,30 @@ export class Delegation {
     this.enqueue(parent, childExitText(meta.number, { ...exit, closedBy: meta.closedBy }));
   }
 
+  /** Сессию открыла другая сессия. */
+  openedBySession(sessionId: string): boolean {
+    return this.metas.get(sessionId)?.lineage.parent !== undefined;
+  }
+
+  /**
+   * Перезапуск вкладки (FR-21016): открывшей не сообщают о выходе прежнего процесса - вкладка вернётся под ней же. `exited` - новый не открылся,
+   * сообщение всё-таки уходит; `keep` - прежний не завершался.
+   */
+  hush(sessionId: string): { exited(): void; keep(): void } {
+    const meta = this.metas.get(sessionId);
+    const parent = meta?.lineage.parent;
+    const number = parent === undefined ? undefined : this.numberOf(parent);
+    if (!meta || number === undefined) return { exited: () => undefined, keep: () => undefined };
+    meta.closedBy = number;
+    return {
+      exited: () => {
+        delete meta.closedBy;
+        this.tellParent(meta, { code: meta.exitCode ?? 0, released: false });
+      },
+      keep: () => void delete meta.closedBy,
+    };
+  }
+
   /** Вкладку закрывает сессия инструментом. */
   noteClosing(number: number, caller: number): void {
     const meta = this.byNumber(number);

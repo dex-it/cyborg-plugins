@@ -42,6 +42,9 @@ export interface Delegate {
   remoteOf(sessionId: string): RemoteInfo | undefined;
   /** Сессия закрыта человеком или плагином: токен отозван, очередь снята. */
   forget(sessionId: string): void;
+  /** Нужное перезапуску вкладки (env-restart.ts): открывала ли её сессия и сообщать ли той о выходе. */
+  openedBySession(sessionId: string): boolean;
+  hush(sessionId: string): ReturnType<Delegation['hush']>;
   /** Launcher создаётся с `hooks`, а поручение вкладке открывает сессии им же: связь замыкается после создания. */
   bind(launcher: Launcher): void;
   /** При активации: плагин Claude Code записан в каталог данных. */
@@ -297,6 +300,8 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     },
     remoteOf: (sessionId) => delegation.remoteOf(sessionId),
     forget: (sessionId) => delegation.forget(sessionId),
+    openedBySession: (sessionId) => delegation.openedBySession(sessionId),
+    hush: (sessionId) => delegation.hush(sessionId),
     bind: (l) => void (launcher = l),
     start: async () => void (await assets()),
     registerCommands() {

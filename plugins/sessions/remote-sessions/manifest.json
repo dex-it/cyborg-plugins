@@ -84,6 +84,12 @@
       ],
       "callers": "plugins"
     },
+    "remote-sessions.sleep": {
+      "args": [
+        "string"
+      ],
+      "callers": "plugins"
+    },
     "remote-sessions.fs": {
       "args": [
         "string",

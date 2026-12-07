@@ -327,6 +327,7 @@ const plugin: PluginModule = {
     reg('remote-sessions.disk', (projectId, host) => service.disk(projectId, host));
     reg('remote-sessions.purge', (projectId, host, sids, force) => service.purge(projectId, host, sids, force));
     reg('remote-sessions.close', (resumeId, keep) => service.close(resumeId, keep));
+    reg('remote-sessions.sleep', (resumeId) => service.sleep(resumeId));
     reg('remote-sessions.fs', (resumeId, op, path) => service.fs(resumeId, op, path));
     reg('remote-sessions.search', (resumeId, mode, request) => service.search(resumeId, mode, request));
     reg('remote-sessions.launch', (projectId, args) => ui.launch(String(projectId), args));

@@ -72,6 +72,7 @@ needs: [ssh, git, claude]
 | `remote:disk` | `remote-sessions.disk <проект> <хост>` | человеку (виду) |
 | `remote:purge` | `remote-sessions.purge <проект> <хост> <sids> [force]` | человеку (виду) |
 | (закрытие вкладки, close_agent) | `remote-sessions.close <resumeId> [keep]` | плагинам |
+| `session:restart` удалённой вкладки (зовёт `sessions`) | `remote-sessions.sleep <resumeId>` - усыпить по запросу, будит следующий запуск вкладки; демон без `sleep` и сессия, открытая другой сессией, - отказ | плагинам |
 | `remote:fs` | `remote-sessions.fs <resumeId> <операция> <путь>` | плагинам |
 | `remote:search` | `remote-sessions.search <resumeId> <text|changes> <запрос>` | плагинам |
 | `remote:claude-token:status`, `:set`, `:clear` | `remote-sessions.claude-token.status`, `.set <токен>`, `.clear` | человеку (виду) |
