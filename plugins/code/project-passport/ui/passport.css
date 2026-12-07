@@ -1,0 +1,51 @@
+.passport {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  overflow: auto;
+}
+.passport-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.passport-group h3 {
+  margin: 0 0 4px;
+}
+.passport-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-top: 1px solid var(--cy-border, #8884);
+}
+.passport-row.gap .passport-state {
+  color: var(--cy-warning, #c47f00);
+}
+.passport-row.off {
+  opacity: 0.55;
+}
+.passport-name {
+  font-weight: 600;
+}
+.passport-question,
+.passport-source {
+  opacity: 0.75;
+}
+.passport-answer,
+.passport-source {
+  overflow-wrap: anywhere;
+}
+.passport-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.passport-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

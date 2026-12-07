@@ -1,0 +1,20 @@
+{
+  "claude": {
+    "CC1": {
+      "resume": null,
+      "start": "Задача Jira SMK-1: прочитай её (jira issue view SMK-1 --comments 5), разберись в постановке и предложи план работ. Код не правь, пока я не подтвержу план.",
+      "addDirs": [],
+      "isolation": true,
+      "suggest": true
+    }
+  },
+  "input": {},
+  "events": {},
+  "opened": [],
+  "notifications": [],
+  "views": {
+    "карточка": "Smoke обновлено только что Обновить Статус не получен GitHub acme/demo: You are not logged in to any GitHub hosts. JIRA · НА МНЕ: 1 В работе SMK-1 Задача из Jira In Progress High обновлена 26.10.2026 Начать Тип: Bug Статус: In Progress Исполнитель: не назначен Описание из Jira Комментарии (последние 1 из 1) Коллега Комментарий из Jira Открыть в Jira",
+    "вкладок": 1
+  },
+  "journal": []
+}

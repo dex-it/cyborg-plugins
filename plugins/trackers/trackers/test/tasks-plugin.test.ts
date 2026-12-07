@@ -320,6 +320,18 @@ describe('FR-1031: возврат из сессии к строке списка
     t.clean();
   });
 
+  it('trackers.mrs.reveal показывает область «MR и PR» и шлёт метку строки её виду; ключ без проекта - ничего', async () => {
+    await using t = await rig();
+    t.shown.length = 0;
+    assert.deepEqual(await t.own('trackers.mrs.reveal', key(2)), { posted: true, shown: true });
+    const at = t.shown.indexOf('reveal:trackers/mrs');
+    assert.ok(at >= 0 && t.shown.slice(at + 1).includes('message:trackers/mrs'), t.shown.join(', '));
+    t.shown.length = 0;
+    assert.deepEqual(await t.own('trackers.mrs.reveal', 'без-разделителя'), { posted: false, shown: false });
+    assert.deepEqual(t.shown, []);
+    t.clean();
+  });
+
   it('ключ без проекта - ничего не показано и не отправлено', async () => {
     await using t = await rig();
     t.shown.length = 0;

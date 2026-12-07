@@ -1,0 +1,21 @@
+{
+  "claude": {
+    "CC1": {
+      "resume": null,
+      "start": "/dex-auto:auto review https://github.com/acme/demo/pull/2",
+      "addDirs": [],
+      "isolation": true,
+      "suggest": true
+    }
+  },
+  "input": {},
+  "events": {},
+  "opened": [],
+  "notifications": [],
+  "views": {
+    "кнопки": [
+      "Ревью"
+    ]
+  },
+  "journal": []
+}

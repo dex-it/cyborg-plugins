@@ -2,14 +2,15 @@
 //   check      cyborg-plugin check <каталог>
 //   build      cyborg-plugin build <каталог> --out dist/plugins/<id>
 //   typecheck  npm run typecheck внутри плагина, если у него есть такой скрипт
-//   test       npm test внутри плагина, если у него есть такой скрипт
+//   test       npm test внутри плагина, если у него есть такой скрипт; в конце - одна таблица по всем плагинам (в CI она же в сводке запуска)
 // Ключ `--only <id>` ограничивает один плагин.
 
-import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadCatalog } from './lib/catalog.ts';
 import { DECLARATION_FLAGS, runCyborgPlugin } from './lib/harness.ts';
+import { readCounts, reportTable, type ReportRow } from './lib/test-report.ts';
 import { REPO_ROOT, printProblems } from './lib/util.ts';
 
 const [action = '', ...rest] = process.argv.slice(2);
@@ -39,15 +40,41 @@ function hasScript(dir: string, name: string): boolean {
   return pkg.scripts?.[name] !== undefined;
 }
 
+/** `npm run test` с выводом на экран по ходу и копией для таблицы. */
+function runTest(dir: string): Promise<{ status: number; output: string }> {
+  return new Promise((resolve) => {
+    const child = spawn('npm', ['run', '--silent', 'test'], { cwd: dir, stdio: ['inherit', 'pipe', 'inherit'] });
+    const chunks: Buffer[] = [];
+    child.stdout.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+      process.stdout.write(chunk);
+    });
+    child.on('close', (code) => resolve({ status: code ?? 1, output: Buffer.concat(chunks).toString('utf8') }));
+  });
+}
+
+const rows: ReportRow[] = [];
 let failed = 0;
 for (const p of plugins) {
   console.log(`\n== ${action} ${p.rel}`);
   let status = 0;
   if (action === 'check') status = runCyborgPlugin(['check', p.dir, ...DECLARATION_FLAGS]).status;
   else if (action === 'build') status = runCyborgPlugin(['build', p.dir, '--out', path.join(REPO_ROOT, 'dist', 'plugins', p.id), ...DECLARATION_FLAGS]).status;
-  else if (hasScript(p.dir, action)) status = spawnSync('npm', ['run', '--silent', action], { cwd: p.dir, stdio: 'inherit' }).status ?? 1;
-  else console.log(`у плагина нет скрипта ${action}, пропущен`);
+  else if (!hasScript(p.dir, action)) {
+    console.log(`у плагина нет скрипта ${action}, пропущен`);
+    if (action === 'test') rows.push({ plugin: p.id, counts: null, ok: true });
+  } else if (action === 'test') {
+    const result = await runTest(p.dir);
+    status = result.status;
+    rows.push({ plugin: p.id, counts: readCounts(result.output), ok: status === 0 });
+  } else status = spawnSync('npm', ['run', '--silent', action], { cwd: p.dir, stdio: 'inherit' }).status ?? 1;
   if (status !== 0) failed++;
+}
+if (rows.length > 0) {
+  const table = reportTable(rows);
+  console.log(`\n${table}`);
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (summary) appendFileSync(summary, `### Тесты плагинов, ${process.platform}\n\n${table}\n`);
 }
 if (failed > 0) {
   console.error(`\n${action}: не прошли ${failed} из ${plugins.length}`);

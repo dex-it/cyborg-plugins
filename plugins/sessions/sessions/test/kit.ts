@@ -44,6 +44,9 @@ export interface ProjectsFake {
   readonly plugin: InlinePlugin;
   /** Репозитории, которые отдаёт `list`; тест меняет их по ходу. */
   repos: string[];
+  /** Проекты помимо `p1`: тест добавляет их по ходу (корень для pty открывает `setRoots`). */
+  others: { id: string; repos: string[] }[];
+  setRoots(roots: string[]): Promise<void>;
   /** Название выбранного проекта; `null` - проект не выбран (по умолчанию выбран «Проект»). */
   selectedName: string | null;
   /** Выбрать проект или снять выбор: подписчики `onChange` получают событие. */
@@ -55,6 +58,8 @@ export function fakeProjects(initial: readonly string[]): ProjectsFake {
   const listeners = new Set<(change: { type: 'selected'; projectId: string | null }) => void>();
   const state: ProjectsFake = {
     repos: [...initial],
+    others: [],
+    setRoots: async () => undefined,
     selectedName: 'Проект',
     select(name) {
       state.selectedName = name;
@@ -66,8 +71,9 @@ export function fakeProjects(initial: readonly string[]): ProjectsFake {
         async activate(ctx: PluginContext) {
           // Как настоящий `projects`: репозитории проектов - область workspace для остальных плагинов (рабочий каталог pty проверяется как чтение).
           await ctx.os.security?.setRoots(state.repos);
+          state.setRoots = async (roots) => void (await ctx.os.security?.setRoots(roots));
           ctx.contracts.provide('cyborg.projects', '1.0', {
-            list: async () => [{ id: 'p1', name: 'Проект', description: '', repos: [...state.repos] }],
+            list: async () => [{ id: 'p1', name: 'Проект', description: '', repos: [...state.repos] }, ...state.others.map((p) => ({ id: p.id, name: p.id, description: '', repos: [...p.repos] }))],
             selected: async () => (state.selectedName === null ? null : { id: 'p1', name: state.selectedName, description: '', repos: [...state.repos] }),
             hasSelected: async () => state.selectedName !== null,
             roots: async () => [],
@@ -171,6 +177,8 @@ export async function prepare(): Promise<Shared & Disposable & { dispose(): Prom
   const repoB = path.join(claude.dir, 'work', 'repo-b');
   await mkdir(repoA, { recursive: true });
   await mkdir(repoB, { recursive: true });
+  // Как у человека с Claude Code: каталог журналов есть. Продолжение сессии читает его, а без него ядро на macOS (дом за ссылкой) пишет отказ в журнал.
+  await mkdir(path.join(claude.dir, '.claude', 'projects'), { recursive: true });
   return {
     box,
     claude,

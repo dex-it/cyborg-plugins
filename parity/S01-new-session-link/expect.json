@@ -1,0 +1,24 @@
+{
+  "claude": {
+    "CC1": {
+      "resume": null,
+      "start": null,
+      "addDirs": [],
+      "isolation": true,
+      "suggest": true
+    }
+  },
+  "input": {
+    "CC1": "link\r"
+  },
+  "events": {},
+  "opened": [
+    "url https://example.com/docs/start",
+    "path <repo>/a.txt"
+  ],
+  "notifications": [],
+  "views": {
+    "вкладок": 1
+  },
+  "journal": []
+}

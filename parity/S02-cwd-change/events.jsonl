@@ -1,0 +1,2 @@
+{"session":"CC1","hook_event_name":"SessionStart","cwd":"<repo>"}
+{"session":"CC1","hook_event_name":"PostToolUse","cwd":"<worktree>","tool_name":"EnterWorktree"}

@@ -14,9 +14,11 @@ import {
   type MrRef,
 } from './mrs-model.ts';
 import { MrsService } from './mrs-service.ts';
+import { createPrLookup } from './pr-lookup.ts';
 import { mrNumber, mrStatusText } from './mrs-view-model.ts';
 import { sourceKey, validateOpenArgs } from './refs.ts';
 import { MAX_TRACKED } from './tasks-list.ts';
+import { showArea } from './tasks.ts';
 
 // Вид «MR и PR»: команды, привязка MR к сессии и старт сессии на ревью, доработку и разбор пайплайна (src/main/main.ts, src/renderer/app.ts ai-cyborg: каналы mrs:*, startMr, applyMrStatuses).
 // Привязка - метки сессии у `sessions` (`cyborg.sessions` 1.2, в памяти, FR-2014); первое сообщение собирается из проверенной ссылки (FR-2011).
@@ -53,6 +55,8 @@ export function mrBinding(projectId: string, mr: Pick<Mr, 'key' | 'kind' | 'numb
 export function activateMrs(env: TrackersEnv): void {
   const { ctx, service, reg } = env;
   const mrs = new MrsService(service);
+  // Открытый PR/MR ветки для подстановки `{pr}` кнопок-команд.
+  ctx.subscriptions.add(ctx.contracts.provide('cyborg.pr-lookup', '1.0', createPrLookup(async () => (await env.projects()?.list()) ?? [], mrs)));
   const guard = new StartGuard();
   /** Последнее известное о MR: название и пайплайн для метки. */
   const seen = new Map<string, Mr>();
@@ -141,6 +145,16 @@ export function activateMrs(env: TrackersEnv): void {
   });
 
   /** Привязанные MR проекта: вид строит по ним строки MR вне списка и «К сессии». */
+  // Возврат из сессии к строке списка (FR-1031), как `trackers.tasks.reveal`: область «MR и PR», затем метка строки. Открыта плагинам.
+  const view = ctx.views.channel('mrs');
+  reg('trackers.mrs.reveal', async (key) => {
+    const text = String(key);
+    const at = text.indexOf('\u0000');
+    if (at < 0) return { posted: false, shown: false };
+    const shown = await showArea(ctx, 'mrs');
+    await view.post({ type: 'reveal', projectId: text.slice(0, at), key: text.slice(at + 1) }).catch(() => undefined);
+    return { posted: true, shown };
+  });
   reg('trackers.mrs.bound', async (projectId) => (typeof projectId === 'string' ? (await bound(projectId)).map((b) => ({ sessionId: b.sessionId, key: b.key, ref: b.ref })) : []));
 
   /**
@@ -177,7 +191,8 @@ export function activateMrs(env: TrackersEnv): void {
       const prior = seen.get(key);
       const mr: Mr = prior ?? { ...ref, key, title: '', author: '', sourceBranch: '', targetBranch: '', draft: false, state: 'open', pipeline: null, approvals: null, url: mrUrl(ref), createdAt: '', updatedAt: '', own: false, repos: [] };
       const labels: SessionLabels = { mr: mrBinding(projectId, mr) };
-      const handle = await sessions.create({ cwd, prompt: mrPrompt(ref, intent), labels });
+      const template = checked.button === undefined ? await env.template(`mr.${intent}`) : await env.own('mr', checked.button);
+      const handle = await sessions.create({ cwd, prompt: mrPrompt(ref, intent, template), labels });
       remember([mr]);
       return { action: 'created', sessionId: handle.sessionId };
     } catch (error) {

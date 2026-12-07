@@ -171,3 +171,25 @@ button.branch {
   margin-left: auto;
   color: var(--cy-muted);
 }
+
+/* Меню строки дерева: тот же вид, что у меню ветки. */
+#row-menu {
+  position: sticky;
+  bottom: 0;
+  max-height: 50%;
+  overflow: auto;
+  border-top: 1px solid var(--cy-border);
+  background: var(--cy-bg);
+}
+
+#row-menu {
+  position: fixed;
+  bottom: auto;
+  max-width: calc(100% - 24px);
+  border: 1px solid var(--cy-border);
+}
+
+.menu-item.disabled {
+  opacity: 0.55;
+  cursor: default;
+}

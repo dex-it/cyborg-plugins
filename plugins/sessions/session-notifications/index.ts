@@ -32,6 +32,8 @@ const plugin: PluginModule = {
     ctx.window.onFocusChange((now) => {
       changed = true;
       focused = now;
+      // Окно вернулось: вкладку, оставленную на виду, человек открыл.
+      if (now) opened();
     });
     void ctx.window
       .focused()
@@ -51,6 +53,22 @@ const plugin: PluginModule = {
       live.delete(sessionId);
       await ctx.os.notify?.close(id);
     };
+    const sessionsOf = () => ctx.contracts.get('cyborg.sessions', 1);
+    const onScreen = async (sessionId: string): Promise<boolean> => {
+      const sessions = sessionsOf();
+      return typeof sessions?.active !== 'function' || (await sessions.active()) === sessionId;
+    };
+    // FR-10006: уведомление гаснет, когда сессию открыли, то есть её вкладка стала активной в окне в фокусе.
+    const opened = () => {
+      queue = queue
+        .then(async () => {
+          const sessions = sessionsOf();
+          if (!focused || typeof sessions?.active !== 'function') return;
+          const id = await sessions.active();
+          if (id !== null) await unnotify(id);
+        })
+        .catch((e: unknown) => ctx.log(`уведомление открытой вкладки не снято: ${String(e)}`, 'warn'));
+    };
     // Выключение гасит показанные (в ai-cyborg их гасил главный процесс, получив notifications:state false).
     const closeAll = () => {
       queue = queue.then(() => Promise.all([...live.keys()].map(unnotify)).then(() => undefined)).catch((e: unknown) => ctx.log(`уведомления не сняты: ${String(e)}`, 'warn'));
@@ -61,8 +79,9 @@ const plugin: PluginModule = {
       switch (change.type) {
         case 'waiting': {
           if (!enabled) return;
-          if (focused) {
-            ctx.log(`${event.title}: окно в фокусе, уведомление не нужно`);
+          // FR-10006: молчим только об активной вкладке окна в фокусе. Поставщик без `active` (старше 1.4) не говорит, какая вкладка на виду: тогда молчим обо всех.
+          if (focused && (await onScreen(event.sessionId))) {
+            ctx.log(`${event.title}: окно в фокусе, вкладка на виду, уведомление не нужно`);
             return;
           }
           const notify = ctx.os.notify;
@@ -92,12 +111,18 @@ const plugin: PluginModule = {
     };
 
     let subscription: Disposable | undefined;
-    const join = async () => {
+    let activeSubscription: Disposable | undefined;
+    const leave = () => {
       subscription?.dispose();
-      subscription = undefined;
-      const sessions = ctx.contracts.get('cyborg.sessions', 1);
+      activeSubscription?.dispose();
+      subscription = activeSubscription = undefined;
+    };
+    const join = async () => {
+      leave();
+      const sessions = sessionsOf();
       if (!sessions) return;
       subscription = await sessions.onChange(onEvent);
+      if (typeof sessions.onActive === 'function') activeSubscription = await sessions.onActive(() => opened());
       ctx.log('подписан на cyborg.sessions');
     };
     // Поставщик sessions может уйти и вернуться (перезапуск хоста): подписка тогда снята ядром, берём заново.
@@ -133,7 +158,7 @@ const plugin: PluginModule = {
       await sessions.reveal(sessionId);
       ctx.log(`открыта сессия ${sessionId}`);
     });
-    return { dispose: () => subscription?.dispose() };
+    return { dispose: leave };
   },
 };
 

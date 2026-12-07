@@ -105,6 +105,11 @@ export class FakeElement {
   focus(): void {
     this.focused++;
   }
+  /** Просьбы прокрутить элемент в видимую часть. */
+  readonly scrolled: unknown[] = [];
+  scrollIntoView(options?: unknown): void {
+    this.scrolled.push(options);
+  }
   click(): void {
     this.clicks++;
     this.fire('click');

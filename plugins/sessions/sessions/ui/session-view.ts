@@ -1,3 +1,4 @@
+import { commandBars } from './command-bar.ts';
 import type { Disposable, UiContext, UiTerminal } from '@cyborg-harness/contracts';
 import { cy, el } from './dom.ts';
 import { returnTarget, tabTooltip, type TabInfo } from '../tab-info.ts';
@@ -6,7 +7,11 @@ import { DEFAULT_FONT_SIZE, stepFontSize, WheelStepper } from './font-size.ts';
 import { neighborAfterClose } from './neighbor.ts';
 import { OutputGate } from './output-gate.ts';
 import { moveItem } from './reorder.ts';
+import { AppSelection, ShiftTap } from './shift-tap.ts';
+import { SideDialog } from './side-dialog.ts';
+import type { SideAnswer } from '../side-question.ts';
 import { remoteTab } from './remote-paste.ts';
+import { NO_OFFER, type Offer } from './suggested.ts';
 import { bindTabDrag, bindTablist, markTab, selectTab } from './tabs.ts';
 import type { TermFacade, TermFactory } from './term-facade.ts';
 import { DecModes } from './term-modes.ts';
@@ -14,7 +19,7 @@ import { applyOrder, ViewMemory } from './view-memory.ts';
 
 // Вид «Сессии»: полоса вкладок и терминалы. Вкладки, состояние и метки - у главной части (`sessions.tabs`), вид ничего не хранит, кроме памяти вида
 // (размер шрифта, порядок вкладок, режимы терминала) и перечитывает вкладки по толчку канала. Вывод идёт из ядра прямо в терминал по билету `pty.share()`,
-// мимо хоста плагина; ввод и размер вид отправляет в тот же терминал. Диалоги - слой ядра (вместо alert и confirm окна ai-cyborg).
+// мимо хоста плагина; ввод и размер вид отправляет в тот же терминал. Диалоги - слой ядра (вместо alert и confirm окна ai-cyborg). Под терминалом - полоса кнопок (command-bar.ts) вместе с кнопками модели (suggested.ts).
 
 const SESSION_COLORS = ['#d97757', '#3b82f6', '#10b981', '#a855f7', '#f59e0b', '#ec4899', '#14b8a6', '#6366f1'];
 /** Цвет вкладки по документу: тот же у одной вкладки в любом запуске, у соседних разный. */
@@ -48,12 +53,16 @@ export interface ViewDeps {
   readonly focused?: () => boolean;
   /** Клавиша команд нажата с колесом: Cmd на macOS, Ctrl вне него. По умолчанию по `navigator.platform`. */
   readonly commandKey?: (event: { ctrlKey: boolean; metaKey: boolean }) => boolean;
+  /** Ответ модели в окне вопроса: окно рисует Markdown (side-markdown.ts), без него - текст как есть. */
+  readonly renderAnswer?: (target: HTMLElement, text: string, link: (href: string) => void) => void;
 }
 
 /** Всё, что вид держит про одну вкладку. */
 interface Pane {
   readonly doc: string;
   info: TabInfo;
+  /** Кнопка «К #N в списке». */
+  back: HTMLElement;
   readonly tab: HTMLElement;
   readonly label: HTMLElement;
   readonly body: HTMLElement;
@@ -68,6 +77,10 @@ interface Pane {
   modesTimer: ReturnType<typeof setTimeout> | undefined;
   subscriptions: Disposable[];
   exitCode: number | undefined;
+  /** Отдельное нажатие Shift и выделение, которое ведёт сама программа. */
+  readonly tap: ShiftTap;
+  readonly appSelection: AppSelection;
+  side: SideDialog | undefined;
 }
 
 export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps): Disposable {
@@ -75,6 +88,8 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
   const run = (command: string, ...args: unknown[]): Promise<unknown> => ctx.commands.run(command, ...args);
   const commandKey = deps.commandKey ?? ((event) => (/Mac/i.test(navigator.platform) ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey));
   const panes = new Map<string, Pane>();
+  // Кнопки модели по сессиям: толчок канала может прийти раньше, чем появится вкладка.
+  const offers = new Map<string, Offer>();
   let order: string[] = [];
   let active: string | null = null;
   let fontSize = memory.fontSize;
@@ -107,6 +122,30 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     setTimer: (fn, ms) => void setTimeout(fn, ms),
   });
 
+  // ---------- полоса кнопок ----------
+  const bars = commandBars(
+    run,
+    () => {
+      const pane = active === null ? undefined : panes.get(active);
+      const sessionId = pane?.info.sessionId;
+      if (!pane || !sessionId) return undefined;
+      return {
+        body: pane.body,
+        sessionId,
+        exited: pane.info.state === 'exited' || pane.exitCode !== undefined,
+        model: {
+          offer: () => offers.get(sessionId) ?? NO_OFFER,
+          exited: () => pane.info.state === 'exited' || !pane.uiTerm,
+          write: (data) => pane.uiTerm?.write(data) ?? Promise.reject(new Error('терминал сессии не открыт')),
+        },
+        fit: () => pane.term?.fit(),
+        focus: () => pane.term?.focus(),
+      };
+    },
+    () => ctx.visible,
+    (items, at) => ctx.dialogs.show({ kind: 'menu', items: items.map((i) => ({ id: i.id, label: i.label })), at }),
+  );
+
   // ---------- вкладки ----------
   const hide = (pane: Pane): void => {
     pane.body.hidden = pane.doc !== active;
@@ -122,10 +161,13 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     }
     empty.hidden = panes.size > 0;
     const pane = active === null ? undefined : panes.get(active);
+    // FR-10009: вкладка выбранной сессии прокручивается в видимую часть полосы минимальным сдвигом.
+    pane?.tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     if (pane?.term) {
       pane.term.fit();
       pane.term.focus();
     }
+    bars.refresh();
   }
 
   function describeTab(pane: Pane): void {
@@ -136,6 +178,11 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     pane.tab.setAttribute('aria-label', `${info.title}, ${info.previous ? 'прошлый запуск' : STATE_LABEL[info.state]}${info.reason ? `: ${info.reason}` : ''}`);
     const back = returnTarget(info.labels);
     if (back) pane.tab.setAttribute('data-return', back.label);
+    else pane.tab.removeAttribute('data-return');
+    // Возврат к строке списка (FR-1031): кнопка есть, только пока отвечает trackers.
+    pane.back.hidden = !(back && info.returnable);
+    pane.back.textContent = back?.label ?? '';
+    pane.back.title = back?.title ?? '';
   }
 
   function makePane(info: TabInfo): Pane {
@@ -147,7 +194,9 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     const close = el('span', { className: 'close', textContent: '×', title: 'Закрыть вкладку' });
     close.setAttribute('role', 'button');
     close.setAttribute('aria-label', 'Закрыть вкладку');
-    tab.append(dot, label, close);
+    const back = el('button', { className: 'return' });
+    back.hidden = true;
+    tab.append(dot, label, back, close);
     const body = el('div', { className: 'pane' });
     const host = el('div', { className: 'term-host' });
     const notice = el('div', { className: 'notice' });
@@ -155,8 +204,13 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     body.append(host, notice);
     body.style.setProperty('--session', sessionColor(info.doc));
     stage.append(body);
-    const pane: Pane = { doc: info.doc, info, tab, label, body, host, notice, term: undefined, uiTerm: undefined, attached: null, attaching: false, modes: new DecModes(), modesTimer: undefined, subscriptions: [], exitCode: undefined };
+    const pane: Pane = { doc: info.doc, info, tab, label, back, body, host, notice, term: undefined, uiTerm: undefined, attached: null, attaching: false, modes: new DecModes(), modesTimer: undefined, subscriptions: [], exitCode: undefined, tap: new ShiftTap(), appSelection: new AppSelection(), side: undefined };
+    bindSideQuestion(pane);
     tab.addEventListener('click', () => select(pane.doc));
+    back.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void run('sessions.return', pane.doc).catch((error: unknown) => fail('Не удалось открыть список', error));
+    });
     close.addEventListener('click', (event) => {
       (event as Event).stopPropagation();
       void closeTab(pane);
@@ -176,6 +230,67 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     });
     describeTab(pane);
     return pane;
+  }
+
+  // ---------- кнопки модели ----------
+  /** Полоса есть только у активной вкладки: остальные перерисует выбор. */
+  function receiveOffer(sessionId: string, offer: Offer): void {
+    offers.set(sessionId, offer);
+    bars.refresh();
+  }
+
+  /** Вид открылся позже кнопок (перезагрузка окна): спрашивает их; толчок, пришедший раньше ответа, новее. */
+  async function askOffer(sessionId: string): Promise<void> {
+    const offer = (await run('sessions.actions', sessionId).catch(() => undefined)) as Offer | undefined;
+    if (offer && !offers.has(sessionId)) receiveOffer(sessionId, offer);
+  }
+
+  // ---------- вопрос по выделенному ----------
+  /** Выделение в терминале и отдельное нажатие Shift: окно с ответом форка сессии по этому фрагменту. Слушатели в capture - раньше xterm. */
+  function bindSideQuestion(pane: Pane): void {
+    const { host, tap, appSelection } = pane;
+    const selected = (): string => pane.term?.selection() ?? '';
+    const onKey = (event: Event): void => {
+      const key = event as KeyboardEvent;
+      const now = performance.now();
+      if (key.type === 'keydown') appSelection.key(key.key);
+      if (!tap.key(key, now, selected() !== '' || appSelection.live(now))) return;
+      const own = selected() || appSelection.copiedText(now);
+      // Программа выделяла сама и копию прислала мимо OSC 52: она в системном буфере.
+      if (own) openSide(pane, own);
+      else void run('sessions.paste-text').then((text) => typeof text === 'string' && openSide(pane, text), () => undefined);
+    };
+    host.addEventListener('keydown', onKey, true);
+    host.addEventListener('keyup', onKey, true);
+    host.addEventListener(
+      'mousedown',
+      (event) => {
+        tap.pointer();
+        appSelection.pointerDown((event as MouseEvent).clientX, (event as MouseEvent).clientY);
+      },
+      true,
+    );
+    host.addEventListener('mouseup', (event) => appSelection.pointerUp((event as MouseEvent).clientX, (event as MouseEvent).clientY, performance.now(), selected() !== ''), true);
+  }
+
+  function openSide(pane: Pane, fragment: string): void {
+    if (disposed || !fragment.trim() || panes.get(pane.doc) !== pane) return;
+    pane.side ??= new SideDialog(pane.body, {
+      ask: async (prompt) => {
+        const sessionId = pane.info.sessionId;
+        if (sessionId === null) return { ok: false, reason: 'session-ended' };
+        return (await run('sessions.side-ask', sessionId, prompt)) as SideAnswer;
+      },
+      render: deps.renderAnswer,
+      link: (href) => {
+        const [command, target] = /^https?:/i.test(href) ? ['sessions.open-url', href] : ['sessions.open-path', href.startsWith('/') ? href : `${pane.info.cwd ?? ''}/${href}`];
+        void run(command, target).catch((error: unknown) => fail('Не удалось открыть', error));
+      },
+      savedBox: () => memory.sideBox,
+      saveBox: (box) => memory.setSideBox(box),
+      focusTerminal: () => pane.term?.focus(),
+    });
+    pane.side.start(fragment);
   }
 
   async function closeTab(pane: Pane): Promise<void> {
@@ -238,6 +353,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
           openUrl: (url) => void run('sessions.open-url', url).catch((error: unknown) => fail('Не удалось открыть ссылку', error)),
           copy: (text) => void run('sessions.copy', text).catch(() => undefined),
           pasteFromClipboard: () => void run('sessions.paste-text').then((text) => typeof text === 'string' && text && term.paste(text), () => undefined),
+          programCopied: (text) => pane.appSelection.copied(text, performance.now()),
         },
         { fontSize, tokens: ctx.theme.tokens, remote: remoteTab(pane.info.agent) },
       );
@@ -245,6 +361,8 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       pane.uiTerm = uiTerm;
       pane.attached = opened.sessionId;
       term.open(pane.host);
+      bars.refresh();
+      void askOffer(opened.sessionId);
       // Режимы терминала, включённые до начала хвоста (Claude включает их один раз), возвращаются перед хвостом: иначе после перезагрузки окна вставка и мышь не работают.
       const modes = new DecModes();
       const saved = memory.modesOf(pane.doc);
@@ -308,10 +426,12 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     const docs = tabs.map((t) => t.doc);
     for (const [doc, pane] of panes) {
       if (docs.includes(doc)) continue;
+      pane.side?.dispose();
       detach(pane);
       pane.term?.dispose();
       pane.tab.remove();
       pane.body.remove();
+      if (pane.info.sessionId !== null) offers.delete(pane.info.sessionId);
       panes.delete(doc);
     }
     for (const info of tabs) {
@@ -332,7 +452,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
         panes.set(info.doc, pane);
       }
     }
-    order = applyOrder(order.length ? order : memory.order, docs);
+    order = applyOrder(order.length ? order : memory.order, docs, (doc) => panes.get(doc)?.info.parent);
     strip.append(...order.map((doc) => panes.get(doc)?.tab).filter((t): t is HTMLElement => t !== undefined));
     memory.forget(docs);
     memory.setOrder(order);
@@ -410,11 +530,16 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     else if (type === 'reveal') {
       const doc = (message as { doc?: unknown }).doc;
       void refresh().then(() => typeof doc === 'string' && select(doc));
+    } else if (type === 'actions') {
+      const { sessionId, actions, ready } = message as { sessionId?: unknown; actions?: unknown; ready?: unknown };
+      if (typeof sessionId === 'string' && Array.isArray(actions)) receiveOffer(sessionId, { actions: actions as Offer['actions'], ready: ready === true });
     } else if (type === 'new-session') void newSession();
     else if (type === 'font-reset') setFontSize(DEFAULT_FONT_SIZE);
+    else if (type === 'bar') bars.refresh();
   });
   const visible = ctx.onVisibilityChange((shown) => {
     if (shown && active !== null) panes.get(active)?.term?.fit();
+    bars.refresh();
   });
 
   void refresh();
@@ -424,11 +549,13 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       pushed.dispose();
       themed.dispose();
       visible.dispose();
+      bars.dispose();
       resized?.disconnect();
       root.removeEventListener('wheel', onWheel, { capture: true });
       for (const pane of panes.values()) {
         clearTimeout(pane.modesTimer);
         memory.setModes(pane.doc, pane.modes.restore());
+        pane.side?.dispose();
         detach(pane);
         pane.term?.dispose();
       }

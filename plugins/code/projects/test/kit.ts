@@ -76,6 +76,8 @@ export interface Rig {
 
 export interface RigOptions {
   readonly config?: Record<string, Record<string, unknown>>;
+  /** Разделы слоя пользователя: каталоги из него ядро принимает корнями без выбора в диалоге (так человек подтвердил их раньше). */
+  readonly userConfig?: Record<string, Record<string, unknown>>;
   readonly state?: Record<string, Record<string, unknown>>;
   readonly extra?: readonly InlinePlugin[];
   readonly box?: Sandbox;
@@ -84,7 +86,7 @@ export interface RigOptions {
 /** Ядро с `projects` из поставки (`bundled`), читателем и дополнительными плагинами. */
 export async function rig(options: RigOptions = {}): Promise<Rig & AsyncDisposable> {
   const box = options.box ?? (await sandbox('projects-'));
-  const store = memoryStore(options.config ? { workspace: options.config } : {});
+  const store = memoryStore({ ...(options.config && { workspace: options.config }), ...(options.userConfig && { user: options.userConfig }) });
   const state = memoryStore(options.state ? { workspace: options.state } : {});
   const dialog: string[][] = [];
   const kernel = await startKernel({

@@ -158,6 +158,21 @@ test('хост плагина перезапущен, pty живы: плагин
   assert.equal(((await r.run('sessions.previous')) as Previous[]).length, 1);
 });
 
+test('хост перезапущен, агент активирован позже sessions: подхваченная сессия всё равно слушает хуки (S16)', async () => {
+  await using r = await rig({ os: { ptyOrphanGrace: 150 } });
+  const opened = (await r.run('sessions.create', { cwd: r.repoA })) as Opened;
+  const proc = r.last();
+  await r.kernel.disable('agent-claude-code');
+  await r.kernel.disable('sessions', { keepPty: true });
+  await r.kernel.enable('sessions');
+  await r.kernel.enable('agent-claude-code');
+  await r.armed(proc);
+  await r.hook(proc, { hook_event_name: 'Notification', notification_type: 'permission_prompt' });
+  await until('waiting подхваченной сессии', () => r.events.some((e) => e.sessionId === opened.sessionId && e.change.type === 'waiting'));
+  proc.exit(0);
+  await until('вышла', async () => ((await r.run('sessions.running')) as unknown[]).length === 0);
+});
+
 test('процесс вышел, пока плагин был выключен: подхват отдаёт выход, вкладка ждёт восстановления', async () => {
   await using r = await rig({ os: { ptyOrphanGrace: 150 } });
   await r.run('sessions.create', { cwd: r.repoA });

@@ -1,3 +1,4 @@
+import { buttonOf } from './prompts.ts';
 import type { TrackersEnv } from './env.ts';
 import { messageOf } from './env.ts';
 import { StartGuard } from './binding.ts';
@@ -25,13 +26,13 @@ export interface TasksProject {
  * Область вида «Задачи» просит показать окно (`ctx.views.reveal`, ядро с `1.0.0-rc.9`). На старом ядре члена нет, приложение без области молча ничего не делает,
  * под замком окна ядро отказывает: возврат к строке от этого не ломается, строка подсвечивается в виде в любом случае. `true` - просьба принята.
  */
-async function showArea(ctx: TrackersEnv['ctx']): Promise<boolean> {
+export async function showArea(ctx: TrackersEnv['ctx'], area: 'tasks' | 'mrs' = 'tasks'): Promise<boolean> {
   if (typeof ctx.views.reveal !== 'function') return false;
   try {
-    await ctx.views.reveal('tasks');
+    await ctx.views.reveal(area);
     return true;
   } catch (error) {
-    ctx.log(`область «Задачи» не показана: ${messageOf(error)}`, 'warn');
+    ctx.log(`область «${area === 'tasks' ? 'Задачи' : 'MR и PR'}» не показана: ${messageOf(error)}`, 'warn');
     return false;
   }
 }
@@ -77,6 +78,10 @@ export function activateTasks(env: TrackersEnv): void {
         project: async (id) => (await env.projects()?.list())?.find((p) => p.id === id),
         index,
         guard,
+        template: () => {
+          const button = buttonOf(ref);
+          return button === undefined ? env.template('task.start') : env.own('task', button);
+        },
       },
       String(projectId),
       ref,

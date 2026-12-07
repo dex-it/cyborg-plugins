@@ -492,6 +492,31 @@ export class RemoteService {
   }
 
   /**
+   * Удаление из «Сессий проекта» (`<агент>.history.delete`): спящие убираются как `remote:remove-asleep`, живая остаётся.
+   * Отказ уборки клонов называется в `failed`, а сама запись из списка уходит.
+   */
+  async deleteHistory(cwd: unknown, ids: unknown): Promise<{ deleted: string[]; failed: { id: string; reason: string }[] }> {
+    if (typeof cwd !== 'string' || !Array.isArray(ids)) throw new Error('Некорректное удаление сессии');
+    const out = { deleted: [] as string[], failed: [] as { id: string; reason: string }[] };
+    for (const id of ids) {
+      try {
+        const found = await this.locate(id);
+        if (!found) throw new Error('Некорректное удаление сессии');
+        await found.host.ensure();
+        const item = (await this.listOf(found.host)).find((s) => s.sid === found.sid);
+        if (!item || !Array.isArray(item.dirs) || !item.dirs.includes(cwd)) throw new Error('Журнал сессии не найден');
+        if (item.asleep !== true) throw new Error('сессия работает: закройте её вкладку');
+        const result = hostCleanup(await found.host.request({ type: 'close', sid: found.sid, keep: false }, CLOSE_LATE_MS));
+        out.deleted.push(found.sid);
+        if (result.kept.length) out.failed.push({ id: found.sid, reason: closeText(found.sid.slice(0, 8), found.alias, result) });
+      } catch (error) {
+        out.failed.push({ id: String(id), reason: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return out;
+  }
+
+  /**
    * Хост сессии по `resumeId`: запомненный, если он ещё в списке хостов проектов, иначе опросом этих хостов (первый, где сессия есть).
    * Негодная форма - null; сессии нет ни на одном хосте - отказ.
    */
