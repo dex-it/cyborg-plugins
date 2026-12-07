@@ -432,6 +432,10 @@ const plugin: PluginModule = {
         const found = projects.find((p) => p.id === projectId);
         return found ? mainRepoOf(found, mains) : null;
       },
+      markedRepo: async (projectId) => {
+        const mark = Object.hasOwn(mains, projectId) ? mains[projectId] : undefined;
+        return mark !== undefined && projects.some((p) => p.id === projectId && p.repos.includes(mark)) ? mark : null;
+      },
       projectFile,
       writeProjectFile: writeSections,
     };

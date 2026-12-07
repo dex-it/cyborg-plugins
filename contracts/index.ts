@@ -129,6 +129,8 @@ export interface ProjectFilePatch {
 export interface ProjectsV11 extends Projects {
   /** Главный репозиторий проекта: отметка человека, иначе первый; репозиториев или проекта нет - `null`. Отметку меняет команда `projects.set-main`. */
   mainRepo(projectId: string): Promise<string | null>;
+  /** Только отметка человека, без запасного «первого»: нет отметки или она вне репозиториев - `null`. Паспорт проекта из нескольких репозиториев без отметки главным никого не считает. */
+  markedRepo(projectId: string): Promise<string | null>;
   /** Разделы файла проекта; читается с диска при каждом вызове. */
   projectFile(projectId: string): Promise<ProjectFile>;
   /**

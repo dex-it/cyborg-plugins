@@ -20,7 +20,7 @@ import type { ProjectInfo } from '@cyborg-plugins/contracts';
 
 | Контракт | Кратность | Объявляет и опрашивает | Поставщики | Члены |
 |---|---|---|---|---|
-| `cyborg.projects` 1.1 | one | `projects` | `projects` | `list`, `selected`, `hasSelected`, `roots`, `onChange` и `mainRepo`, `projectFile`, `writeProjectFile` (`ProjectsV11`) |
+| `cyborg.projects` 1.1 | one | `projects` | `projects` | `list`, `selected`, `hasSelected`, `roots`, `onChange` и `mainRepo`, `markedRepo`, `projectFile`, `writeProjectFile` (`ProjectsV11`) |
 | `cyborg.project-settings` 1.1 | many | `projects` | `trackers`, `remote-sessions` и другие | `section`, `load`, `validate`, `save`, `onChange` и необязательный `fileFields` (`ProjectSettingsV11`) |
 | `cyborg.editor` 1 | one | `viewer` | `viewer` | `open`, `openWithValidation` |
 | `cyborg.sessions` 1.2 | one | `sessions` | `sessions` | `onChange`, `reveal` (типы ядра) и `create`, `send`, `paste`, `labels`, `setLabels`, `find`, `uses` (`SessionsV12`) |
@@ -38,7 +38,7 @@ import type { ProjectInfo } from '@cyborg-plugins/contracts';
 
 - `projectFile(projectId)` отдаёт разделы `trackers`, `jira`, `commands`, `actions` и причину, по которой файл не взят (`problem`);
 - `writeProjectFile(projectId, { commands?, actions? })` пишет разделы их владельца (`command-buttons`); `null` убирает раздел. Звать только по действию человека;
-- `mainRepo(projectId)` - главный репозиторий; отметку меняет команда `projects.set-main`;
+- `mainRepo(projectId)` - главный репозиторий (отметка, иначе первый), `markedRepo(projectId)` - только отметка; меняет её команда `projects.set-main`;
 - поставщик секции, чьи значения общие (`trackers`), даёт `fileFields(values)`, а в `load` отдаёт значения файла поверх своих: `projects` пишет их в файл вместе с именем и описанием и только при изменении.
 
 ### cyborg.sessions 1.2

@@ -20,7 +20,7 @@ const manifest = (id: string, extra: Record<string, unknown>): Record<string, un
 function consumer() {
   const events: ProjectsChange[] = [];
   const plugin: InlinePlugin = {
-    manifest: manifest('buttons', { requires: { 'cyborg.projects': '^1.1' }, commands: { 'buttons.file': { args: ['string'] }, 'buttons.write': { args: ['string', 'any'] }, 'buttons.main': { args: ['string'] } } }),
+    manifest: manifest('buttons', { requires: { 'cyborg.projects': '^1.1' }, commands: { 'buttons.file': { args: ['string'] }, 'buttons.write': { args: ['string', 'any'] }, 'buttons.main': { args: ['string'] }, 'buttons.mark': { args: ['string'] } } }),
     module: {
       activate(ctx: PluginContext) {
         const projects = (): Remote<ProjectsV11> => ctx.contracts.get('cyborg.projects', 1) as Remote<ProjectsV11>;
@@ -28,6 +28,7 @@ function consumer() {
         ctx.commands.register('buttons.file', (id) => projects().projectFile(String(id)));
         ctx.commands.register('buttons.write', (id, patch) => projects().writeProjectFile(String(id), patch as Record<string, unknown>));
         ctx.commands.register('buttons.main', (id) => projects().mainRepo(String(id)));
+        ctx.commands.register('buttons.mark', (id) => projects().markedRepo(String(id)));
         return undefined;
       },
     },
@@ -130,8 +131,10 @@ describe('главный репозиторий', () => {
   it('отметку ставит команда projects.set-main: в репозитории ничего не пишется, потребители узнают о перемене, отметка переживает перезапуск', async () => {
     await using w = await world((a, b) => ({ projects: [record('p', [a, b])] }));
     assert.equal(await w.t.kernel.run('buttons.main', 'p'), w.a);
+    assert.equal(await w.t.kernel.run('buttons.mark', 'p'), null);
     assert.equal(await w.t.kernel.run('projects.set-main', 'p', w.b), w.b);
     assert.equal(await w.t.kernel.run('buttons.main', 'p'), w.b);
+    assert.equal(await w.t.kernel.run('buttons.mark', 'p'), w.b);
     assert.deepEqual(w.events, [{ type: 'updated', projectId: 'p' }]);
     assert.equal(await exists(path.join(w.a, '.cyborg')), false);
     assert.equal(await exists(path.join(w.b, '.cyborg')), false);
