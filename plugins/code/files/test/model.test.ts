@@ -481,6 +481,32 @@ describe('отметки и ветка от поставщиков', () => {
     live.dispose();
   });
 
+  // test/tree.test.ts ai-cyborg: зависший запрос статуса не должен навсегда оставить дерево без отметок. Расхождение: опроса по таймеру нет, зависший git
+  // обрывает сам `cyborg.git` по таймауту чтения, а просьба, пришедшая во время зависания, идёт следом за отказом.
+  it('зависший запрос отметок, окончившийся отказом, не запирает очередь: следующая просьба доходит и отметки появляются', async () => {
+    const h = harness();
+    let fail!: (error: Error) => void;
+    const hung = new Promise<TreeMark[]>((_, reject) => (fail = reject));
+    let runs = 0;
+    h.providers[0] = {
+      pluginId: 'git',
+      impl: {
+        marks: async () => (++runs === 1 ? hung : [{ path: 'f.txt', kind: 'modified' as const }]),
+        onChange: (listener: (root: string) => void) => (h.onChange.add(listener), { dispose: () => void h.onChange.delete(listener) }),
+      } as never,
+    };
+    h.live.followProviders();
+    const opening = h.live.open([R], newScopeState());
+    await pause(30);
+    for (const l of h.onChange) l('/r');
+    assert.equal(runs, 1, 'пока первый висит, второй не запускается');
+    fail(new Error('git: таймаут'));
+    await opening;
+    await h.live.settle();
+    assert.equal(runs, 2);
+    assert.equal(h.root('/r').changes, 1);
+  });
+
   it('поставщик, бросивший исключение, дереву не мешает: причина в журнале, корни читаются', async () => {
     const h = harness();
     h.providers.splice(0, 1, { pluginId: 'git', impl: { marks: async () => Promise.reject(new Error('git упал')), onChange: () => ({ dispose() {} }) } as never });
