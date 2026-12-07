@@ -26,15 +26,17 @@ export const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 export const MCP_SERVER = 'cyborg';
 
 /**
- * Позиционные аргументы claude после `--settings` (FR-9002): `--resume <id>`, `--append-system-prompt`, начальный промпт, `--add-dir <каталоги...>`.
+ * Позиционные аргументы claude после `--settings` (FR-9002): `--plugin-dir=` встроенных модов, `--resume <id>`, `--append-system-prompt`, начальный промпт, `--add-dir <каталоги...>`.
  * Промпт стоит до `--add-dir`: тот вариадический (`--add-dir <directories...>`) и забрал бы промпт, стоящий после каталогов.
  */
-export function claudeArgs(request: LaunchRequest, mcpFile?: string): string[] {
+export function claudeArgs(request: LaunchRequest, mcpFile?: string, pluginDirs: readonly string[] = []): string[] {
   // resumeId приходит из данных документа, а их правит не только плагин: чужая форма стала бы флагом claude.
   if (request.resumeId !== undefined && !SESSION_ID.test(request.resumeId)) throw new Error(`id сессии для --resume не годится: ${request.resumeId}`);
   const fragments = request.promptFragments ?? [];
   const dirs = request.extraDirs ?? [];
   return [
+    // Через «=»: так ключ не забирает следующий аргумент.
+    ...pluginDirs.map((dir) => `--plugin-dir=${dir}`),
     ...(request.resumeId ? ['--resume', request.resumeId] : []),
     ...(fragments.length > 0 ? ['--append-system-prompt', fragments.join('\n\n')] : []),
     // Через «=»: --mcp-config вариадический и иначе забрал бы промпт.

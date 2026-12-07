@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { LAUNCH_SCRIPT, LOGIN_GATE } from '../args.ts';
-import { manifest, PLUGIN_DIR, rig as kernelRig } from './kit.ts';
+import { bare, manifest, PLUGIN_DIR, rig as kernelRig } from './kit.ts';
 
 function rig(t: { after: (fn: () => void) => void }, loggedIn: boolean | 'broken') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cyborg-gate-'));
@@ -58,7 +58,7 @@ describe('проверка входа в запуске плагина', () => {
     await using k = await kernelRig();
     const spec = await k.agent.launch({ sessionId: 'g1', cwd: k.cwd, resumeId: 'r-1' });
     assert.equal(spec.args[1], `${LOGIN_GATE}\nexec claude --settings "$CYBORG_SETTINGS" "$@"`);
-    const r = rig(t, false)('\n', { CYBORG_SETTINGS: 's.json' }, spec.args[1], spec.args.slice(2));
+    const r = rig(t, false)('\n', { CYBORG_SETTINGS: 's.json' }, spec.args[1], bare(spec.args).slice(2));
     assert.equal(r.code, 0);
     assert.deepEqual(r.calls, ['auth status --json', 'auth login', '--settings s.json --resume r-1']);
   });

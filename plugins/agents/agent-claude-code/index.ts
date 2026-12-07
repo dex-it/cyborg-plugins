@@ -1,5 +1,7 @@
 import type { Agent, Disposable, PluginModule } from '@cyborg-harness/contracts';
 import { claudeArgs, LAUNCH_SCRIPT, mcpConfig, SESSION_ID } from './args.ts';
+import { builtinPlugins } from './builtin.ts';
+import { registerClaudeMd } from './claude-md.ts';
 import { deleteSessions, listHistory, resumeCwd } from './history.ts';
 import { hookSettings, STOP_QUIET_MS, translate, waitAfterStop, type HookEvent } from './hooks.ts';
 
@@ -77,6 +79,7 @@ const plugin: PluginModule = {
     }
 
     const sessions = new Map<string, Tracked>();
+    const builtins = builtinPlugins(ctx.os);
 
     const agent: Agent = {
       async facts() {
@@ -94,7 +97,13 @@ const plugin: PluginModule = {
         const file = eventsFile(request.sessionId);
         // Аргументы проверяются до первой записи на диск: негодный resumeId не оставляет файлов.
         const mcp = request.tools ? mcpFile(request.sessionId) : undefined;
-        const args = claudeArgs(request, mcp);
+        claudeArgs(request, mcp);
+        // Мод - украшение строки режима: не записался на диск - сессия идёт без него.
+        const mods = await builtins.dirs().catch((error: unknown) => {
+          ctx.log(`встроенный мод не подключён: ${String(error)}`, 'warn');
+          return [];
+        });
+        const args = claudeArgs(request, mcp, mods);
         const resumed = request.resumeId === undefined ? undefined : await resumeCwd(fs, projects, request.cwd, request.resumeId);
         await writeSettings();
         await fs.writeText(file, '');
@@ -214,6 +223,10 @@ const plugin: PluginModule = {
     // Список и удаление по каталогу: вид «Сессии проекта» (history:list, history:delete) строится на них, когда появится cyborg.projects.
     ctx.commands.register('agent-claude-code.history.list', (cwd) => (typeof cwd === 'string' ? listHistory(fs, projects, cwd) : []));
     ctx.commands.register('agent-claude-code.history.delete', (cwd, ids) => deleteSessions(fs, projects, cwd, ids));
+    // Встроенные моды сессий: окно «Расширения» (T-39) показывает и переключает их этими командами, файлы плагина не читая.
+    ctx.commands.register('agent-claude-code.builtins.list', () => builtins.list());
+    ctx.commands.register('agent-claude-code.builtins.set', (name, enabled) => builtins.set(name, enabled));
+    registerClaudeMd(ctx);
     return undefined;
   },
 };

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { deleteHistory, historyExists, journalFacts, listHistory, projectDirName, resumeCwd } from '../history.ts';
-import { ID_A, ID_B, ID_C, journals, line, nodeFs, rig } from './kit.ts';
+import { ID_A, ID_B, ID_C, journals, line, nodeFs, rig, bare } from './kit.ts';
 
 // Утверждения test/history.test.ts ai-cyborg (FR-8001, FR-8003, FR-5008): те же данные и проверки, поменялись только путь импорта и способ доступа
 // к файлам (`OsFs` вместо `node:fs`) и поле `repo` -> `cwd` (HistoryEntry контракта cyborg.agent).
@@ -153,6 +153,6 @@ describe('cyborg.agent: history(cwd) через ядро', () => {
     const [entry] = await r.agent.history(cwd);
     assert.equal(entry?.id, ID_A);
     const spec = await r.agent.launch({ sessionId: 'resume-1', cwd, resumeId: entry?.id ?? '', promptFragments: ['f'], extraDirs: ['/b'] });
-    assert.deepEqual(spec.args.slice(3), ['--resume', ID_A, '--append-system-prompt', 'f', '--add-dir', '/b']);
+    assert.deepEqual(bare(spec.args).slice(3), ['--resume', ID_A, '--append-system-prompt', 'f', '--add-dir', '/b']);
   });
 });
