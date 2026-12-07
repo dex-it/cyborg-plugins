@@ -31,8 +31,7 @@ export const CHANNELS = {
   'remote:claude-token:set': 'remote-sessions.claude-token.set',
   'remote:claude-token:clear': 'remote-sessions.claude-token.clear',
   'history:remote': 'remote-sessions.history',
-  'menu:claude-token': 'remote-sessions.open-claude-token',
-  'menu:host-disk': 'remote-sessions.open-host-disk',
+  'menu:hosts': 'remote-sessions.open-hosts',
 } as const;
 
 const SECTION: SettingsSection = {
@@ -327,8 +326,7 @@ const plugin: PluginModule = {
     reg('remote-sessions.search', (resumeId, mode, request) => service.search(resumeId, mode, request));
     reg('remote-sessions.launch', (projectId, args) => ui.launch(String(projectId), args));
     reg('remote-sessions.links', () => links.list());
-    reg('remote-sessions.open-host-disk', () => ui.openDisk());
-    reg('remote-sessions.open-claude-token', () => ui.openToken());
+    reg('remote-sessions.open-hosts', () => ui.openHosts());
     reg('remote-sessions.open-mirror', () => ui.openMirror());
     reg('remote-sessions.mirror.preview', () => mirrorPreview());
     reg('remote-sessions.mirror.set', (enabled, seen, mcp, envNames) => mirrorSet(enabled, seen, mcp, envNames));
