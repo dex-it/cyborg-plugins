@@ -16,21 +16,22 @@ description: "Что войдёт в первый выпуск бандлов Cy
 | `agent-sessions-1.0.0.tgz` | `projects`, `agent-claude-code`, `sessions`, `session-isolation`, `session-notifications` |
 | `code-workspace-1.0.0.tgz` | всё из `agent-sessions` и `files`, `viewer`, `git`, `search` |
 | `task-trackers-1.0.0.tgz` | всё из `code-workspace` и `trackers` |
+| `ai-cyborg-1.0.0.tgz` | всё из `task-trackers` и `remote-sessions`, `project-passport`, `next-actions`, `claude-extensions`, `command-buttons` |
 
 Что дают бандлы:
 
 - проекты как наборы репозиториев;
 - сессии `claude` во вкладках, история проекта, дочерние сессии по MCP, уход параллельных сессий в worktree, уведомления о ждущих;
 - дерево файлов с отметками git, просмотр и сравнение с HEAD, правка Markdown, запуск файла, смена ветки, поиск;
-- задачи GitHub и GitLab, MR и PR, Jira и карточка «Статус» через `gh`, `glab` и `jira-cli`.
+- задачи GitHub и GitLab, MR и PR, Jira и карточка «Статус» через `gh`, `glab` и `jira-cli`;
+- в `ai-cyborg` сверх того: сессии по SSH и голос, паспорт проекта, кнопки следующих шагов от модели, расширения Claude Code и кнопки-команды.
 
 Все плагины имеют статус `experimental`, `session-isolation` - `beta`.
 
 ### Чего в этих архивах нет
 
-- `remote-sessions` (сессии по SSH и голос) есть в `master`, но не входит ни в один из трёх бандлов.
-- `command-buttons`, `next-actions`, `claude-extensions` есть в `master`, но не входят ни в один из трёх бандлов.
-- Бандла `ai-cyborg`, повторяющего приложение целиком, ещё нет ([#35](https://github.com/dex-it/cyborg-plugins/issues/35)).
+- Управляемого окружения: плагин `managed-env` ждёт ядро и добавится в `ai-cyborg` позже.
+- Плагинов стенда ядра `agent-shell`, `pin-lock`, `trackers-http`: они вне переноса.
 
 ### Что нужно
 

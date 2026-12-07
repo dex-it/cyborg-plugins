@@ -6,7 +6,7 @@ description: "Что изменится при переходе с прилож�
 [ai-cyborg](https://github.com/dex-it/ai-cyborg) переезжает на ядро [Cyborg Harness](https://github.com/dex-it/cyborg-harness): его функции стали плагинами этого репозитория, а окно, меню и упаковка остаются приложением в репозитории ai-cyborg. `claude` тот же настоящий CLI, а настройки и история сессий Claude Code остаются на месте. Проекты, кнопки и настройки окна заводятся заново.
 
 :::caution[Переходить пока не на что]
-Приложение на ядре **пишется** ([#40](https://github.com/dex-it/cyborg-plugins/issues/40)), бандла `ai-cyborg` ещё нет ([#35](https://github.com/dex-it/cyborg-plugins/issues/35)). Работайте пока в ai-cyborg. Страница описывает код `master` на 2026-12-07; всё, чего там ещё нет, помечено словом «пишется».
+Приложение на ядре **пишется** ([#40](https://github.com/dex-it/cyborg-plugins/issues/40)); бандл `ai-cyborg` для него уже собирается, но выпуска нет. Работайте пока в ai-cyborg. Страница описывает код `master` на 2026-12-07; всё, чего там ещё нет, помечено словом «пишется».
 :::
 
 ## Что не переносится
@@ -85,7 +85,7 @@ Cyborg на ядре начинает с чистого листа ([решен�
 | Воркспейс: создание, открытие, «Недавние», окно первого запуска, замок | ядро и приложение | **Пишется** |
 | Вкладки сессий и терминал, «Сессии проекта» | [`sessions`](/catalog/sessions/sessions/), [`agent-claude-code`](/catalog/agents/agent-claude-code/) | В `master` |
 | Дочерние сессии, инструменты MCP, скилл `parallel-sessions` | [`sessions`](/catalog/sessions/sessions/) | В `master` |
-| Удалённые сессии по SSH, место на хостах, голос `/voice` | [`remote-sessions`](/catalog/sessions/remote-sessions/) | В `master`, ни в один бандл пока не входит |
+| Удалённые сессии по SSH, место на хостах, голос `/voice` | [`remote-sessions`](/catalog/sessions/remote-sessions/) | В `master` |
 | Изоляция параллельных сессий в worktree | [`session-isolation`](/catalog/sessions/session-isolation/) | В `master` |
 | Уведомление, когда сессия ждёт | [`session-notifications`](/catalog/sessions/session-notifications/) | В `master` |
 | Дерево файлов с отметками git | [`files`](/catalog/code/files/) | В `master` |
@@ -94,10 +94,10 @@ Cyborg на ядре начинает с чистого листа ([решен�
 | Поиск файла, строки и среди изменений | [`search`](/catalog/code/search/) | В `master` |
 | Путь из дерева в промпт | [`files`](/catalog/code/files/) и [`sessions`](/catalog/sessions/sessions/) | В `master`, перетаскивание в окне не проверено |
 | Задачи, MR и PR, карточка «Статус», Jira | [`trackers`](/catalog/trackers/trackers/) | В `master` |
-| Кнопки-команды под терминалом, `F1`-`F4`, промпты кнопок | [`command-buttons`](/catalog/workbench/command-buttons/) | В `master`, ни в один бандл пока не входит |
-| Кнопки следующих шагов от модели | [`next-actions`](/catalog/sessions/next-actions/) | В `master`, ни в один бандл пока не входит |
-| «Расширения»: магазины, плагины, скиллы, MCP (новое имя - «Расширения Claude Code») | [`claude-extensions`](/catalog/extensions/claude-extensions/) | В `master`, ни в один бандл пока не входит |
-| Хабы магазинов, статистика вызовов | [`claude-extensions`](/catalog/extensions/claude-extensions/) | В `master`, ни в один бандл пока не входит |
+| Кнопки-команды под терминалом, `F1`-`F4`, промпты кнопок | [`command-buttons`](/catalog/workbench/command-buttons/) | В `master` |
+| Кнопки следующих шагов от модели | [`next-actions`](/catalog/sessions/next-actions/) | В `master` |
+| «Расширения»: магазины, плагины, скиллы, MCP (новое имя - «Расширения Claude Code») | [`claude-extensions`](/catalog/extensions/claude-extensions/) | В `master` |
+| Хабы магазинов, статистика вызовов | [`claude-extensions`](/catalog/extensions/claude-extensions/) | В `master` |
 | Меню, раскладка окна, заголовок, «О программе», упаковка | ядро и приложение | **Пишется** ([#40](https://github.com/dex-it/cyborg-plugins/issues/40)) |
 
 ## Что работает иначе
