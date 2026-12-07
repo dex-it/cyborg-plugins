@@ -72,7 +72,7 @@ export function neighbor(id: string, options: { read: boolean }): Neighbor {
         id,
         version: '1.0.0',
         engines: { cyborg: '^1' },
-        optional: { 'cyborg.editor': '^1', 'cyborg.git': '^1' },
+        optional: { 'cyborg.editor': '^1', 'cyborg.git': '^1', 'cyborg.terminal': '^1' },
         ...(options.read && { permissions: { 'fs.read': ['workspace'] } }),
       },
       module: {

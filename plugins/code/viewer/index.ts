@@ -6,13 +6,14 @@ import { readTextLimited } from './read.ts';
 import { createRemote, REMOTE_READ_ONLY } from './remote.ts';
 import { RunApprovals } from './run-approvals.ts';
 import { createRunner, type RunReply } from './run-file.ts';
-import { hostOf, showNotRun } from './run-host.ts';
+import { hostOf, showNotRun, sweepTemp } from './run-host.ts';
 import { checkJson } from './schema.ts';
+import { createTerminal } from './terminal.ts';
 import { baseName, cleanPath, lineOf } from './text.ts';
 import { writeMarkdown } from './write-file.ts';
 
 // Просмотр файлов: вкладки-документы с Monaco только на чтение, сравнение с HEAD (через `cyborg.git`), переход к строке, ссылки; окно редактора для `cyborg.editor`.
-// Основа - `src/renderer/viewer.ts` и `fs:read` ai-cyborg, пилоты `viewer` и `editor` ядра. Запуск файла из просмотра (фича 18) - `run-file.ts`.
+// Основа - `src/renderer/viewer.ts` и `fs:read` ai-cyborg, пилоты `viewer` и `editor` ядра. Запуск файла из просмотра (фича 18) - `run-file.ts`, команды действий (`cyborg.terminal`) - `terminal.ts`.
 // Markdown (фича 16): рендер и правка живут в виде, запись существующего `.md` - `viewer.write` (`write-file.ts`), число несохранённых правок - `viewer.unsaved` (в `ctx.window.setUnsaved`), локальные картинки - `viewer.image` (`image.ts`).
 
 /** Соответствие каналов владельца в ai-cyborg и команд плагина; проверяется тестом. */
@@ -192,8 +193,11 @@ const plugin: PluginModule = {
       await ctx.os.shell.openPath(path);
     });
 
-    // Запуск файла (фича 18): оба канала принимают только путь (FR-18009), остальное решает плагин. Команды закрыты другим плагинам: запускает человек из вида.
-    const runner = ctx.os.process === undefined ? undefined : createRunner(hostOf(ctx));
+    // Запуск файла (фича 18): оба канала принимают только путь (FR-18009), остальное решает плагин. Команды закрыты другим плагинам: запускает человек из вида;
+    // пункт «Запустить в терминале» дерева идёт контрактом `cyborg.terminal` (`runFile`): по контракту вопрос задаётся перед каждым запуском, без запомненных одобрений.
+    const host = ctx.os.process === undefined ? undefined : hostOf(ctx);
+    const runner = host === undefined ? undefined : createRunner(host);
+    if (host !== undefined) void sweepTemp(ctx).catch((error: unknown) => ctx.log(`временные файлы запуска: ${messageOf(error)}`, 'warn'));
     const approvalsPath = `${ctx.os.paths.data}/${APPROVALS_FILE}`;
     const approvals = new RunApprovals(
       {
@@ -205,11 +209,11 @@ const plugin: PluginModule = {
       },
       (message) => ctx.log(message, 'warn'),
     );
-    ctx.commands.register('viewer.runnable', async (file): Promise<boolean> =>
-      runner === undefined || (typeof file === 'string' && (await remote.find(file)) !== undefined) ? false : runner.runnable(file),
-    );
+    const runnable = async (file: unknown): Promise<boolean> =>
+      runner === undefined || (typeof file === 'string' && (await remote.find(file)) !== undefined) ? false : runner.runnable(file);
+    ctx.commands.register('viewer.runnable', runnable);
     // Ошибка ответа и исключение показываются окном «Файл не запущен» (FR-18008); успех и отмена окна не просят.
-    ctx.commands.register('viewer.run', async (file): Promise<RunReply> => {
+    const runFile = async (file: unknown, asked = false): Promise<RunReply> => {
       if (runner === undefined) return { error: 'Запуск файла недоступен: нет права process' };
       if (typeof file === 'string' && (await remote.find(file)) !== undefined)
         return {
@@ -217,13 +221,15 @@ const plugin: PluginModule = {
         };
       let reply: RunReply;
       try {
-        reply = await runner.run(file, approvals);
+        reply = await runner.run(file, approvals, asked);
       } catch (error) {
         reply = { error: messageOf(error) };
       }
       if ('error' in reply) await showNotRun(ctx, reply.error);
       return reply;
-    });
+    };
+    ctx.commands.register('viewer.run', (file) => runFile(file));
+    if (host !== undefined) ctx.contracts.provide('cyborg.terminal', '1.0', { ...createTerminal(host), runnable, runFile: async (file: string) => void (await runFile(file, true)) });
 
     // Проверка текста окна редактора: владелец схемы - вызвавший, проверяет плагин (вид схему не разбирает).
     ctx.commands.register('viewer.validate', (text, schema) => checkJson(String(text), isRecord(schema) ? schema : null));
