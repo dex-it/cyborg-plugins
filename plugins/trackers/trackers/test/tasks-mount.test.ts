@@ -59,7 +59,7 @@ async function setup(tc: TestContext, over: { start?: (args: unknown[]) => unkno
 describe('вид «Задачи»: монтирование', () => {
   it('проект читается у главной части, список запрашивается по открытию вида; «Назначено мне» и tracked идут в аргументах', async (tc) => {
     const t = await setup(tc);
-    assert.deepEqual(t.names().filter((n, i, all) => all.indexOf(n) === i), ['trackers.tasks.project', 'trackers.tasks.bound', 'trackers.tasks.list']);
+    assert.deepEqual(t.names().filter((n, i, all) => all.indexOf(n) === i), ['trackers.launch.state', 'trackers.tasks.project', 'trackers.tasks.bound', 'trackers.tasks.list']);
     assert.deepEqual(t.commands.find((c) => c.name === 'trackers.tasks.list')?.args, ['p1', true, [], false]);
     assert.ok(t.root.text().includes('#1') && t.root.text().includes('#2'));
   });

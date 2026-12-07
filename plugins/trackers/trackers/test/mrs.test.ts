@@ -208,6 +208,36 @@ describe('FR-2011 / FR-2012 / FR-2014: сессия по MR', () => {
     assert.equal(w.t.kernel.pty.procs.length, 1);
   });
 
+  it('FR-12013: своя кнопка запуска даёт сессию со своим первым сообщением и меткой MR; выключенная - причина без сессии (ST-12012 AC-7); открытая сессия не удваивается (AC-4)', async () => {
+    const launch: InlinePlugin = {
+      manifest: { id: 'own-launch', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'cyborg.launch-buttons': '1.0' } },
+      module: {
+        activate: (c: PluginContext) =>
+          void c.contracts.provide('cyborg.launch-buttons', '1.0', {
+            state: async () => ({ buttons: { mr: [{ label: 'Объясни', title: 'Объяснить MR' }], task: [], jira: [] }, hints: {} }),
+            template: async (place, label) => {
+              if (place !== 'mr' || label !== 'Объясни') throw new Error(`Кнопка «${label}» выключена`);
+              return '/dex-auto объясни {mr_url}';
+            },
+            onChange: () => ({ dispose: () => undefined }),
+          }),
+      },
+    };
+    await using w = await withSessions({}, [launch]);
+    await full(w.t, 'p1', 'all');
+    const state = (await w.t.run('trackers.launch.state')) as { buttons: { mr: { label: string }[] } };
+    assert.deepEqual(state.buttons.mr.map((b) => b.label), ['Объясни']);
+    const start = (n: number, button: string) => w.t.run('trackers.mrs.start', 'p1', { mr: ghRef(n), intent: 'review', button }) as Promise<{ action?: string; error?: string; sessionId?: string }>;
+    assert.match((await start(3, 'Старая')).error ?? '', /выключена/);
+    assert.equal(w.t.kernel.pty.procs.length, 0);
+    const made = await start(2, 'Объясни');
+    assert.equal(made.action, 'created', JSON.stringify(made));
+    assert.deepEqual(prompts(w.t), ['/dex-auto объясни https://github.com/acme/demo/pull/2']);
+    assert.match((await w.sessions.labels(made.sessionId as string))?.mr?.url ?? '', /pull\/2$/);
+    assert.equal((await start(2, 'Объясни')).action, 'switched');
+    assert.equal(w.t.kernel.pty.procs.length, 1);
+  });
+
   it('«Доработать» и «CI»: тексты шаблонов mr.rework и mr.ci из ссылки', async () => {
     await using w = await withSessions();
     await full(w.t, 'p1', 'all');

@@ -22,13 +22,15 @@ export interface JiraStartDeps {
   readonly repos: (projectId: string) => Promise<readonly string[]>;
   /** Шаблон промпта `jira.start`; нет - встроенный. */
   readonly template?: () => string | undefined | Promise<string | undefined>;
+  /** Общий замок двойного старта, когда сборка зависимостей идёт на каждый вызов. */
+  readonly guard?: StartGuard;
 }
 
 /** Ключ метки сессии для задачи Jira. */
 export const jiraBindingKey = (key: string): string => `jira:${key}`;
 
 export function createJiraStart(deps: JiraStartDeps): (projectId: unknown, key: unknown, repo?: unknown) => Promise<JiraStartResult> {
-  const guard = new StartGuard();
+  const guard = deps.guard ?? new StartGuard();
   return async (projectId, key, repo) => {
     if (typeof projectId !== 'string') throw new Error('Некорректные аргументы jira-start');
     if (typeof key !== 'string' || !KEY_RE.test(key)) return { error: 'Некорректный ключ задачи' };

@@ -191,7 +191,8 @@ export function activateMrs(env: TrackersEnv): void {
       const prior = seen.get(key);
       const mr: Mr = prior ?? { ...ref, key, title: '', author: '', sourceBranch: '', targetBranch: '', draft: false, state: 'open', pipeline: null, approvals: null, url: mrUrl(ref), createdAt: '', updatedAt: '', own: false, repos: [] };
       const labels: SessionLabels = { mr: mrBinding(projectId, mr) };
-      const handle = await sessions.create({ cwd, prompt: mrPrompt(ref, intent, await env.template(`mr.${intent}`)), labels });
+      const template = checked.button === undefined ? await env.template(`mr.${intent}`) : await env.own('mr', checked.button);
+      const handle = await sessions.create({ cwd, prompt: mrPrompt(ref, intent, template), labels });
       remember([mr]);
       return { action: 'created', sessionId: handle.sessionId };
     } catch (error) {

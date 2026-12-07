@@ -9,6 +9,7 @@ import { activateStatus } from './status.ts';
 import { activateTasks } from './tasks.ts';
 import { activateStatusPart } from './status-wire.ts';
 import { activateJira } from './jira.ts';
+import { activateLaunch, ownTemplate } from './launch.ts';
 import { JiraService } from './jira-service.ts';
 import { TrackersService } from './service.ts';
 import type { ProjectsState } from './refs.ts';
@@ -90,6 +91,7 @@ const plugin: PluginModule = {
         const prompts = ctx.contracts.get('cyborg.prompts', 1);
         return prompts ? prompts.template(id) : undefined;
       },
+      own: (place, label) => ownTemplate(env, place, label),
     };
     // Части плагина: каждая в своём файле и регистрирует свои команды.
     activateStatus(env);
@@ -97,6 +99,7 @@ const plugin: PluginModule = {
     activateJira(env, jira);
     activateMrs(env);
     activateStatusPart(env);
+    activateLaunch(env);
 
     // Проверка входа при старте: один раз, не дожидаясь открытия панели; повтора по таймеру нет (FR-1019).
     void service.warmAuth().catch((error: unknown) => ctx.log(`проверка входа при старте не удалась: ${messageOf(error)}`, 'warn'));
