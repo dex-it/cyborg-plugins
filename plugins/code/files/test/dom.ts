@@ -58,6 +58,7 @@ export class FakeElement {
     contains: (c: string) => this.className.split(/\s+/).includes(c),
   };
   private readonly listeners = new Map<string, Handler[]>();
+  private readonly captures = new Map<string, Handler[]>();
 
   constructor(tag: string) {
     this.tagName = tag.toUpperCase();
@@ -87,8 +88,9 @@ export class FakeElement {
     for (let e: FakeElement | undefined = this; e; e = e.parent) if (e.mounted) return true;
     return false;
   }
-  addEventListener(type: string, handler: Handler): void {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), handler]);
+  addEventListener(type: string, handler: Handler, capture = false): void {
+    const into = capture ? this.captures : this.listeners;
+    into.set(type, [...(into.get(type) ?? []), handler]);
   }
   removeEventListener(type: string, handler: Handler): void {
     this.listeners.set(type, (this.listeners.get(type) ?? []).filter((h) => h !== handler));
@@ -150,7 +152,11 @@ export class FakeElement {
       },
       ...extra,
     };
-    for (let e: FakeElement | undefined = this; e && !event.stopped; e = e.parent) for (const h of e.listeners.get(type) ?? []) h(event);
+    const chain: FakeElement[] = [];
+    for (let e: FakeElement | undefined = this; e; e = e.parent) chain.push(e);
+    // Захват - от корня к цели, затем всплытие от цели к корню.
+    for (const e of [...chain].reverse()) if (!event.stopped) for (const h of e.captures.get(type) ?? []) h(event);
+    for (const e of chain) if (!event.stopped) for (const h of e.listeners.get(type) ?? []) h(event);
     return event;
   }
   /** Поиск по id в поддереве. */
