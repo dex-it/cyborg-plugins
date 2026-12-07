@@ -16,7 +16,7 @@
         "deny": ["--dangerously-skip-permissions"]
       }
     ],
-    "fs.read": ["~/.claude/projects"],
+    "fs.read": ["~/.claude/projects", "workspace"],
     "fs.write": ["~/.claude/projects"],
     "launch": [
       {

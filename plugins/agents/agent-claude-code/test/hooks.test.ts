@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { describe, it } from 'node:test';
 import type { AgentEvent } from '@cyborg-harness/contracts';
-import { hookSettings, translate, waitAfterStop, waitingReason } from '../hooks.ts';
+import { HOOK_COMMAND, hookSettings, translate, waitAfterStop, waitingReason } from '../hooks.ts';
 
 describe('waitingReason: только ожидание человека, текст по типу события без содержимого ответа', () => {
   it('Stop - ход завершён, ответ Claude в текст не идёт; с фоновой задачей или расписанием - паузы нет', () => {
@@ -116,12 +117,20 @@ describe('waitAfterStop: «ждёт» после Stop только если се
 });
 
 describe('hookSettings', () => {
+  // Утверждение sessions.test.ts ai-cyborg (ai-cyborg#99) без изменений.
+  it('хук не запрещает вызов инструмента, когда файл событий недоступен: код 2 у PreToolUse - запрет', () => {
+    for (const shell of ['/bin/sh', '/bin/bash']) {
+      const run = spawnSync(shell, ['-c', HOOK_COMMAND], { input: '{}', env: { CYBORG_EVENTS: '/nonexistent/cyborg/events.jsonl' } });
+      assert.equal(run.status, 0, shell);
+    }
+  });
+
   it('хуки на шесть событий, инструменты с matcher *, команда дописывает JSON в файл сессии; разрешён только сервер cyborg', () => {
     const settings = hookSettings();
     assert.deepEqual(Object.keys(settings.hooks), ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'Notification']);
     for (const [name, entries] of Object.entries(settings.hooks)) {
       const [entry] = entries as { matcher?: string; hooks: { type: string; command: string }[] }[];
-      assert.deepEqual(entry?.hooks, [{ type: 'command', command: '{ cat; echo; } >> "$CYBORG_EVENTS"' }], name);
+      assert.deepEqual(entry?.hooks, [{ type: 'command', command: '{ cat; echo; } >> "$CYBORG_EVENTS" || true' }], name);
       assert.equal(entry?.matcher, name.startsWith('PostToolUse') ? '*' : undefined, name);
     }
     assert.deepEqual(settings.permissions, { allow: ['mcp__cyborg'] });
