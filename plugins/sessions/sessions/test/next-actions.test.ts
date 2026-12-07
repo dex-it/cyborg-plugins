@@ -160,8 +160,8 @@ describe('кнопки от модели: появление и снятие (FR
 
 // ---------- вид ----------
 
-const bars = (m: Mounted): FakeElement | undefined => m.root.byClass('command-bar')[0];
-const buttons = (m: Mounted): FakeElement[] => m.root.byClass('command-button');
+const bars = (m: Mounted): FakeElement | undefined => m.root.byClass('suggested-bar')[0];
+const buttons = (m: Mounted): FakeElement[] => bars(m)?.byClass('command-button') ?? [];
 const labels = (m: Mounted): string[] => buttons(m).map((b) => b.byClass('label')[0]?.textContent ?? '');
 const dashed = (m: Mounted): boolean[] => buttons(m).map((b) => b.classList.contains('no-submit'));
 

@@ -35,7 +35,7 @@ export interface SuggestedBar {
 }
 
 export function createSuggestedBar(deps: SuggestedDeps): SuggestedBar {
-  const element = el('div', { className: 'command-bar' });
+  const element = el('div', { className: 'command-bar suggested-bar' });
   element.hidden = true;
   const buttons = el('div', { className: 'command-buttons' });
   const notice = el('div', { className: 'command-notice' });
