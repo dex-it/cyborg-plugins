@@ -50,10 +50,13 @@ export const SESSION_VARS: readonly string[] = [
   'CYBORG_MCP_TOKEN',
 ];
 
-// Постоянный текст: пользовательские данные доходят до него только аргументами ($1 - каталог, дальше - команда).
+// Постоянный текст: пользовательские данные доходят до него только аргументами ($1 - файл окружения или пусто, $2 - каталог, дальше - команда).
 export const RUN_SCRIPT: string = [
   `unset ${SESSION_VARS.join(' ')}`,
   'trap : INT',
+  'f=$1',
+  'shift',
+  'if [ -n "$f" ]; then . "$f"; rm -f -- "$f"; rmdir -- "${f%/*}" 2>/dev/null; fi',
   'cd -- "$1" || { echo "Каталог недоступен: $1"; read -r _; exit 1; }',
   'shift',
   '"$@"',
@@ -76,8 +79,31 @@ export const MAC_SCRIPT: readonly string[] = [
   'end run',
 ];
 
-/** Эмуляторы терминала Linux в порядке попыток. `$TERMINAL` из ai-cyborg не поддержан: ядро запускает только программы, названные в манифесте. */
+/** Управляемое окружение запуска: что поставить и что снять (ADR-0024 ai-cyborg). */
+export interface EnvOverlay {
+  readonly set: Readonly<Record<string, string>>;
+  readonly unset: readonly string[];
+}
+
+export const NO_OVERLAY: EnvOverlay = { set: {}, unset: [] };
+
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** Текст файла окружения для sh: переменные снимаются и ставятся, значения в одинарных кавычках. Пусто - файл не нужен. */
+export function envFileText(overlay: EnvOverlay): string {
+  const lines = overlay.unset.filter((name) => ENV_NAME.test(name)).map((name) => `unset ${name}`);
+  for (const [name, value] of Object.entries(overlay.set)) if (ENV_NAME.test(name)) lines.push(`export ${name}=${shQuote(value)}`);
+  return lines.length ? `${lines.join('\n')}\n` : '';
+}
+
+/** Эмуляторы терминала Linux в порядке попыток. */
 export const TERMINALS = ['x-terminal-emulator', 'gnome-terminal', 'konsole', 'xfce4-terminal', 'kitty', 'alacritty', 'wezterm', 'foot', 'xterm'] as const;
+
+/** Порядок поиска с учётом `TERMINAL`: названный им эмулятор из перечня идёт первым. Другие программы не запускаются: ядро пускает только названные в манифесте. */
+export function terminalOrder(own: string | undefined): string[] {
+  const base = (own ?? '').slice((own ?? '').lastIndexOf('/') + 1);
+  return (TERMINALS as readonly string[]).includes(base) ? [base, ...TERMINALS.filter((name) => name !== base)] : [...TERMINALS];
+}
 
 /** Как эмулятор принимает команду: argv поэлементно, формы с одной строкой команды не используются. `target` - имя настоящей программы за `x-terminal-emulator`. */
 export function termArgs(terminal: string, inner: readonly string[], target?: string): string[] {
@@ -102,23 +128,40 @@ const NOT_SH = new Set(['fish', 'tcsh', 'csh', 'nu', 'xonsh', 'elvish', 'pwsh'])
 
 export type TerminalLaunch = { program: string; args: string[] } | { error: string };
 
-/** Запуск внешнего терминала с командой в каталоге `dir`; своего pty нет. Эмулятор Linux назван `terminal`, у macOS он не нужен. */
-export function terminalLaunch(platform: string, shell: string | undefined, dir: string, command: readonly string[], terminal?: { name: string; target?: string }): TerminalLaunch {
+/** Почему логин-оболочка не годится; `null` - годится. */
+export function shellRefusal(shell: string | undefined): string | null {
   const base = (shell ?? '').slice((shell ?? '').lastIndexOf('/') + 1);
-  if (NOT_SH.has(base)) return { error: `Логин-оболочка ${base} не разбирает скрипт запуска (нужна оболочка семейства sh: bash, zsh, dash, ksh). Запустите файл из своего терминала.` };
+  return NOT_SH.has(base) ? `Логин-оболочка ${base} не разбирает скрипт запуска (нужна оболочка семейства sh: bash, zsh, dash, ksh). Запустите файл из своего терминала.` : null;
+}
+
+/** Запуск внешнего терминала с командой в каталоге `dir`; своего pty нет. Эмулятор Linux назван `terminal`, у macOS он не нужен. */
+export function terminalLaunch(platform: string, shell: string | undefined, dir: string, command: readonly string[], terminal?: { name: string; target?: string }, envFile = ''): TerminalLaunch {
+  const refusal = shellRefusal(shell);
+  if (refusal !== null) return { error: refusal };
   if (platform === 'darwin') {
     // quoted form of кавычит под sh, а разбирает логин-оболочка: fish читает `\'` в кавычках иначе.
     if ([dir, ...command].some((word) => word.includes('\\'))) return { error: 'Путь или команда с обратной косой чертой на macOS не запускаются' };
-    return { program: 'osascript', args: [...MAC_SCRIPT.flatMap((line) => ['-e', line]), '/bin/sh', '-c', RUN_SCRIPT, 'cyborg-run', dir, ...command] };
+    return { program: 'osascript', args: [...MAC_SCRIPT.flatMap((line) => ['-e', line]), '/bin/sh', '-c', RUN_SCRIPT, 'cyborg-run', envFile, dir, ...command] };
   }
   if (platform !== 'linux') return { error: 'Запуск в терминале есть на macOS и Linux' };
   if (terminal === undefined) return { error: noTerminalMessage() };
-  const inner = [shell || '/bin/bash', '-lc', RUN_SCRIPT, 'cyborg-run', dir, ...command];
+  const inner = [shell || '/bin/bash', '-lc', RUN_SCRIPT, 'cyborg-run', envFile, dir, ...command];
   return { program: terminal.name, args: termArgs(terminal.name, inner, terminal.target) };
 }
 
+/** Файл запуска команды действия на macOS: убирает себя и свой каталог до `RUN_SCRIPT` - в нём лежат значения подстановок. */
+export function macLaunchText(envFile: string, dir: string, argv: readonly string[]): string {
+  const words = [RUN_SCRIPT, 'cyborg-run', envFile, dir, ...argv].map(shQuote).join(' ');
+  return `rm -f -- "$0"; rmdir -- "\${0%/*}" 2>/dev/null\nexec /bin/sh -c ${words}\n`;
+}
+
+/** osascript получает только путь файла запуска: «quoted form of» с обратной косой чертой логин-оболочка fish разбирает иначе. */
+export function macFileLaunch(launchFile: string): { program: string; args: string[] } {
+  return { program: 'osascript', args: [...MAC_SCRIPT.flatMap((line) => ['-e', line]), '/bin/sh', launchFile] };
+}
+
 export const noTerminalMessage = (): string =>
-  `Не найден эмулятор терминала. Искали в PATH: ${TERMINALS.join(', ')}. Установите один из них: другие эмуляторы плагин не запускает (ядро пускает только программы из манифеста).`;
+  `Не найден эмулятор терминала. Искали в PATH: ${TERMINALS.join(', ')}. Установите один из них (переменная TERMINAL выбирает, какой из них брать первым): другие эмуляторы плагин не запускает, ядро пускает только программы из манифеста.`;
 
 /** Окно подтверждения: текст идёт из данных, которые человек должен увидеть до запуска. */
 export interface RunWarning {
