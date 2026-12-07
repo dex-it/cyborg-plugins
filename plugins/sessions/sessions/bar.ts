@@ -1,16 +1,25 @@
 // Полоса кнопок под терминалом (`cyborg.session-bar`, кратность many): рисует вид `sessions`, кнопки и их нажатие - у поставщиков (`command-buttons`).
 
 import type { PluginContext, Subscription } from '@cyborg-harness/contracts';
-import type { SessionBarItem, SessionBarState } from '@cyborg-plugins/contracts';
+import type { SessionBarDraft, SessionBarExpanded, SessionBarItem, SessionBarState } from '@cyborg-plugins/contracts';
 import { validateSessionId } from './args.ts';
 
 /** Что получает вид: кнопки всех поставщиков по порядку и их сообщения. */
 export interface BarView {
   readonly items: readonly (SessionBarItem & { readonly source: string })[];
   readonly notices: readonly (NonNullable<SessionBarState['notice']> & { readonly source: string })[];
+  /** Кнопку модели есть куда сохранить: у неё будет меню «Сохранить как кнопку…». */
+  readonly saves: boolean;
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** От вида берутся только поля кнопки: сочетание и прочее предложение модели в набор не несёт (FR-12011). */
+function draftOf(value: unknown): SessionBarDraft {
+  const { label, text, submit, description } = (value ?? {}) as Record<string, unknown>;
+  if (typeof label !== 'string' || typeof text !== 'string') throw new Error('Кнопка без подписи или текста');
+  return { label, text, submit: submit === true, ...(typeof description === 'string' && { description }) };
+}
 
 export function registerBar(ctx: PluginContext, changed: () => void): void {
   const providers = () => ctx.contracts.all('cyborg.session-bar', 1);
@@ -59,7 +68,7 @@ export function registerBar(ctx: PluginContext, changed: () => void): void {
         warn(provider.pluginId, error);
       }
     }
-    return { items, notices };
+    return { items, notices, saves: providers().some((p) => typeof p.impl.draft === 'function') };
   });
   const providerOf = (source: unknown, itemId: unknown) => {
     const provider = providers().find((p) => p.pluginId === source);
@@ -73,6 +82,19 @@ export function registerBar(ctx: PluginContext, changed: () => void): void {
   ctx.commands.register('sessions.bar-seen', async (source, itemId) => {
     const found = providerOf(source, itemId);
     if (typeof found.impl.seen === 'function') await found.impl.seen(found.itemId);
+  });
+  // Кнопка модели стоит на той же полосе: подстановки и сохранение в набор - у поставщика, который это умеет.
+  ctx.commands.register('sessions.bar-expand', async (sessionId, text): Promise<SessionBarExpanded> => {
+    const id = idOf(sessionId);
+    if (typeof text !== 'string') throw new Error('Текст кнопки не строка');
+    const provider = providers().find((p) => typeof p.impl.expand === 'function');
+    if (!provider?.impl.expand) return { reason: 'подстановки раскрыть нечем: плагин кнопок-команд не включён' };
+    return provider.impl.expand(id, text);
+  });
+  ctx.commands.register('sessions.bar-draft', async (value) => {
+    const provider = providers().find((p) => typeof p.impl.draft === 'function');
+    if (!provider?.impl.draft) throw new Error('Сохранить кнопку некуда: плагин кнопок-команд не включён');
+    await provider.impl.draft(draftOf(value));
   });
   // Пустая строка - на экране сессии нет.
   ctx.commands.register('sessions.bar-shown', async (value) => {

@@ -117,85 +117,6 @@
   height: 100%;
 }
 
-/* ---------- кнопки, предложенные моделью, под терминалом (фича 12, FR-12008) ---------- */
-
-.command-bar {
-  display: flex;
-  flex: none;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 6px 12px;
-  border-top: 1px solid var(--cy-border);
-  background: var(--cy-surface);
-}
-
-.command-bar[hidden] {
-  display: none;
-}
-
-/* Предложенные идут после заданных заранее (FR-12008), в каком бы порядке полосы ни попали в разметку вкладки. */
-.command-bar.suggested-bar {
-  order: 1;
-}
-
-.command-buttons {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-
-.command-button {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  max-width: 32em;
-  padding: 3px 10px;
-  border: 1px solid var(--cy-border);
-  border-radius: var(--cy-radius);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.command-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.command-button.no-submit {
-  border-style: dashed;
-}
-
-/* Оттенок акцента и маркер ✦ в подписи: различие не держится на одном цвете. */
-.command-button.suggested {
-  background: color-mix(in srgb, var(--cy-accent) 12%, var(--cy-surface));
-  border-color: color-mix(in srgb, var(--cy-accent) 55%, var(--cy-border));
-  color: var(--cy-accent);
-}
-
-.command-button.suggested:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--cy-accent) 24%, var(--cy-surface));
-}
-
-.command-button .reply {
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--cy-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.suggested-bar .command-notice {
-  max-width: 45%;
-  padding-top: 5px;
-  color: var(--cy-danger);
-  font-size: 12px;
-  text-align: right;
-  overflow-wrap: anywhere;
-}
-
 .notice {
   display: flex;
   align-items: center;
@@ -277,6 +198,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  min-width: 0;
 }
 
 .command-button {
@@ -294,6 +216,33 @@
 
 .command-button:disabled {
   color: var(--cy-muted);
+}
+
+/* Кнопки модели (FR-12008): оттенок акцента и маркер ✦ в подписи - различие не держится на одном цвете. Реплика видна второй строкой. */
+.command-button.suggested {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 32em;
+  background: color-mix(in srgb, var(--cy-accent) 12%, var(--cy-surface));
+  border-color: color-mix(in srgb, var(--cy-accent) 55%, var(--cy-border));
+  color: var(--cy-accent);
+}
+
+.command-button.suggested:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--cy-accent) 24%, var(--cy-surface));
+}
+
+.command-button.suggested:disabled {
+  opacity: 0.5;
+}
+
+.command-button .reply {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--cy-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .command-separator {

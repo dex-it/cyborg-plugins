@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BarView } from '../bar.ts';
 import { commandBars, type BarMenu } from '../ui/command-bar.ts';
+import { NO_OFFER } from '../ui/suggested.ts';
 import { FakeElement, until, withDocument } from './dom.ts';
 
 const view: BarView = {
@@ -11,6 +12,7 @@ const view: BarView = {
     { source: 'command-buttons', id: 'gear', label: '⚙', title: 'Кнопки…', submit: true, always: true },
   ],
   notices: [{ source: 'command-buttons', text: 'Сессия добавила кнопку «Мердж»', actions: [{ id: 'undo', label: 'Отменить' }] }],
+  saves: false,
 };
 
 test('меню кнопки, «новая» и «Отменить»: выбор уходит поставщику своей кнопки и своей сессии', async () => {
@@ -27,7 +29,7 @@ test('меню кнопки, «новая» и «Отменить»: выбор 
         calls.push([command, ...args]);
         return command === 'sessions.bar' ? view : undefined;
       },
-      () => ({ body: body as unknown as HTMLElement, sessionId: 's1', exited: false, fit: () => undefined, focus: () => undefined }),
+      () => ({ body: body as unknown as HTMLElement, sessionId: 's1', exited: false, model: { offer: () => NO_OFFER, exited: () => false, write: async () => undefined }, fit: () => undefined, focus: () => undefined }),
       () => true,
       menu,
     );

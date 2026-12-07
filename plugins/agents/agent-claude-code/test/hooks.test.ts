@@ -125,7 +125,7 @@ describe('hookSettings', () => {
     }
   });
 
-  it('хуки на шесть событий, инструменты с matcher *, команда дописывает JSON в файл сессии; разрешён только сервер cyborg', () => {
+  it('хуки на шесть событий, инструменты с matcher *, команда дописывает JSON в файл сессии; без вопроса - только два инструмента поимённо', () => {
     const settings = hookSettings();
     assert.deepEqual(Object.keys(settings.hooks), ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'Notification']);
     for (const [name, entries] of Object.entries(settings.hooks)) {
@@ -133,6 +133,21 @@ describe('hookSettings', () => {
       assert.deepEqual(entry?.hooks, [{ type: 'command', command: '{ cat; echo; } >> "$CYBORG_EVENTS" || true' }], name);
       assert.equal(entry?.matcher, name.startsWith('PostToolUse') ? '*' : undefined, name);
     }
-    assert.deepEqual(settings.permissions, { allow: ['mcp__cyborg'], ask: ['mcp__cyborg__close_passport_item', 'mcp__cyborg__add_button', 'mcp__cyborg__update_button', 'mcp__cyborg__disable_button'] });
+    assert.deepEqual(settings.permissions, { allow: ['mcp__cyborg__set_task', 'mcp__cyborg__suggest_actions'], ask: ['mcp__cyborg__close_passport_item', 'mcp__cyborg__add_button', 'mcp__cyborg__update_button', 'mcp__cyborg__disable_button'] });
+  });
+
+  it('новый или неизвестный инструмент сервера cyborg без вопроса не работает; у демона SSH-хоста список тот же', async () => {
+    const { allow } = hookSettings().permissions;
+    // Правила Claude Code для MCP: `mcp__<сервер>` и `mcp__<сервер>__*` разрешают всё, полное имя - один инструмент.
+    const allowed = (tool: string) => allow.some((rule) => rule === 'mcp__cyborg' || rule === 'mcp__cyborg__*' || rule === `mcp__cyborg__${tool}`);
+    assert.ok(allowed('suggest_actions') && allowed('set_task'));
+    for (const tool of ['brand_new_tool', 'open_session', 'send_to_session', 'close_session', 'report_done', 'spawn_agent', 'close_agent', 'list_sessions', 'list_buttons', 'report_passport', 'list_passport_items']) {
+      assert.equal(allowed(tool), false, tool);
+    }
+    for (const rule of allow) assert.match(rule, /^mcp__cyborg__[a-z_]+$/, 'ни целого сервера, ни маски');
+    // Адресом, а не статическим import: исходники демона проверяются типами своей сборки.
+    const remote = new URL('../../../../companions/agentd/src/main/claude-args.ts', import.meta.url).href;
+    const { REMOTE_AUTO_ALLOWED } = (await import(remote)) as { REMOTE_AUTO_ALLOWED: string[] };
+    assert.deepEqual(REMOTE_AUTO_ALLOWED, allow);
   });
 });

@@ -31,6 +31,8 @@
     "sessions.bar-press": { "args": ["string", "string", "string"] },
     "sessions.bar-shown": { "args": ["string"] },
     "sessions.bar-seen": { "args": ["string", "string"] },
+    "sessions.bar-expand": { "args": ["string", "string"] },
+    "sessions.bar-draft": { "args": ["record"] },
     "sessions.history.list": { "args": ["string"] },
     "sessions.history.delete": { "args": ["string", "string", "array", "string"] },
     "sessions.history.favorite": { "args": ["string", "string", "boolean"] },

@@ -4,7 +4,7 @@
 // Сессии правят кнопки инструментами `cyborg.agent-tool`; что записано, видно у полосы вызвавшей сессии с «Отменить».
 
 import type { PluginContext, PluginModule, Remote } from '@cyborg-harness/contracts';
-import type { GitV11, ProjectsV11, SessionsV12 } from '@cyborg-plugins/contracts';
+import type { GitV11, ProjectsV11, SessionBarDraft, SessionsV12 } from '@cyborg-plugins/contracts';
 import { buttonAgentTool } from './agent-tools.ts';
 import { CommandBar, freshKey, type WindowRequest } from './bar.ts';
 import type { CommandsConfig } from './commands.ts';
@@ -213,10 +213,12 @@ const plugin: PluginModule = {
       if (shown !== null) await press(shown, String(label));
     });
 
-    ctx.contracts.provide('cyborg.session-bar', '1.1', {
+    ctx.contracts.provide('cyborg.session-bar', '1.2', {
       state: async (sessionId) => bar.state(sessionId),
       press,
       seen: async (itemId: string) => bar.seen(freshKey('bar', itemId)),
+      expand: (sessionId: string, text: string) => bar.expand(sessionId, text),
+      draft: async (button: SessionBarDraft) => bar.draft(button),
       async shown(sessionId) {
         if (sessionId === shown) return;
         shown = sessionId;

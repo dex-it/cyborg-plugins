@@ -11,7 +11,7 @@ import { AppSelection, ShiftTap } from './shift-tap.ts';
 import { SideDialog } from './side-dialog.ts';
 import type { SideAnswer } from '../side-question.ts';
 import { remoteTab } from './remote-paste.ts';
-import { createSuggestedBar, NO_OFFER, type Offer, type SuggestedBar } from './suggested.ts';
+import { NO_OFFER, type Offer } from './suggested.ts';
 import { bindTabDrag, bindTablist, markTab, selectTab } from './tabs.ts';
 import type { TermFacade, TermFactory } from './term-facade.ts';
 import { DecModes } from './term-modes.ts';
@@ -19,7 +19,7 @@ import { applyOrder, ViewMemory } from './view-memory.ts';
 
 // Вид «Сессии»: полоса вкладок и терминалы. Вкладки, состояние и метки - у главной части (`sessions.tabs`), вид ничего не хранит, кроме памяти вида
 // (размер шрифта, порядок вкладок, режимы терминала) и перечитывает вкладки по толчку канала. Вывод идёт из ядра прямо в терминал по билету `pty.share()`,
-// мимо хоста плагина; ввод и размер вид отправляет в тот же терминал. Диалоги - слой ядра (вместо alert и confirm окна ai-cyborg). Под терминалом - кнопки модели (suggested.ts).
+// мимо хоста плагина; ввод и размер вид отправляет в тот же терминал. Диалоги - слой ядра (вместо alert и confirm окна ai-cyborg). Под терминалом - полоса кнопок (command-bar.ts) вместе с кнопками модели (suggested.ts).
 
 const SESSION_COLORS = ['#d97757', '#3b82f6', '#10b981', '#a855f7', '#f59e0b', '#ec4899', '#14b8a6', '#6366f1'];
 /** Цвет вкладки по документу: тот же у одной вкладки в любом запуске, у соседних разный. */
@@ -68,7 +68,6 @@ interface Pane {
   readonly body: HTMLElement;
   readonly host: HTMLElement;
   readonly notice: HTMLElement;
-  readonly suggested: SuggestedBar;
   term: TermFacade | undefined;
   uiTerm: UiTerminal | undefined;
   /** Сессия, к чьему терминалу вид подключён. */
@@ -130,7 +129,18 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       const pane = active === null ? undefined : panes.get(active);
       const sessionId = pane?.info.sessionId;
       if (!pane || !sessionId) return undefined;
-      return { body: pane.body, sessionId, exited: pane.info.state === 'exited' || pane.exitCode !== undefined, fit: () => pane.term?.fit(), focus: () => pane.term?.focus() };
+      return {
+        body: pane.body,
+        sessionId,
+        exited: pane.info.state === 'exited' || pane.exitCode !== undefined,
+        model: {
+          offer: () => offers.get(sessionId) ?? NO_OFFER,
+          exited: () => pane.info.state === 'exited' || !pane.uiTerm,
+          write: (data) => pane.uiTerm?.write(data) ?? Promise.reject(new Error('терминал сессии не открыт')),
+        },
+        fit: () => pane.term?.fit(),
+        focus: () => pane.term?.focus(),
+      };
     },
     () => ctx.visible,
     (items, at) => ctx.dialogs.show({ kind: 'menu', items: items.map((i) => ({ id: i.id, label: i.label })), at }),
@@ -191,18 +201,10 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     const host = el('div', { className: 'term-host' });
     const notice = el('div', { className: 'notice' });
     notice.hidden = true;
-    const suggested = createSuggestedBar({
-      exited: () => pane.info.state === 'exited' || !pane.uiTerm,
-      write: (data) => pane.uiTerm?.write(data) ?? Promise.reject(new Error('терминал сессии не открыт')),
-      focus: () => pane.term?.focus(),
-      layout: () => {
-        if (pane.doc === active) pane.term?.fit();
-      },
-    });
-    body.append(host, suggested.element, notice);
+    body.append(host, notice);
     body.style.setProperty('--session', sessionColor(info.doc));
     stage.append(body);
-    const pane: Pane = { doc: info.doc, info, tab, label, back, body, host, notice, suggested, term: undefined, uiTerm: undefined, attached: null, attaching: false, modes: new DecModes(), modesTimer: undefined, subscriptions: [], exitCode: undefined, tap: new ShiftTap(), appSelection: new AppSelection(), side: undefined };
+    const pane: Pane = { doc: info.doc, info, tab, label, back, body, host, notice, term: undefined, uiTerm: undefined, attached: null, attaching: false, modes: new DecModes(), modesTimer: undefined, subscriptions: [], exitCode: undefined, tap: new ShiftTap(), appSelection: new AppSelection(), side: undefined };
     bindSideQuestion(pane);
     tab.addEventListener('click', () => select(pane.doc));
     back.addEventListener('click', (event) => {
@@ -231,13 +233,10 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
   }
 
   // ---------- кнопки модели ----------
-  function showOffer(pane: Pane): void {
-    pane.suggested.show((pane.info.sessionId === null ? undefined : offers.get(pane.info.sessionId)) ?? NO_OFFER);
-  }
-
+  /** Полоса есть только у активной вкладки: остальные перерисует выбор. */
   function receiveOffer(sessionId: string, offer: Offer): void {
     offers.set(sessionId, offer);
-    for (const pane of panes.values()) if (pane.info.sessionId === sessionId) showOffer(pane);
+    bars.refresh();
   }
 
   /** Вид открылся позже кнопок (перезагрузка окна): спрашивает их; толчок, пришедший раньше ответа, новее. */
@@ -362,7 +361,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       pane.uiTerm = uiTerm;
       pane.attached = opened.sessionId;
       term.open(pane.host);
-      showOffer(pane);
+      bars.refresh();
       void askOffer(opened.sessionId);
       // Режимы терминала, включённые до начала хвоста (Claude включает их один раз), возвращаются перед хвостом: иначе после перезагрузки окна вставка и мышь не работают.
       const modes = new DecModes();
@@ -432,7 +431,6 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       pane.term?.dispose();
       pane.tab.remove();
       pane.body.remove();
-      pane.suggested.dispose();
       if (pane.info.sessionId !== null) offers.delete(pane.info.sessionId);
       panes.delete(doc);
     }
@@ -460,7 +458,6 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     memory.setOrder(order);
     for (const pane of panes.values()) {
       showNotice(pane);
-      showOffer(pane);
       void attach(pane);
     }
     if (active === null || !panes.has(active)) select(order[order.length - 1] ?? null);
@@ -552,6 +549,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       pushed.dispose();
       themed.dispose();
       visible.dispose();
+      bars.dispose();
       resized?.disconnect();
       root.removeEventListener('wheel', onWheel, { capture: true });
       for (const pane of panes.values()) {
@@ -560,7 +558,6 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
         pane.side?.dispose();
         detach(pane);
         pane.term?.dispose();
-        pane.suggested.dispose();
       }
       panes.clear();
       root.replaceChildren();
