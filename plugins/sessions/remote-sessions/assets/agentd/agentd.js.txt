@@ -1003,15 +1003,15 @@ function hostMcp(value, home2, pathEnv) {
 }
 
 // companions/agentd/src/main/session-state.ts
-var HOOK_COMMAND = '{ cat; echo; } >> "$CYBORG_EVENTS"';
-var HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop", "Notification"];
+var HOOK_COMMAND = '{ cat; echo; } >> "$CYBORG_EVENTS" || true';
+var HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "SubagentStop", "Stop", "Notification"];
 var isToolEvent = (name) => name === "PostToolUse" || name === "PostToolUseFailure";
 function hookSettings() {
   return {
     hooks: Object.fromEntries(
       HOOK_EVENTS.map((event) => [
         event,
-        [{ ...isToolEvent(event) ? { matcher: "*" } : {}, hooks: [{ type: "command", command: HOOK_COMMAND }] }]
+        [{ ...isToolEvent(event) || event === "PreToolUse" ? { matcher: "*" } : {}, hooks: [{ type: "command", command: HOOK_COMMAND }] }]
       ])
     )
   };

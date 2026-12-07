@@ -189,7 +189,7 @@ test('FR-15005, FR-15006: list_sessions - вкладки проекта с со�
   assert.ok(other.sessionId && foreign);
 });
 
-test('S19, FR-15007, FR-15008: send_to_session отказывает, пока сессия запускается или стоит на вопросе; работающей - в очередь до конца хода; ждущей - вставкой и Enter', async () => {
+test('S19, FR-15007, FR-15008: send_to_session отказывает, пока сессия запускается или стоит на вопросе; во время вызова инструмента - в очередь, после него - вставкой и Enter посреди хода', async () => {
   await using r = await rig();
   const parent = await human(r);
   await r.sessions.create({ cwd: r.repoA, addDirs: [r.repoB] });
@@ -200,14 +200,15 @@ test('S19, FR-15007, FR-15008: send_to_session отказывает, пока с
   assert.equal(starting.isError, true);
   assert.match(starting.text, /ещё запускается/);
   await working(r, peer);
-  // Работает: в очередь Cyborg.
+  // Идёт вызов инструмента: в очередь Cyborg.
+  await r.hook(peer, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 't1' });
   const queued = await send(2, 'первое\r\nвторое');
   assert.equal(queued.isError, false);
   assert.match(queued.text, /в очереди Cyborg/);
   assert.deepEqual(JSON.parse((await parent.mcp.tool('list_sessions')).text).find((p: any) => p.id === 2).queued, 1);
-  assert.deepEqual(peer.writes, [], 'в работающую вкладку ничего не пишется');
-  // Ход закончился: после тишины в 2 с сообщение уходит вставкой и Enter отдельной записью.
-  await r.hook(peer, { hook_event_name: 'Stop' });
+  assert.deepEqual(peer.writes, [], 'пока идёт вызов, во вкладку ничего не пишется');
+  // Вызов закончился: сообщение уходит вставкой и Enter отдельной записью, не дожидаясь конца хода.
+  await r.hook(peer, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 't1' });
   await until('сообщение доставлено', () => peer.writes.length === 2, 6000);
   assert.deepEqual(peer.writes, ['\x1b[200~первое\nвторое\x1b[201~', '\r']);
   // Новый запрос человека запускает ход; на вопросе сессии ей не пишут и не ставят в очередь.
@@ -298,6 +299,8 @@ test('FR-15010: report_done дочерней идёт открывшей сес�
   const child = r.last();
   await working(r, child);
   const childMcp = await mcpOf(child);
+  // У открывшей идёт вызов инструмента: итог ждёт его конца.
+  await r.hook(parent.proc, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'p1' });
   const bad = await childMcp.tool('report_done', { status: 'готово', summary: 'x' });
   assert.equal(bad.isError, true);
   assert.match(bad.text, /status/);
@@ -307,9 +310,9 @@ test('FR-15010: report_done дочерней идёт открывшей сес�
   const again = await childMcp.tool('report_done', { status: 'ok', summary: 'ещё' });
   assert.equal(again.isError, true);
   assert.match(again.text, /уже отправлен/);
-  // Родитель работает: итог ждёт конца хода и тишины, потом приходит вставкой.
+  // Идёт вызов: итог ждёт, после вызова приходит вставкой.
   assert.deepEqual(parent.proc.writes, []);
-  await r.hook(parent.proc, { hook_event_name: 'Stop' });
+  await r.hook(parent.proc, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 'p1' });
   await until('итог доставлен родителю', () => parent.proc.writes.length === 2, 6000);
   assert.deepEqual(parent.proc.writes, ['\x1b[200~Итог сессии CC2: ok\nветка: feat-x\nPR: https://example.com/pr/1\n\nсделано\x1b[201~', '\r']);
   // Новый круг: запрос человека дочерней.

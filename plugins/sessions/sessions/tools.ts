@@ -34,6 +34,11 @@ export interface PeerInfo {
   /** Из set_task. */
   ref?: string;
   summary?: string;
+  /** Название разговора из журнала агента. */
+  title?: string;
+  /** Первый запрос - обычно постановка задачи - и последний. */
+  task?: string;
+  lastPrompt?: string;
   /** Сообщений в очереди сессии. */
   queued: number;
   /** Только у удалённой вкладки (remote-sessions). */
@@ -43,7 +48,7 @@ export interface PeerInfo {
   parent?: number;
 }
 
-export type SayResult = 'sent' | 'queued';
+export type SayResult = 'sent' | 'sent-working' | 'queued';
 
 export type SessionKind = 'local' | 'remote';
 
@@ -232,13 +237,14 @@ function localTools(dirs: readonly string[], choices?: ModelChoices): McpTool[] 
     {
       name: LIST_SESSIONS_TOOL,
       description:
-        'Открытые вкладки Cyborg в проекте этой сессии, включая её саму (self: true): номер, подпись вкладки, каталог запуска и текущий, состояние и хвост последнего ответа. ' +
+        'Открытые вкладки Cyborg в проекте этой сессии, включая её саму (self: true): номер, подпись вкладки, чем занята, каталог запуска и текущий, состояние и хвост последнего ответа. ' +
+        'title - название разговора, task - первый запрос (обычно постановка задачи), last_request - последний запрос, если он другой; оба до 300 знаков. ' +
         'state: starting - запускается или ждёт подтверждения доверия к каталогу; working - работает, в том числе ждёт своих фоновых задач; ' +
         'waiting - ход завершён, ждёт сообщения; asking - стоит на вопросе, разрешении или лимите и ждёт человека (причина в reason); exited - процесс завершился (код в exit_code), вкладка открыта, закрывает её close_session. ' +
-        'queued - сколько сообщений send_to_session ждут конца её хода. У удалённой сессии есть host, а cwd - путь на хосте. ' +
+        'queued - сколько сообщений send_to_session ждут в очереди Cyborg. У удалённой сессии есть host, а cwd - путь на хосте. ' +
         'parent - номер сессии, открывшей эту инструментом; child: true - твоя дочерняя, её закрываешь ты. ' +
         'ref и summary - номер задачи и что делает, со слов самой сессии (set_task). ' +
-        'detail: brief - только номер, состояние и номер задачи: хватает, чтобы найти нужную сессию; full (по умолчанию) - всё, включая summary, каталоги и хвост ответа.',
+        'detail: brief - только номер, состояние и номер задачи (без него - название разговора): хватает, чтобы найти нужную сессию; full (по умолчанию) - всё, включая summary, запросы, каталоги и хвост ответа.',
       inputSchema: {
         type: 'object',
         properties: { detail: { type: 'string', enum: ['brief', 'full'], description: 'brief - коротко, full - подробно (по умолчанию).' } },
@@ -249,7 +255,8 @@ function localTools(dirs: readonly string[], choices?: ModelChoices): McpTool[] 
       name: SEND_TO_SESSION_TOOL,
       description:
         'Отправляет сообщение в другую открытую вкладку проекта - как если бы человек набрал его там и нажал Enter. ' +
-        'Работающей сессии (working) Cyborg отдаст его, когда она закончит ход; сессиям в starting и asking не отправляет, иначе текст ушёл бы в её диалог, в exited - некому. ' +
+        'Работающей сессии (working) Cyborg отдаёт его сразу, а Claude Code передаёт модели после текущего вызова инструмента, внутри того же хода; пока идёт вызов инструмента, сообщение ждёт его конца в очереди Cyborg, иначе Enter мог бы попасть в запрос разрешения. ' +
+        'Удалённой работающей сессии - когда она закончит ход. Сессиям в starting и asking не отправляет, иначе текст ушёл бы в её диалог, в exited - некому. ' +
         'Сообщение - обычный текст: слэш-команды и ввод с «!» или «#» не принимаются. ' +
         'Получатель не знает отправителя: если нужен ответ, назови в сообщении свой номер из list_sessions и попроси ответить через send_to_session. ' +
         'Если человек в этот момент набирает текст в той вкладке, сообщение допишется к его вводу.',
@@ -487,7 +494,7 @@ export function describePeers(peers: readonly PeerInfo[], caller: number, detail
         ...(p.host ? { host: p.host } : {}),
         ...(p.parent === caller ? { child: true } : {}),
         state: p.state,
-        ...(p.ref ? { ref: p.ref } : {}),
+        ...(p.ref ? { ref: p.ref } : p.title ? { title: p.title } : {}),
       })),
     );
   }
@@ -500,6 +507,9 @@ export function describePeers(peers: readonly PeerInfo[], caller: number, detail
       ...(p.parent !== undefined ? { parent: p.parent, ...(p.parent === caller ? { child: true } : {}) } : {}),
       ...(p.ref ? { ref: p.ref } : {}),
       ...(p.summary ? { summary: p.summary } : {}),
+      ...(p.title ? { title: p.title } : {}),
+      ...(p.task ? { task: p.task } : {}),
+      ...(p.lastPrompt && p.lastPrompt !== p.task ? { last_request: p.lastPrompt } : {}),
       repo: p.dirs[0],
       cwd: p.cwd,
       state: p.state,
@@ -604,13 +614,17 @@ export function createSessionTools(
         if (typeof valid === 'string') throw new Error(valid);
         if (!sessions.setTask) throw new Error(`инструмент ${name} недоступен этой сессии`);
         sessions.setTask(caller, valid);
-        return 'Задача объявлена: соседние сессии видят её в list_sessions.';
+        return valid.ref ? `Задача ${valid.ref} названа соседним сессиям.` : 'Задача названа соседним сессиям.';
       }
       if (name === SEND_TO_SESSION_TOOL) {
         const valid = validateSend(value, peers, caller);
         if (typeof valid === 'string') throw new Error(valid);
         const result = await sessions.say(valid.id, valid.message);
-        return result === 'queued' ? `Сессия ${String(valid.id)} работает: сообщение в очереди Cyborg и уйдёт, когда она закончит ход.` : `Сообщение отправлено сессии ${String(valid.id)}.`;
+        if (result === 'sent-working') return `Сообщение отправлено сессии ${String(valid.id)}: она работает, Claude Code передаст его после текущего вызова инструмента.`;
+        if (result === 'sent') return `Сообщение отправлено сессии ${String(valid.id)}.`;
+        return peers.find((p) => p.id === valid.id)?.host
+          ? `Сессия ${String(valid.id)} работает: сообщение в очереди Cyborg и уйдёт, когда она закончит ход.`
+          : `Сообщение сессии ${String(valid.id)} в очереди Cyborg: уйдёт, как только она примет ввод.`;
       }
       if (name === CLOSE_SESSION_TOOL) {
         const valid = validateClose(value, peers, caller);

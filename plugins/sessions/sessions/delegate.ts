@@ -102,6 +102,11 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       tokens.revoke(sessionId);
       sideQuestions.drop(sessionId);
     },
+    // Команда агента, а не контракт: у `cyborg.agent` названия разговора нет. Нет команды - сведений нет.
+    journal: async (agent, cwd, resumeId) => {
+      const found = await ctx.commands.run(`${agent}.history.facts`, cwd, resumeId);
+      return typeof found === 'object' && found !== null ? (found as { title?: string; task?: string }) : undefined;
+    },
   });
 
   // Удалённая часть - команды плагина remote-sessions (callers: plugins). Нет плагина или проекта - хостов нет, spawn_agent и close_agent не отдаются.
@@ -281,6 +286,8 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     lineageOf: (parent) => delegation.lineageOf(parent),
     attach: (tab, lineage: Lineage, adopted) => void delegation.attach(tab, lineage, adopted),
     event: (tab: Tab, e: AgentEvent) => delegation.event(tab, e),
+    useInput: (sessionId, ask) => delegation.useInput(sessionId, ask),
+    input: (sessionId, accepts) => delegation.input(sessionId, accepts),
     ended: (sessionId) => delegation.forget(sessionId),
     exited: (sessionId, code) => delegation.exited(sessionId, code),
     // Крестик вкладки (FR-17012): удалённая сессия завершается на хосте, клоны убираются; обрыв ssh сюда не приходит - вкладка остаётся в реестре.

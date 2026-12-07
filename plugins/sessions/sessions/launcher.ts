@@ -53,6 +53,10 @@ export interface LauncherHooks {
   attach(tab: Tab, lineage: Lineage, adopted: boolean): void;
   /** Событие агента сессии. */
   event(tab: Tab, e: AgentEvent): void;
+  /** Поставщик сессии отвечает, примет ли она ввод (cyborg.agent 1.2): `ask` спрашивает его сейчас. */
+  useInput?(sessionId: string, ask: () => Promise<boolean>): void;
+  /** `onInput` поставщика сессии. */
+  input?(sessionId: string, accepts: boolean): void;
   /** Запуск не удался: токен отозван, очередь снята. */
   ended(sessionId: string): void;
   /** Процесс вышел: вкладка остаётся (или уже убрана), токен отозван. */
@@ -234,6 +238,13 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
       name = facts.id;
       const provider = agentOf();
       if (over || !provider || !facts.capabilities.events) return;
+      const { acceptsInput, onInput } = provider.impl;
+      let input: Promise<{ dispose(): unknown }> | undefined;
+      if (facts.capabilities.input && acceptsInput && onInput && hooks?.useInput) {
+        hooks.useInput(sessionId, () => acceptsInput(sessionId));
+        input = Promise.resolve(onInput(sessionId, (accepts) => hooks.input?.(sessionId, accepts)));
+        input.catch((error: unknown) => ctx.log(`${facts.id} ${sessionId}: признак ввода - ${String(error)}`, 'warn'));
+      }
       const watch = provider.impl.watch(sessionId, (e) => {
         ctx.log(`${facts.id} ${sessionId}: ${describe(e)}`);
         hooks?.event(tab, e);
@@ -245,7 +256,10 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
           void ctx.documents.save(tab.doc, { data: dataOf({ ...saved, resumeId }) }).catch(() => undefined);
         }
       });
-      unwatch = () => void watch.then((w) => w.dispose());
+      unwatch = () => {
+        void watch.then((w) => w.dispose());
+        void input?.then((s) => s.dispose()).catch(() => undefined);
+      };
     };
   }
 
