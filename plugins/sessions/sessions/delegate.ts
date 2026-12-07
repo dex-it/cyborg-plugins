@@ -179,14 +179,15 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       const mine = await own.tools(caller);
       // Сессии нет (вышла, токен ещё жив до отзыва) - никаких инструментов.
       if (mine.length === 0) return [];
-      const vendors = await collectTools(sources(), OWN_TOOLS, (m) => ctx.log(m));
+      const sessionId = delegation.sessionOf(caller);
+      const vendors = await collectTools(sources(), OWN_TOOLS, (m) => ctx.log(m), sessionId === undefined ? undefined : { sessionId });
       return [...mine, ...[...vendors.values()].map(({ spec }) => ({ name: spec.name, description: spec.description, inputSchema: spec.inputSchema }))];
     },
     async call(caller, name, value) {
       if (OWN_TOOLS.includes(name)) return own.call(caller, name, value);
       const sessionId = delegation.sessionOf(caller);
       if (sessionId === undefined) throw new Error('сессия завершена');
-      const tool = (await collectTools(sources(), OWN_TOOLS, (m) => ctx.log(m))).get(name);
+      const tool = (await collectTools(sources(), OWN_TOOLS, (m) => ctx.log(m), { sessionId })).get(name);
       if (!tool) throw new Error(`инструмента ${name} нет`);
       const answer = await tool.source.impl.call(name, value, { sessionId });
       const actions = readActions(answer.actions);

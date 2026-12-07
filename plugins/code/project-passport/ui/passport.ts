@@ -20,6 +20,10 @@ interface Capability {
 }
 interface View {
   readonly projectId: string;
+  readonly probing: boolean;
+  readonly agentUnavailable: string | null;
+  readonly probeNote: string | null;
+  readonly fixSession: string | null;
   readonly repos: readonly { readonly repo: string; readonly pointerOk: boolean | null }[];
   readonly mainRepo: string | null;
   readonly capabilities: readonly Capability[];
@@ -100,6 +104,16 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   const refresh = (): Promise<void> => request('project-passport.view', projectId);
   const act = (action: Record<string, unknown>): void => void request('project-passport.act', projectId, action);
 
+  /** Вкладку открывает главная часть; окно закрывается, чтобы сессию было видно. Отказ остаётся в окне. */
+  async function start(command: string, ...args: unknown[]): Promise<void> {
+    try {
+      await ctx.commands.run(command, projectId, ...args);
+      if (!disposed) await ctx.modal?.close(null);
+    } catch (e) {
+      if (!disposed) show(messageOf(e));
+    }
+  }
+
   function row(cap: Capability, current: View): Node {
     const several = current.repos.length > 1;
     const key = `${cap.id}:${cap.repo}`;
@@ -118,6 +132,11 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     }
     const actions = el('div', 'passport-actions');
     const on = { capability: cap.id, repo: cap.repo };
+    if (cap.gap && !cap.notNeeded) {
+      const fix = button(`fix:${key}`, 'Исправить', () => void start('project-passport.fix', cap.id, cap.repo), current.agentUnavailable);
+      if (current.fixSession !== null && !current.agentUnavailable) fix.title = 'Перейти к сессии настройки паспорта';
+      actions.append(fix);
+    }
     if (cap.hasApprox && cap.fileReasons.includes('approx')) actions.append(button(`approx:${key}`, 'Подтвердить черновик', () => act({ op: 'confirmApprox', ...on })));
     if (cap.probe?.outcome === 'found' && cap.semantic && !cap.probe.confirmed && !cap.notNeeded) {
       actions.append(button(`confirm:${key}`, 'Подтвердить', () => act({ op: 'confirmAnswer', ...on })), button(`reject:${key}`, 'Не то', () => act({ op: 'rejectAnswer', ...on })));
@@ -139,10 +158,11 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     const current = view;
     body.replaceChildren();
     if (!current) return;
-    note.textContent = current.problems.join(' ');
-    note.hidden = current.problems.length === 0;
+    const notes = [...current.problems, ...(current.probeNote ? [current.probeNote] : []), ...(current.agentUnavailable ? [current.agentUnavailable] : [])];
+    note.textContent = notes.join(' ');
+    note.hidden = notes.length === 0;
+    const head = el('div', 'passport-head');
     if (current.repos.length > 1) {
-      const head = el('div', 'passport-head');
       const label = el('label', '', 'Главный репозиторий: ');
       const select = el('select');
       select.id = 'main';
@@ -165,8 +185,12 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
         need.id = 'need-main';
         head.append(need);
       }
-      body.append(head);
     }
+    const probeOff = current.probing ? 'Проба идёт…' : (current.agentUnavailable ?? (current.mainRepo ? null : 'Отметьте главный репозиторий'));
+    const probe = button('probe', current.probing ? 'Проба идёт…' : 'Проверить агентом', () => void start('project-passport.probe'), probeOff);
+    probe.setAttribute('variant', 'primary');
+    head.append(probe);
+    body.append(head);
     for (const [group, title] of GROUPS) {
       const section = el('section', 'passport-group');
       section.append(el('h3', '', title));

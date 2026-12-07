@@ -35,7 +35,7 @@ description: "Какой функционал ai-cyborg в какой плаги
 | `viewer` | code | Просмотр, сравнение с HEAD, запуск файла в системном терминале (фича 18), правка Markdown (фича 16) | `run-file`, `run-approvals`, `run-terminal`, `md-viewer`, Monaco |
 | `git` | code | Ветка, статус, смена ветки, содержимое HEAD | `git`, `branch-name` |
 | `search` | code | Поиск файла, строки, среди изменений | `search-run`, `search-args`, `git-search` |
-| `project-passport` | code | Паспорт проекта (фича 20, после якоря): проверка файлов, точка у проекта, окно | `passport`, `passport-dialog` |
+| `project-passport` | code | Паспорт проекта (фича 20, после якоря): проверка файлов, точка у проекта, окно, проба агентом и сессия исправления | `passport`, `passport-dialog` |
 | `trackers` | trackers | GitHub, GitLab, Jira: задачи, MR, «Статус» | `trackers`, `mrs`, `jira`, `task-details` |
 | `trackers-http` | trackers | Трекер через HTTP API | пилот ядра |
 | `claude-extensions` | extensions | Магазины плагинов Claude Code, скиллы, MCP | `extensions*`, `hubs` |

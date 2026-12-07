@@ -76,6 +76,8 @@ needs: [claude]
 
 Окружение: ядро передаёт процессу только PATH, HOME, USER, SHELL, TERM, TMPDIR, локаль и переменные, названные в правиле. Поэтому `CLAUDE*` (`CLAUDECODE`, `CLAUDE_CODE_*`, `CLAUDE_EFFORT`, ...), `CYBORG_CWD`, `CYBORG_MCP`, `CYBORG_PLUGIN` и прочее окружение приложения или родительской сессии до `claude` не доходят, а в запуске есть только `CYBORG_EVENTS`, `CYBORG_SETTINGS` и (с инструментами плагинов) `CYBORG_MCP_TOKEN`. Токен MCP - в окружении процесса, не в файле и не в командной строке.
 
+В настройках сессии инструменты сервера `cyborg` разрешены без вопроса, кроме `close_passport_item`: он пишет в репозиторий, и его подтверждает человек (`project-passport`).
+
 Флаги, ослабляющие режим разрешений (`--dangerously-skip-permissions`, `--permission-mode`, `--allowedTools`, `--allowed-tools`, `--disallowedTools`, `--tools`), плагин в запуск не кладёт; их запрет в хвосте argv несёт правило `pty` потребителя (`sessions`, M-03): у правила `launch` поля `deny` нет.
 
 ## Настройки

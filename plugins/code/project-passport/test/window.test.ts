@@ -160,6 +160,58 @@ describe('окно паспорта', () => {
     });
   });
 
+  it('кнопки агента: без sessions отключены с причиной, проверка файлов и подтверждения работают', async () => {
+    await using f = await fixture();
+    const repo = f.dirs[0] as string;
+    await withDocument(async () => {
+      const { root, view } = await open(f.kernel);
+      const probe = await until(() => root.findAll((e) => e.id === 'probe')[0], 'кнопка пробы');
+      assert.equal(probe.disabled, true);
+      assert.equal(root.find(`fix:why:${repo}`).disabled, true);
+      assert.equal(text(root, 'note'), 'Нет плагина sessions: проба и исправление недоступны');
+      assert.equal(root.find(`not-needed:why:${repo}`).disabled, false);
+      view.dispose();
+    });
+  });
+
+  it('«Проверить агентом» и «Исправить» зовут главную часть и закрывают окно; отказ остаётся в окне', async () => {
+    await using f = await fixture();
+    const repo = f.dirs[0] as string;
+    const calls: unknown[][] = [];
+    const closed: unknown[] = [];
+    await withDocument(async () => {
+      const { mount } = await import('../ui/passport.ts');
+      const root = new FakeElement('div');
+      const base = (await f.kernel.run('project-passport.view', 'p')) as Record<string, unknown>;
+      let fail = true;
+      const ctx = {
+        commands: {
+          run: async (command: string, ...args: unknown[]) => {
+            if (command === 'project-passport.view') return { ...base, agentUnavailable: null, fixSession: 's1' };
+            calls.push([command, ...args]);
+            if (fail) throw new Error('Проба идёт');
+            return 's2';
+          },
+        },
+        channel: { onMessage: () => ({ dispose() {} }) },
+        modal: { data: { projectId: 'p' }, close: async (result: unknown) => void closed.push(result) },
+      } as unknown as UiContext;
+      const view = mount(asRoot(root), ctx);
+      const probe = await until(() => root.findAll((e) => e.id === 'probe')[0], 'кнопка пробы');
+      assert.equal(probe.disabled, false);
+      probe.fire('click');
+      await until(() => text(root, 'error') === 'Проба идёт', 'отказ показан');
+      assert.deepEqual(closed, []);
+      fail = false;
+      const fix = root.find(`fix:why:${repo}`);
+      assert.equal((fix as unknown as { title: string }).title, 'Перейти к сессии настройки паспорта');
+      fix.fire('click');
+      await until(() => closed.length === 1, 'окно закрыто');
+      assert.deepEqual(calls, [['project-passport.probe', 'p'], ['project-passport.fix', 'p', 'why', repo]]);
+      view.dispose();
+    });
+  });
+
   it('вид объявлен модальным, стили рядом с модулем', () => {
     const manifest = JSON.parse(readFileSync(path.join(HOME, 'manifest.json'), 'utf8')) as { ui: { views: { passport: { area: string } } }; permissions: Record<string, string[]> };
     assert.equal(manifest.ui.views.passport.area, 'modal');

@@ -99,7 +99,7 @@ describe('запуск как в Cyborg: оболочка входа, --settings
     const spec = await r.agent.launch({ sessionId: 'p1', cwd: '/w', resumeId: 'r-1', prompt: 'привет', extraDirs: ['/x'], promptFragments: ['f'], tools: { url: 'http://127.0.0.1:9/mcp', token: 't' } });
     const settings = JSON.parse(await readFile(path.join(r.data, 'claude-hooks.json'), 'utf8')) as Record<string, unknown>;
     assert.deepEqual(Object.keys(settings).toSorted(), ['hooks', 'permissions']);
-    assert.deepEqual(settings.permissions, { allow: ['mcp__cyborg'] }, 'allow - ровно сервер cyborg; deny, ask и defaultMode не заданы');
+    assert.deepEqual(settings.permissions, { allow: ['mcp__cyborg'], ask: ['mcp__cyborg__close_passport_item'] }, 'allow - ровно сервер cyborg, спрашивается только закрытие пункта паспорта; deny и defaultMode не заданы');
     const flags = [LAUNCH_SCRIPT, ...spec.args].join(' ');
     for (const weakening of [...DENIED_FLAGS, 'bypassPermissions']) {
       assert.ok(!flags.includes(weakening), `${weakening} не должен попасть в запуск`);
