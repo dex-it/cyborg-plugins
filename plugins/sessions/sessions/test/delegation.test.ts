@@ -243,3 +243,27 @@ test('кнопки инструмента поставщика: хранятся
 test('по умолчанию сессия должна помолчать 2 с, как в ai-cyborg', () => {
   assert.equal(OUTBOX_QUIET_MS, 2000);
 });
+
+test('запрос разрешения сразу после конца хода - вопрос человеку: очередь не шлёт Enter в диалог', async () => {
+  const r = rig(50);
+  const tab = r.open('s1', 'Claude Code 1');
+  r.feed(tab, { type: 'prompt' });
+  assert.equal(await r.delegation.say(1, 'от соседки'), 'queued');
+  // Ход продолжен чужим Stop-хуком: инструмент ещё не отработал, и после конца хода приходит сразу запрос разрешения.
+  r.feed(tab, { type: 'turnEnd', background: false }, { type: 'waiting', reason: 'Просит разрешение' });
+  assert.deepEqual([peerOf(r, 1, 1)?.state, peerOf(r, 1, 1)?.reason], ['asking', 'Просит разрешение']);
+  await sleep(50 + SUBMIT_DELAY_MS + 80);
+  assert.deepEqual(r.writes.get('s1'), [], 'ни вставки, ни Enter');
+  await assert.rejects(r.delegation.say(1, 'ещё'), /ждёт человека/);
+  r.delegation.dispose();
+});
+
+test('запрос разрешения между вставкой и Enter сразу после конца хода: Enter не отправлен', async () => {
+  const r = rig();
+  const tab = r.open('s1', 'Claude Code 1');
+  r.feed(tab, { type: 'prompt' }, { type: 'turnEnd', background: false });
+  const pending = r.delegation.say(1, 'x');
+  r.feed(tab, { type: 'waiting', reason: 'Задаёт вопрос' });
+  await assert.rejects(pending, /Enter не отправлен/);
+  assert.deepEqual(r.writes.get('s1'), ['\x1b[200~x\x1b[201~']);
+});

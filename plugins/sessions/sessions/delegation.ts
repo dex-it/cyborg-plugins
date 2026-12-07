@@ -10,6 +10,9 @@ import type { PeerInfo, ReportArgs, SayResult, SessionKind, SessionState } from 
 // родитель и «семья», итог дочерней (FR-15010). Перенос части src/main/sessions.ts и session-state.ts ai-cyborg. Состояние только в памяти плагина;
 // в документ вкладки уходят лишь родитель и семья (метка и цвет вкладки: рисует вид).
 
+/** Текст «ждёт», которым agent-claude-code и remote-sessions объявляют уже закончившийся ход. */
+export const TURN_END_REASON = 'Ход завершён, ждёт ответа';
+
 /** Тишина, которую сессия должна выдержать после события, прежде чем ей отдадут сообщение из очереди: чужой Stop-хук мог продолжить ход. */
 export const OUTBOX_QUIET_MS = 2000;
 /** Причина `waiting`, которой агенты (agent-claude-code, remote-sessions) объявляют затихший конец хода: это не вопрос человеку. Тест сверяет строку с их кодом. */
@@ -277,8 +280,10 @@ export class Delegation {
         if (typeof e.text === 'string') meta.lastAnswer = e.text;
         break;
       case 'waiting':
-        // Тот же конец хода, объявленный после тишины (agent-claude-code): человека никто не ждёт с вопросом.
-        if (turnOver) {
+        // Тот же конец хода, объявленный после тишины (agent-claude-code): человека никто не ждёт с вопросом. Только он: запрос разрешения,
+        // пришедший сразу после конца хода (ход продолжил чужой Stop-хук), - вопрос человеку, иначе Enter из очереди подтвердил бы его.
+        // Незнакомый текст тоже вопрос: лишнее «asking» задерживает сообщение, лишнее «waiting» отвечает за человека.
+        if (turnOver && e.reason === TURN_END_REASON) {
           meta.turnOver = true;
           break;
         }
