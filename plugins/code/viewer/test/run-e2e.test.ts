@@ -343,13 +343,38 @@ describe('cyborg.terminal на ядре', { skip: !supported }, () => {
     const file = r.write("a'$(touch PWNED).txt", 'x');
     const contract = terminalOf(t.reader.ctx());
     assert.equal(await contract.unavailable(), null);
-    assert.deepEqual(await contract.run({ argv: ['/bin/sh', '-c', 'printf "<%s>\\n" "$1"; pwd', 'cyborg-action', file], cwd: r.dir }), { ok: true });
+    const pending = Promise.resolve(contract.run({ argv: ['/bin/sh', '-c', 'printf "<%s>\\n" "$1"; pwd', 'cyborg-action', file], cwd: r.dir }));
+    const asked = askOf(await dialogOf(t, 'Запустить команду в терминале?'));
+    assert.match(asked.message, /Программа: "\/bin\/sh"/);
+    assert.equal(term.launched(), false, 'до ответа ничего не запущено');
+    t.kernel.answerDialog((await dialogOf(t)).id, 'run');
+    assert.deepEqual(await pending, { ok: true });
     await until('терминал отработал', () => term.done());
     assert.ok(term.out().includes(`<${file}>`), term.out());
     assert.match(term.out(), /\[Код выхода 0\] Нажмите Enter, чтобы закрыть окно/);
     assert.equal(existsSync(path.join(r.dir, 'PWNED')), false);
     assert.equal(await contract.runnable(file), false);
     t.clean();
+  });
+
+  it('«Отмена», Escape и слишком длинная для окна команда - не запущено; соседний плагин человека не обходит', async () => {
+    using r = repo();
+    using term = terminal();
+    await using t = await rig({ os: { env: term.env() } });
+    await t.setProject([r.dir]);
+    const contract = terminalOf(t.reader.ctx());
+    for (const choice of ['cancel', undefined]) {
+      const pending = Promise.resolve(contract.run({ argv: ['true'], cwd: r.dir }));
+      t.kernel.answerDialog((await dialogOf(t, 'Запустить команду в терминале?')).id, choice);
+      assert.deepEqual(await pending, { error: 'Команда не запущена: запуск не подтверждён' });
+    }
+    const long = (await contract.run({ argv: ['echo', 'x'.repeat(5000)], cwd: r.dir })) as { error: string };
+    assert.match(long.error, /слишком длинные/);
+    const file = r.write('a.sh', 'echo hi\n');
+    const running = Promise.resolve(contract.runFile(file));
+    t.kernel.answerDialog((await dialogOf(t, 'Запустить команду в терминале?')).id, 'cancel');
+    await running;
+    assert.equal(term.launched(), false);
   });
 
   it('вызывающему без права читать каталог ядро отказывает до плагина', async () => {
