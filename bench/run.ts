@@ -127,7 +127,15 @@ const median = (xs: readonly number[]): number => {
 async function newSession(app: App): Promise<Session> {
   const view = await app.frame('кадр сессий', app.viewUrl('sessions'));
   await until('кнопка новой сессии', () => view.evaluate<boolean>("(() => { const b = document.getElementById('new'); if (!b) return false; b.click(); return true; })()"));
-  await until('приветствие claude', () => view.evaluate<boolean>("[...document.querySelectorAll('.xterm-rows')].some((e) => e.textContent.includes('fake-claude ready'))"));
+  await until('приветствие claude', () => view.evaluate<boolean>("[...document.querySelectorAll('.xterm-rows')].some((e) => e.textContent.includes('fake-claude ready'))")).catch(async (error: unknown) => {
+    // Причину «приветствия нет» по журналу приложения не видно: состояние кадра - есть ли терминал, что на нём, видим ли кадр.
+    const state = await view
+      .evaluate<string>(
+        "JSON.stringify({ visibility: document.visibilityState, focus: document.hasFocus(), terminals: [...document.querySelectorAll('.xterm-rows')].map((e) => ({ shown: e.offsetParent !== null, tail: e.textContent.trim().slice(-120) })), text: document.body.textContent.slice(0, 300) })",
+      )
+      .catch(String);
+    throw new Error(`${error instanceof Error ? error.message : String(error)}; кадр: ${state}`);
+  });
   return view;
 }
 
