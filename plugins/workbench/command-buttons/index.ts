@@ -227,7 +227,8 @@ const plugin: PluginModule = {
         return { dispose: () => void listeners.delete(listener) };
       },
     });
-    ctx.contracts.provide('cyborg.agent-tool', '1.0', buttonAgentTool(service, written));
+    // Сбой перечитывания записи не отменяет: агенту отвечают об успехе, причина - в журнале.
+    ctx.contracts.provide('cyborg.agent-tool', '1.0', buttonAgentTool(service, () => written().catch((error: unknown) => ctx.log(messageOf(error), 'warn'))));
     ctx.contracts.provide('cyborg.prompts', '1.0', {
       template: async (id) => promptTemplate(id, await promptStore.load()),
     });
