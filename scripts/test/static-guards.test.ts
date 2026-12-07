@@ -136,6 +136,17 @@ describe('диалоги названы для программ чтения с 
   });
 });
 
+describe('вопросы человеку - диалогом ядра', () => {
+  // Синхронные alert и confirm ai-cyborg в кадре вида не работают (parity/ai-cyborg-tests.json, раздел other).
+  it('вызовов alert и confirm в видах нет', () => {
+    const native = /(?<![.\w])(alert|confirm)\(|\bwindow\.(alert|confirm)\(/g;
+    const views = sources.filter((s) => s.file.startsWith('ui/') || s.file.endsWith('.html'));
+    assert.ok(views.length > 20, 'виды не найдены');
+    assert.deepEqual(matches(views, native), []);
+    assert.equal(matches(sample("if (confirm('?')) window.alert('!')"), native).length, 2);
+  });
+});
+
 describe('храповик: плагин ходит в ОС только через шлюз ядра', () => {
   it('прямых импортов electron, node:* и модулей Node (fs, path, child_process и прочих) в плагинах ноль', () => {
     assert.deepEqual(directAccess(sources), []);
