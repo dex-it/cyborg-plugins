@@ -1,7 +1,10 @@
 // Полоса кнопок-команд без интерфейса: состав, замечания, нажатие. Перенос src/renderer/command-bar.ts ai-cyborg; рисует полосу `sessions` (`cyborg.session-bar`).
+// Консольную кнопку полоса в сессию не пишет: нажатие отдаётся движку действий (`run`), он проверяет, спрашивает человека и исполняет.
 
 import type { SessionBarDraft, SessionBarExpanded, SessionBarItem, SessionBarState } from '@cyborg-plugins/contracts';
-import { expandCommand, placeholdersOf, resolveBar, type ButtonPlace, type CommandButton, type CommandsConfig, type FileLayer, type Placeholder, type PlaceholderValues } from './commands.ts';
+import { resolveActions } from './action-layers.ts';
+import type { RunMode } from './actions.ts';
+import { expandCommand, placeholdersOf, type ActionsConfig, type ButtonPlace, type CommandButton, type CommandsConfig, type FileLayer, type Placeholder, type PlaceholderValues } from './commands.ts';
 import type { ButtonsNotice } from './service.ts';
 
 export const SUBMIT_DELAY_MS = 150;
@@ -27,8 +30,13 @@ export interface WindowRequest {
 /** Ключ пометки «новая»: тот же, что у строки окна. */
 export const freshKey = (place: string, label: string): string => `${place}:${label.trim().toLowerCase()}`;
 
+/** Кнопка полосы; у консольной - режим запуска. */
+export type BarButton = CommandButton & { readonly console?: RunMode };
+
 export interface BarDeps {
   readonly mac: boolean;
+  /** Консольная кнопка; ответ - отказ с причиной. */
+  run?(sessionId: string, label: string): Promise<string | undefined>;
   /** Сессия завершена: команда в неё не уходит. */
   isExited(sessionId: string): boolean;
   /** Запись в терминал сессии, как с клавиатуры. */
@@ -51,8 +59,15 @@ interface Said {
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-const titleOf = (button: CommandButton): string =>
-  [button.hotkey ?? '', button.description ?? '', button.text, button.submit ? '' : '(текст вставляется без Enter)'].filter(Boolean).join('\n');
+const titleOf = (button: BarButton): string =>
+  [
+    button.hotkey ?? '',
+    button.description ?? '',
+    button.text,
+    button.console ? `(консольная команда, ${button.console === 'terminal' ? 'в окне терминала' : 'в фоне'})` : button.submit ? '' : '(текст вставляется без Enter)',
+  ]
+    .filter(Boolean)
+    .join('\n');
 
 const VERBS = { added: 'добавила кнопку', changed: 'изменила кнопку', disabled: 'выключила кнопку', enabled: 'включила кнопку' } as const;
 
@@ -61,7 +76,7 @@ const announceText = (notice: ButtonsNotice): string =>
 
 export class CommandBar {
   readonly #deps: BarDeps;
-  #commands: CommandButton[] = [];
+  #commands: BarButton[] = [];
   /** Подписи кнопок набора воркспейса: перед первой из них (после общих) - разделитель. */
   #own = new Set<string>();
   /** Есть проект: без него выключать кнопку в проекте негде. */
@@ -84,7 +99,7 @@ export class CommandBar {
   }
 
   /** Кнопки на полосе по порядку. */
-  get commands(): readonly CommandButton[] {
+  get commands(): readonly BarButton[] {
     return this.#commands;
   }
 
@@ -94,15 +109,34 @@ export class CommandBar {
   }
 
   /** Новый набор; тот же самый ничего не меняет и отвечает false. */
-  setConfig(config: CommandsConfig & { projectName?: string | null; workspaceProblem?: string }): boolean {
+  setConfig(config: CommandsConfig & Partial<ActionsConfig> & { projectName?: string | null; workspaceProblem?: string }): boolean {
     const hasProject = typeof config.projectName === 'string';
-    const key = JSON.stringify([config.global ?? null, config.globalProblem ?? null, config.workspace ?? null, config.workspaceProblem ?? null, hasProject]);
+    const key = JSON.stringify([
+      config.global ?? null,
+      config.globalProblem ?? null,
+      config.workspace ?? null,
+      config.workspaceProblem ?? null,
+      hasProject,
+      config.globalActions ?? null,
+      config.globalActionsProblem ?? null,
+      config.workspaceActions ?? null,
+      config.workspaceActionsProblem ?? null,
+    ]);
     if (key === this.#loaded) return false;
     this.#loaded = key;
     this.#hasProject = hasProject;
-    const resolved = resolveBar(config, this.#deps.mac);
-    this.#commands = resolved.buttons;
-    this.#own = new Set(resolved.rows.filter((r) => r.origin === 'workspace').map((r) => r.label));
+    const resolved = resolveActions({ globalActions: undefined, workspaceActions: undefined, ...config }, this.#deps.mac);
+    this.#commands = resolved.bar
+      .filter((r) => !r.disabled)
+      .map((r): BarButton => ({
+        label: r.label,
+        text: r.text,
+        submit: r.kind === 'console' ? true : r.submit,
+        ...(r.hotkey && !r.hotkeyLostTo && { hotkey: r.hotkey }),
+        ...(r.description && { description: r.description }),
+        ...(r.kind === 'console' && { console: r.mode ?? 'terminal' }),
+      }));
+    this.#own = new Set(resolved.bar.filter((r) => r.origin === 'workspace').map((r) => r.label));
     this.#problems = [...(config.globalProblem ? [config.globalProblem] : []), ...(config.workspaceProblem ? [config.workspaceProblem] : []), ...resolved.problems];
     this.#deps.changed();
     return true;
@@ -204,6 +238,11 @@ export class CommandBar {
     if (await this.#service(sessionId, label)) return;
     const button = this.#commands.find((c) => c.label === label);
     if (!button || this.#running.has(sessionId)) return;
+    if (button.console) {
+      const refused = this.#deps.run ? await this.#deps.run(sessionId, button.label) : 'консольные команды недоступны';
+      this.#say(sessionId, refused === undefined ? null : `${button.label}: ${refused}`, true);
+      return;
+    }
     const { isExited, send } = this.#deps;
     if (isExited(sessionId)) {
       this.#say(sessionId, `${button.label}: сессия завершена, команда не отправлена`, true);
