@@ -124,18 +124,25 @@ const median = (xs: readonly number[]): number => {
   return s.length % 2 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2;
 };
 
+/**
+ * Новая вкладка, в которой подставной claude отвечает на строку. Его приветствие на экране ждать нельзя: следом он печатает аргументы запуска,
+ * и с длинным системным промптом приветствие уезжает за верх терминала, а на экране есть только видимые строки.
+ */
 async function newSession(app: App): Promise<Session> {
   const view = await app.frame('кадр сессий', app.viewUrl('sessions'));
   await until('кнопка новой сессии', () => view.evaluate<boolean>("(() => { const b = document.getElementById('new'); if (!b) return false; b.click(); return true; })()"));
-  await until('приветствие claude', () => view.evaluate<boolean>("[...document.querySelectorAll('.xterm-rows')].some((e) => e.textContent.includes('fake-claude ready'))")).catch(async (error: unknown) => {
-    // Причину «приветствия нет» по журналу приложения не видно: состояние кадра - есть ли терминал, что на нём, видим ли кадр.
+  try {
+    await until('вывод claude в терминале', () => view.evaluate<boolean>("document.querySelector('.xterm-helper-textarea') !== null && [...document.querySelectorAll('.xterm-rows')].some((e) => e.textContent.trim() !== '')"));
+    await typed(view, 'ready', 'got: [ready]');
+  } catch (error) {
+    // По журналу приложения причину не видно: состояние кадра - есть ли терминал, что на нём, видим ли кадр.
     const state = await view
       .evaluate<string>(
-        "JSON.stringify({ visibility: document.visibilityState, focus: document.hasFocus(), terminals: [...document.querySelectorAll('.xterm-rows')].map((e) => ({ shown: e.offsetParent !== null, tail: e.textContent.trim().slice(-120) })), text: document.body.textContent.slice(0, 300) })",
+        "JSON.stringify({ visibility: document.visibilityState, focus: document.hasFocus(), terminals: [...document.querySelectorAll('.xterm-rows')].map((e) => ({ shown: e.offsetParent !== null, tail: e.textContent.trim().slice(-120) })) })",
       )
       .catch(String);
     throw new Error(`${error instanceof Error ? error.message : String(error)}; кадр: ${state}`);
-  });
+  }
   return view;
 }
 
