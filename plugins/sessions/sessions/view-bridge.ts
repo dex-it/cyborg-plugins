@@ -1,9 +1,10 @@
-import type { PluginContext, SessionChange } from '@cyborg-harness/contracts';
+import type { HistoryEntry, PluginContext, SessionChange } from '@cyborg-harness/contracts';
 import type { SessionsV12 } from '@cyborg-plugins/contracts';
 import { validateSessionId } from './args.ts';
 import type { Launcher } from './launcher.ts';
 import { openablePath, webUrl } from './open-link.ts';
 import type { Registry } from './registry.ts';
+import { SessionFavorites } from './session-favorites.ts';
 import { composeTitle, type TabInfo, type TabState } from './tab-info.ts';
 
 // Связь главной части с видами `main` («Сессии») и `history` («Сессии проекта»): команды, которые зовёт вид, и толчки по каналу.
@@ -36,6 +37,10 @@ export interface HistoryRow {
   readonly agent: string;
   readonly title: string;
   readonly updated: number;
+  /** Хост удалённой сессии, если агент его назвал. */
+  readonly host?: string;
+  /** Человек отметил сессию звездой: она стоит первой и не отсекается лимитом агента. */
+  readonly favorite?: boolean;
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -221,26 +226,57 @@ function registerViewCommands(ctx: PluginContext, launcher: Launcher, hooks: Hoo
     if (!project) throw new Error('Проект не найден');
     return project.repos;
   };
+  const favorites = new SessionFavorites(`${ctx.os.paths.data}/session-favorites.json`, ctx.os.fs);
   ctx.commands.register('sessions.history.list', async (projectId) => {
     const repos = await reposOf(projectId);
-    const rows: HistoryRow[] = [];
+    const marked = await favorites.of(String(projectId));
+    // Ключ - агент и номер: удалённый агент отдаёт сессии всего проекта на запрос по любому репозиторию.
+    const rows = new Map<string, HistoryRow>();
     for (const provider of launcher.agents()) {
+      const add = (repo: string, entry: HistoryEntry & { readonly host?: unknown }): void => {
+        const key = `${provider.pluginId}\0${entry.id}`;
+        if (rows.has(key)) return;
+        rows.set(key, {
+          id: entry.id,
+          repo: repos.includes(entry.cwd) ? entry.cwd : repo,
+          agent: provider.pluginId,
+          title: entry.title,
+          updated: entry.updated,
+          ...(typeof entry.host === 'string' && { host: entry.host }),
+          ...(marked.has(entry.id) && { favorite: true }),
+        });
+      };
       for (const repo of repos) {
         for (const entry of await provider.impl.history(repo).catch((error: unknown) => {
           ctx.log(`${provider.pluginId}: история ${repo} - ${messageOf(error)}`, 'warn');
           return [];
         })) {
-          rows.push({ id: entry.id, repo, agent: provider.pluginId, title: entry.title, updated: entry.updated });
+          add(repo, entry);
         }
       }
+      // Избранная старше лимита агента в `history` не попала: агент отдаёт названные записи своей командой. Агент без такой команды отвечает отказом - добавить нечего.
+      const older = [...marked].filter((id) => !rows.has(`${provider.pluginId}\0${id}`));
+      if (older.length === 0) continue;
+      for (const repo of repos) {
+        const named = await ctx.commands.run(`${provider.pluginId}.history.named`, repo, older).catch(() => []);
+        for (const entry of named as HistoryEntry[]) add(repo, entry);
+      }
     }
-    return rows.sort((a, b) => b.updated - a.updated);
+    return [...rows.values()].sort((a, b) => b.updated - a.updated);
+  });
+  ctx.commands.register('sessions.history.favorite', async (projectId, id, on) => {
+    await reposOf(projectId);
+    if (typeof on !== 'boolean') throw new Error('Некорректная отметка сессии');
+    await favorites.set(String(projectId), id, on);
   });
   ctx.commands.register('sessions.history.delete', async (projectId, repo, ids, agent) => {
     const repos = await reposOf(projectId);
     if (typeof repo !== 'string' || !repos.includes(repo) || !Array.isArray(ids) || !ids.every((id) => validateSessionId(id) !== null)) throw new Error('Некорректное удаление сессии');
     const owner = launcher.agents().find((p) => p.pluginId === agent);
     if (!owner) throw new Error(`агента ${String(agent)} нет`);
-    return ctx.commands.run(`${owner.pluginId}.history.delete`, repo, ids);
+    const result = (await ctx.commands.run(`${owner.pluginId}.history.delete`, repo, ids)) as { readonly deleted: readonly string[] };
+    // Отметка удалённой сессии снимается: журнала больше нет.
+    for (const id of result.deleted) await favorites.set(String(projectId), id, false);
+    return result;
   });
 }

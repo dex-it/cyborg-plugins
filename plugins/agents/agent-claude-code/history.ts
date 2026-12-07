@@ -75,8 +75,8 @@ async function journalDirs(fs: OsFs, root: string, cwd: string): Promise<string[
   return entries.filter((e) => e.kind === 'dir' && (e.name === own || e.name.startsWith(own + WORKTREE_INFIX))).map((e) => e.name);
 }
 
-/** Интерактивные сессии каталога и его worktree, свежие первыми; журнал без заголовка не показывается. */
-export async function listHistory(fs: OsFs, root: string, cwd: string, limit = LIMIT): Promise<HistoryEntry[]> {
+/** Интерактивные сессии каталога и его worktree, свежие первыми; журнал без заголовка не показывается. Сессии из `keep` (избранные) идут сверх лимита. */
+export async function listHistory(fs: OsFs, root: string, cwd: string, limit = LIMIT, keep: ReadonlySet<string> = new Set()): Promise<HistoryEntry[]> {
   const candidates: { id: string; file: string; size: number; updated: number }[] = [];
   for (const dir of await journalDirs(fs, root, cwd)) {
     for (const entry of await fs.list(`${root}/${dir}`).catch(() => [])) {
@@ -89,18 +89,33 @@ export async function listHistory(fs: OsFs, root: string, cwd: string, limit = L
   }
   candidates.sort((a, b) => b.updated - a.updated);
   const entries: HistoryEntry[] = [];
+  let recent = 0;
+  let kept = candidates.filter((c) => keep.has(c.id)).length;
   for (const c of candidates) {
-    if (entries.length >= limit) break;
+    const favorite = keep.has(c.id);
+    if (favorite) kept--;
+    else if (recent >= limit) {
+      if (!kept) break;
+      continue;
+    }
     try {
       const head = await fs.readSlice(c.file, 0, EDGE_BYTES);
       const tail = c.size > EDGE_BYTES ? await fs.readSlice(c.file, c.size - EDGE_BYTES, EDGE_BYTES) : { text: '' };
       const facts = journalFacts(head.text, tail.text);
-      if (facts.interactive && facts.title) entries.push({ id: c.id, cwd, title: facts.title, updated: c.updated });
+      if (!facts.interactive || !facts.title) continue;
+      entries.push({ id: c.id, cwd, title: facts.title, updated: c.updated });
+      if (!favorite) recent++;
     } catch {
       continue;
     }
   }
   return entries;
+}
+
+/** Только названные сессии каталога, сколько бы свежих их ни обогнало (команда `history.named`). */
+export function namedHistory(fs: OsFs, root: string, cwd: unknown, ids: unknown): Promise<HistoryEntry[]> {
+  if (typeof cwd !== 'string' || cwd === '' || !Array.isArray(ids)) return Promise.resolve([]);
+  return listHistory(fs, root, cwd, 0, new Set(ids.filter(isSessionId)));
 }
 
 /** Каталог журналов, где лежит `<id>.jsonl` сессии каталога `cwd`: сам каталог либо его worktree. */

@@ -1,7 +1,7 @@
 // Вид «Сессии проекта» (FR-8001..8005): список прошлых сессий выбранного проекта, продолжение щелчком, выделение, удаление одной и нескольких, диалоги слоя ядра.
 // История берётся у `agent-claude-code` (журналы в подставном каталоге настроек Claude), удаление идёт его командой `history.delete`.
 import assert from 'node:assert/strict';
-import { access, utimes } from 'node:fs/promises';
+import { access, readFile, utimes } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { mountHistory } from '../ui/history.ts';
@@ -153,6 +153,120 @@ describe('вид «Сессии проекта»', () => {
       root.find('remove-selected').fire('click');
       await ui.answer('yes');
       assert.equal(titleOf((await ui.dialog()).spec), 'Не удалось удалить');
+    });
+  });
+
+  it('звезда и * кладут сессию в группу «Избранное», отметка пишется в данные плагина, переживает новый вид и снимается удалением; щелчок по звезде сессию не продолжает', async () => {
+    await using r = await rig();
+    await seed(r);
+    const star = (row: FakeElement | undefined): FakeElement => row?.byClass('history-star')[0] as FakeElement;
+    const shown = (root: FakeElement): string[] => titles(root);
+    const marks = async (): Promise<unknown> => r.run('sessions.history.list', 'p1').then((list) => (list as { id: string; favorite?: boolean }[]).filter((e) => e.favorite).map((e) => e.id));
+    await viewOf(r, async (root) => {
+      await until(() => rows(root).length === 3, 'список');
+      assert.equal(root.findAll((e) => e.id === 'favorites').length, 0, 'без отметок группы нет');
+      star(rows(root)[2]).fire('click');
+      await until(() => shown(root)[0] === 'другой репозиторий', 'избранная встала первой');
+      assert.equal(star(rows(root)[0]).textContent, '★');
+      assert.equal(root.find('favorites').hidden, false);
+      assert.equal(root.find('others').hidden, false);
+      assert.equal(r.pty.procs.length, 0, 'звезда не открыла сессию');
+      assert.deepEqual(await marks(), [UUID_C]);
+    });
+    await viewOf(r, async (root, ui) => {
+      await until(() => rows(root).length === 3, 'новый вид');
+      assert.deepEqual(shown(root), ['другой репозиторий', 'дерево файлов', 'почини тесты']);
+      rows(root)[1]?.fire('keydown', { key: '*' });
+      await until(() => shown(root)[0] === 'дерево файлов', 'вторая отметка клавишей');
+      rows(root)[0]?.fire('keydown', { key: '*' });
+      await until(() => shown(root)[0] === 'другой репозиторий', 'отметка снята клавишей');
+      assert.deepEqual(shown(root), ['другой репозиторий', 'дерево файлов', 'почини тесты']);
+      (rows(root)[0]?.byClass('close')[0] as FakeElement).fire('click');
+      await ui.answer('yes');
+      await until(() => rows(root).length === 2, 'удалена');
+      assert.deepEqual(await marks(), []);
+      assert.equal(root.findAll((e) => e.id === 'favorites').length, 0);
+    });
+    const stored = await readFile(path.join(r.dataRoot, 'sessions', 'session-favorites.json'), 'utf8');
+    assert.deepEqual(JSON.parse(stored), {});
+  });
+
+  it('избранная сессия старше 50 последних остаётся в списке и продолжается', async () => {
+    await using r = await rig();
+    const idOf = (n: number): string => `${String(n).padStart(8, '0')}-1111-1111-1111-111111111111`;
+    const stamp = Date.now() / 1000;
+    for (let n = 0; n < 52; n++) {
+      await writeJournal(r, r.repoA, idOf(n), `сессия ${String(n)}`);
+      await utimes(path.join(r.journalDir(r.repoA), `${idOf(n)}.jsonl`), stamp - 1000 + n, stamp - 1000 + n);
+    }
+    const ids = async (): Promise<string[]> => ((await r.run('sessions.history.list', 'p1')) as { id: string }[]).map((e) => e.id);
+    assert.equal((await ids()).length, 50);
+    assert.ok(!(await ids()).includes(idOf(0)));
+    await r.run('sessions.history.favorite', 'p1', idOf(0), true);
+    assert.equal((await ids()).length, 51);
+    await viewOf(r, async (root) => {
+      await until(() => rows(root).length === 51, 'список с избранной');
+      assert.equal(titles(root)[0], 'сессия 0');
+      click(rows(root)[0]);
+      await until(() => r.pty.procs.length === 1, 'старая избранная продолжена');
+      assert.deepEqual(claudeArgs(r.last()).slice(0, 2), ['--resume', idOf(0)]);
+    });
+    await assert.rejects(r.run('sessions.history.favorite', 'нет', idOf(0), true), /Проект не найден/);
+    await assert.rejects(r.run('sessions.history.favorite', 'p1', '../x', true), /Некорректный номер/);
+  });
+
+  it('поиск: по заголовку и репозиторию без учёта регистра, «Все» выделяет только видимые, скрытые снимаются с выделения, Escape очищает поле', async () => {
+    await using r = await rig();
+    await seed(r);
+    await viewOf(r, async (root) => {
+      await until(() => rows(root).length === 3, 'список');
+      const visible = (): string[] => rows(root).filter((x) => !x.hidden).map((x) => x.byClass('history-title')[0]?.textContent ?? '');
+      const search = (text: string): void => {
+        root.find('filter').value = text;
+        root.find('filter').fire('input');
+      };
+      click(rows(root)[0], { ctrlKey: true });
+      search('ПОЧИНИ');
+      assert.deepEqual(visible(), ['почини тесты']);
+      assert.equal(root.find('selection').hidden, true, 'скрытая запись больше не выделена');
+      assert.equal(rows(root).filter((x) => !x.hidden)[0]?.tabIndex, 0);
+      root.find('select-all').fire('click');
+      assert.equal(root.find('count').textContent, 'Выбрано: 1');
+      search('repo-b');
+      assert.deepEqual(visible(), ['другой репозиторий']);
+      search('нет такой');
+      assert.deepEqual(visible(), []);
+      assert.equal(root.find('empty').hidden, false);
+      root.find('filter').fire('keydown', { key: 'Escape' });
+      assert.equal(root.find('filter').value, '');
+      assert.equal(visible().length, 3);
+      assert.equal(root.find('empty').hidden, true);
+      root.find('filter').fire('keydown', { key: 'ArrowDown' });
+      assert.equal(rows(root)[0]?.focused, 1);
+    });
+  });
+
+  it('агент, отдающий сессии всего проекта с хостом на запрос по каждому репозиторию: запись одна, хост виден и ищется', async () => {
+    const remote = {
+      manifest: { id: 'agent-remote', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'cyborg.agent': '1.0' } },
+      module: {
+        activate(ctx: { contracts: { provide(name: string, version: string, impl: unknown): unknown }; repos?: unknown }) {
+          ctx.contracts.provide('cyborg.agent', '1.0', {
+            facts: async () => ({ id: 'remote', title: 'Удалённый', found: false, capabilities: { resume: true, history: true, events: false } }),
+            history: async () => [{ id: UUID_C, cwd: '/нет-в-проекте', title: 'на хосте', updated: 1, host: 'dev-1' }],
+          });
+          return undefined;
+        },
+      },
+    };
+    await using r = await rig({ extra: [remote as never] });
+    await viewOf(r, async (root) => {
+      await until(() => rows(root).length === 1, 'одна запись на два репозитория');
+      assert.match(rows(root)[0]?.byClass('repo-path')[0]?.textContent ?? '', /^repo-a · dev-1 · /);
+      root.find('filter').value = 'DEV-1';
+      root.find('filter').fire('input');
+      assert.equal(rows(root)[0]?.hidden, false);
+      assert.equal(root.find('empty').hidden, true);
     });
   });
 });

@@ -3,9 +3,12 @@ import { cy, el } from './dom.ts';
 import { ago } from './ago.ts';
 import { clickSelection, sessionsCount } from './selection.ts';
 import { asMenuItem, bindList, rove } from './list-keys.ts';
+import { basename, historyMatch, historyOrder } from './history-model.ts';
 
 // Вид «Сессии проекта» (FR-8001..8005): прошлые сессии репозиториев выбранного проекта - продолжить щелчком, выделить (Ctrl или Cmd + щелчок, Shift + щелчок, флажок),
 // удалить одну (×, Delete) или несколько разом. Список собирает главная часть из истории агентов (`sessions.history.list`), удаляет агент (`history.delete`).
+// Звезда (или `*` на записи) кладёт сессию в избранное: группа «Избранное» вверху (`sessions.history.favorite`). Поле «Поиск сессии» отбирает по заголовку,
+// имени репозитория и хосту; скрытые отбором записи не выделяются и в диапазон не входят.
 // Подтверждения и отказы - слой диалогов ядра, а не confirm и alert окна ai-cyborg. Управление с клавиатуры - list-keys.ts.
 
 interface HistoryRow {
@@ -14,6 +17,8 @@ interface HistoryRow {
   readonly agent: string;
   readonly title: string;
   readonly updated: number;
+  readonly host?: string;
+  readonly favorite?: boolean;
 }
 interface DeleteResult {
   readonly deleted: readonly string[];
@@ -21,8 +26,9 @@ interface DeleteResult {
 }
 
 const keyOf = (row: HistoryRow): string => `${row.agent}\0${row.repo}\0${row.id}`;
-const basename = (path: string): string => path.replace(/\/+$/, '').split('/').pop() ?? path;
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** Класс записи, прошедшей отбор: только такие участвуют в переборе клавишами, выделении и «Все». */
+const SHOWN = '.history-shown';
 
 export interface HistoryDeps {
   /** Клавиша команд нажата со щелчком: Cmd на macOS, Ctrl вне него. */
@@ -53,9 +59,14 @@ export function mountHistory(root: HTMLElement, ctx: UiContext, deps: HistoryDep
   list.setAttribute('role', 'listbox');
   list.setAttribute('aria-label', 'Прошлые сессии');
   list.setAttribute('aria-multiselectable', 'true');
-  bindList(list, '.history-item');
+  bindList(list, SHOWN);
+  const filter = el('input', { type: 'search', id: 'filter', placeholder: 'Поиск сессии', spellcheck: false });
+  filter.setAttribute('aria-label', 'Поиск по заголовку, репозиторию и хосту');
+  const empty = el('p', { id: 'empty', textContent: 'Ничего не найдено' });
+  const favTitle = el('div', { id: 'favorites', className: 'history-group', textContent: 'Избранное' });
+  const restTitle = el('div', { id: 'others', className: 'history-group', textContent: 'Остальные' });
   const sheet = el('link', { rel: 'stylesheet', href: new URL('./ui.css', import.meta.url).href });
-  root.append(sheet, reload, selectionBar, note, list);
+  root.append(sheet, reload, filter, selectionBar, note, list, empty);
 
   let project: { id: string; name: string; repos: readonly string[] } | null = null;
   let rows: HistoryRow[] = [];
@@ -74,8 +85,9 @@ export function mountHistory(root: HTMLElement, ctx: UiContext, deps: HistoryDep
       check.checked = on;
     }
   };
+  const shownKeys = (): string[] => [...items].filter(([, { item }]) => !item.hidden).map(([key]) => key);
   const pick = (key: string, mode: 'toggle' | 'range'): void => {
-    selected = clickSelection([...items.keys()], selected, anchor, key, mode);
+    selected = clickSelection(shownKeys(), selected, anchor, key, mode);
     anchor = key;
     sync();
   };
@@ -83,6 +95,39 @@ export function mountHistory(root: HTMLElement, ctx: UiContext, deps: HistoryDep
     selected = new Set();
     anchor = null;
     sync();
+  };
+  const applyFilter = (): void => {
+    let favorites = 0;
+    let others = 0;
+    for (const [key, { row, item }] of items) {
+      item.hidden = !historyMatch(row, filter.value);
+      item.classList.toggle('history-shown', !item.hidden);
+      if (item.hidden) {
+        selected.delete(key);
+        item.tabIndex = -1;
+      } else if (row.favorite) favorites++;
+      else others++;
+    }
+    favTitle.hidden = !favorites;
+    restTitle.hidden = !favorites || !others;
+    empty.hidden = items.size === 0 || favorites + others > 0;
+    sync();
+    rove(list, SHOWN);
+  };
+  const toggleFavorite = async (row: HistoryRow): Promise<void> => {
+    if (!project) return;
+    const owner = project.id;
+    const favorite = !row.favorite;
+    try {
+      await run('sessions.history.favorite', owner, row.id, favorite);
+    } catch (error) {
+      await ask('Отметка не сохранена', messageOf(error));
+      return;
+    }
+    if (disposed || project?.id !== owner) return;
+    rows = rows.map((r) => (r.id === row.id ? { ...r, favorite } : r));
+    render();
+    items.get(keyOf(row))?.item.focus();
   };
 
   const remove = async (targets: readonly HistoryRow[]): Promise<void> => {
@@ -121,8 +166,23 @@ export function mountHistory(root: HTMLElement, ctx: UiContext, deps: HistoryDep
     }
   };
 
+  filter.addEventListener('input', applyFilter);
+  filter.addEventListener('keydown', (event) => {
+    const e = event as KeyboardEvent;
+    if (e.key === 'Escape' && filter.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      filter.value = '';
+      applyFilter();
+    } else if (e.key === 'ArrowDown') {
+      const first = items.get(shownKeys()[0] ?? '')?.item;
+      if (!first) return;
+      e.preventDefault();
+      first.focus();
+    }
+  });
   selectAll.addEventListener('click', () => {
-    selected = new Set(items.keys());
+    selected = new Set(shownKeys());
     sync();
   });
   removeSelected.addEventListener('click', () => void removeMany());
@@ -131,11 +191,19 @@ export function mountHistory(root: HTMLElement, ctx: UiContext, deps: HistoryDep
 
   function render(): void {
     items.clear();
-    const nodes: HTMLElement[] = [];
-    for (const row of rows) {
+    const favorites: HTMLElement[] = [];
+    const others: HTMLElement[] = [];
+    for (const row of historyOrder(rows)) {
       const key = keyOf(row);
       const item = asMenuItem(el('div', { className: 'menu-item history-item' }), 'option');
-      item.title = `Продолжить: ${row.title}\nВыделить: Ctrl или Cmd + щелчок, диапазон: Shift + щелчок`;
+      item.title = `Продолжить: ${row.title}\nВыделить: Ctrl или Cmd + щелчок, диапазон: Shift + щелчок\nИзбранное: звезда или *`;
+      item.classList.toggle('favorite', row.favorite === true);
+      const star = el('button', { className: 'history-star', textContent: row.favorite ? '★' : '☆', title: row.favorite ? 'Убрать из избранного (*)' : 'В избранное (*)', tabIndex: -1 });
+      star.setAttribute('aria-pressed', String(row.favorite === true));
+      star.addEventListener('click', (event) => {
+        (event as Event).stopPropagation();
+        void toggleFavorite(row);
+      });
       const check = el('input', { type: 'checkbox', className: 'history-check', title: 'Выделить', tabIndex: -1 });
       check.addEventListener('click', (event) => {
         (event as Event).stopPropagation();
@@ -146,7 +214,8 @@ export function mountHistory(root: HTMLElement, ctx: UiContext, deps: HistoryDep
         (event as Event).stopPropagation();
         void removeOne(row);
       });
-      item.append(check, el('span', { className: 'history-title', textContent: row.title }), el('span', { className: 'repo-path', textContent: `${basename(row.repo)} · ${ago(row.updated, now())}` }), del);
+      const where = `${basename(row.repo)}${row.host ? ` · ${row.host}` : ''} · ${ago(row.updated, now())}`;
+      item.append(check, el('span', { className: 'history-title', textContent: row.title }), el('span', { className: 'repo-path', textContent: where }), star, del);
       item.addEventListener('click', (event) => {
         const e = event as MouseEvent;
         // Пока что-то выделено, щелчок продолжает выделять: продолжить сессию случайно посреди отбора нельзя.
@@ -161,19 +230,21 @@ export function mountHistory(root: HTMLElement, ctx: UiContext, deps: HistoryDep
           e.preventDefault();
           if (selected.size) void removeMany();
           else void removeOne(row);
+        } else if (e.key === '*') {
+          e.preventDefault();
+          void toggleFavorite(row);
         } else if (e.key === 'Escape' && selected.size) {
           e.preventDefault();
           clear();
         }
       });
       items.set(key, { row, item, check });
-      nodes.push(item);
+      (row.favorite ? favorites : others).push(item);
     }
-    list.replaceChildren(...nodes);
+    list.replaceChildren(...(favorites.length ? [favTitle, ...favorites, restTitle] : []), ...others);
     note.textContent = !project ? 'Нет проекта' : rows.length === 0 ? 'Прошлых сессий нет' : '';
     note.hidden = note.textContent === '';
-    sync();
-    rove(list, '.history-item');
+    applyFilter();
   }
 
   async function load(): Promise<void> {

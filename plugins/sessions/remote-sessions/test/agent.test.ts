@@ -184,7 +184,7 @@ describe('facts и history', () => {
     assert.equal('version' in missing, false);
   });
 
-  it('history: каталог вне проектов или проект без хостов - пусто, иначе записи службы без поля host', async () => {
+  it('history: каталог вне проектов или проект без хостов - пусто, иначе записи службы с хостом (по нему ищут «Сессии проекта»)', async () => {
     const f = fakeFile();
     assert.deepEqual(await agentWith(f.ssh).history('/нет'), []);
     assert.deepEqual(await agentWith(f.ssh, { projectOf: async () => ({ repos: ['/r/a'], hosts: [] }) }).history('/r/a'), []);
@@ -193,7 +193,7 @@ describe('facts и history', () => {
       projectOf: async () => ({ repos: ['/r/a'], hosts: ['dev1'] }),
       service: { historyOf: () => Promise.resolve({ entries, unreachable: [] }) } as unknown as RemoteService,
     });
-    assert.deepEqual(await a.history('/r/a'), [{ id: `${SID}@dev1`, cwd: '/r/a', title: 'т', updated: 7 }]);
+    assert.deepEqual(await a.history('/r/a'), [{ id: `${SID}@dev1`, cwd: '/r/a', title: 'т', updated: 7, host: 'dev1' }]);
   });
 });
 

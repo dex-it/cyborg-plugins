@@ -267,7 +267,8 @@ export function makeAgent(deps: AgentDeps): Agent {
       const project = await deps.projectOf(cwd);
       if (!project || project.hosts.length === 0) return [];
       const found = await deps.service.historyOf(project, true);
-      return found.entries.map(({ id, cwd: dir, title, updated }) => ({ id, cwd: dir, title, updated }));
+      // `host` сверх контракта: вид «Сессии проекта» плагина sessions показывает его и ищет по нему.
+      return found.entries.map(({ id, cwd: dir, title, updated, host }) => ({ id, cwd: dir, title, updated, host }));
     },
   };
 }
