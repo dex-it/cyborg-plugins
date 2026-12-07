@@ -4,44 +4,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import type { Rig } from './kit.ts';
-import { lead, realize, remoteMcp, sessionsRig, until, type Mcp, type Proc, type Realized } from './tunnel-kit.ts';
-
-interface Peer {
-  id: number;
-  self?: boolean;
-  host?: string;
-  link?: string;
-  parent?: number;
-  child?: boolean;
-  state: string;
-  cwd: string;
-}
-
-const peersOf = async (mcp: Mcp): Promise<Peer[]> => JSON.parse((await mcp.tool('list_sessions')).text) as Peer[];
-
-/** Локальный руководитель порождает удалённого агента и подключается к его терминалу и MCP, как это делает окно и claude на хосте. */
-async function spawnRemote(r: Rig, boss: Awaited<ReturnType<typeof lead>>, branch: string) {
-  assert.ok(r.repos);
-  const before = r.pty.procs.length;
-  const answer = await boss.mcp.tool('spawn_agent', { host: 'dev1', repo: r.repos.work.dir, branch, prompt: 'сделай задание X' });
-  assert.equal(answer.isError, false, answer.text);
-  const number = Number(/сессии (\d+) на dev1/.exec(answer.text)?.[1]);
-  assert.ok(number > 0, answer.text);
-  const proc = r.pty.procs[before] as Proc;
-  assert.equal(proc.file, 'ssh');
-  const term = realize(r, proc);
-  await until('claude на хосте получил задание', () => term.out.text.includes('сделай задание X'));
-  const sid = readdirSync(r.cyborg('sessions')).find((n) => existsSync(r.cyborg('sessions', n, 'mcp.json')));
-  assert.ok(sid, 'сессия на хосте');
-  const events = r.cyborg('sessions', sid, 'events.jsonl');
-  // Хуки claude на хосте: подставной пишет SessionStart без номера разговора, поэтому тест дописывает его, как настоящий хук.
-  await until('вкладка агента узнала начало сессии по опросу хоста', async () => {
-    appendFileSync(events, `${JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid })}\n`);
-    return (await peersOf(boss.mcp)).find((p) => p.id === number)?.state === 'waiting';
-  });
-  return { number, proc, term, sid, mcp: remoteMcp(r, sid), events };
-}
+import { lead, peersOf, realize, sessionsRig, spawnRemote, until, type Mcp, type Proc, type Realized } from './tunnel-kit.ts';
 
 const delivered = (proc: Proc): string => proc.writes.join('');
 

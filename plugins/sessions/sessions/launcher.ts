@@ -322,7 +322,7 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     }
     const previous = registry.byDoc(doc);
     if (previous) registry.remove(previous.sessionId);
-    const tab: Tab = { sessionId, doc, title, agent: provider.pluginId, dirs: [input.cwd, ...input.addDirs], project, handle };
+    const tab: Tab = { sessionId, doc, title, agent: provider.pluginId, dirs: [input.cwd, ...input.addDirs], project, ...(input.resumeId !== undefined && { resumeId: input.resumeId }), handle };
     registry.add(tab);
     hooks?.attach(tab, lineage, false);
     if (options.labels) registry.setLabels(sessionId, options.labels);
@@ -375,7 +375,7 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
       const addDirs = strings(doc.data, 'addDirs');
       const resumeId = field(doc.data, 'resumeId');
       const project = field(doc.data, 'project');
-      const tab: Tab = { sessionId, doc: doc.id, title: doc.title, agent, dirs: [cwd, ...addDirs], ...(project !== undefined && { project }), handle };
+      const tab: Tab = { sessionId, doc: doc.id, title: doc.title, agent, dirs: [cwd, ...addDirs], ...(project !== undefined && { project }), ...(resumeId !== undefined && { resumeId }), handle };
       registry.add(tab);
       const lineage = lineageIn(doc.data);
       hooks?.attach(tab, lineage, true);

@@ -3,7 +3,7 @@ import { cleanMessage } from './args.ts';
 import { SUBMIT_DELAY_MS } from './input.ts';
 import type { ChildSessions } from './child-sessions.ts';
 import type { Registry, Tab } from './registry.ts';
-import { childExitText, REPORT_ACCEPTED, REPORTED_ERROR, reportNote, reportText } from './report.ts';
+import { childExitText, REPORT_ACCEPTED, REPORTED_ERROR, reportNote, reportText, SLEPT_NOTE, sleptText } from './report.ts';
 import type { PeerInfo, ReportArgs, SayResult, SessionKind, SessionState, DeclaredTask } from './tools.ts';
 
 // Сведения о сессиях, нужные инструментам делегирования: номер `CC<n>`, состояние по событиям агента (FR-15005), очередь сообщений работающей вкладке (FR-15008),
@@ -108,6 +108,30 @@ export interface DelegationDeps {
 
 const sameDirs = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && [...a].sort().join('\0') === [...b].sort().join('\0');
 
+/** Плагин-агент удалённых сессий: его `launch` ведёт `ssh` к демону на хосте (`remote-sessions`). */
+export const REMOTE_AGENT = 'remote-sessions';
+/** Сколько удалённых вкладок помнится ради их позднего итога. */
+const ORIGINS_MAX = 200;
+
+/** Чем кончилась удалённая сессия: сообщает `remote-sessions` командой `sessions.remote-outcome`. */
+export interface RemoteOutcome {
+  /** `ended` - демон закрыл по лимиту или сбою запуска, `slept` - уснула по простою, `closed` - уборка после close кончилась позже, чем её ждали. */
+  readonly kind: 'ended' | 'slept' | 'closed';
+  readonly host: string;
+  /** `ended`: причина, названная демоном. */
+  readonly reason?: string;
+  /** Отказ уборки клонов с путями на хосте. */
+  readonly refusal?: string;
+}
+
+/** Кому нести итог удалённой сессии: переживает выход `ssh` вкладки, когда остальное о ней уже забыто. */
+interface RemoteOrigin {
+  readonly number: number;
+  readonly parent: string | undefined;
+  /** Сессии, вызвавшие закрытие: им уходит поздний отказ уборки. */
+  readonly closers: Set<string>;
+}
+
 /** Номер из заголовка вкладки («Claude Code 3» - 3). */
 const numberInTitle = (title: string): number | undefined => {
   const digits = /(\d+)$/.exec(title)?.[1];
@@ -125,6 +149,8 @@ export interface RemoteInfo {
 export class Delegation {
   private readonly metas = new Map<string, Meta>();
   private readonly remotes = new Map<string, RemoteInfo>();
+  /** По идентификатору сессии на хосте. */
+  private readonly origins = new Map<string, RemoteOrigin>();
   /** Идентификаторы удалённых сессий на хосте, чей хост в последний раз не ответил: сообщает remote-sessions. */
   private offline: ReadonlySet<string> = new Set();
   private readonly deps: DelegationDeps;
@@ -173,8 +199,52 @@ export class Delegation {
       ready: false,
     };
     this.metas.set(tab.sessionId, meta);
+    if (tab.agent === REMOTE_AGENT && tab.resumeId !== undefined) this.remember(tab.resumeId, meta);
     if (adopted) this.deps.log(`${tab.title}: подхвачена как CC${String(meta.number)}, состояние станет известно по первому событию`);
     return meta.number;
+  }
+
+  /** Открытая из «Истории» заново поручившую не называет: остаётся прежняя, пока итог не пришёл. */
+  private remember(sid: string, meta: Meta): void {
+    const old = this.origins.get(sid);
+    this.origins.delete(sid);
+    this.origins.set(sid, { number: meta.number, parent: meta.lineage.parent ?? old?.parent, closers: old?.closers ?? new Set() });
+    while (this.origins.size > ORIGINS_MAX) this.origins.delete(this.origins.keys().next().value as string);
+  }
+
+  /** Сессию на хосте закрывает инструментом сессия `caller`. */
+  remoteClosing(sid: string, caller: string | undefined): void {
+    if (caller !== undefined) this.origins.get(sid)?.closers.add(caller);
+  }
+
+  /** Закрытие уложилось в срок: позднего итога не будет. */
+  remoteClosed(sid: string): void {
+    this.origins.delete(sid);
+  }
+
+  /**
+   * Итог удалённой сессии: открывшей - в очередь, а нет её (или вкладку открыл человек) - уведомлением; вкладка закрывается.
+   * Поздний итог уборки уходит только вызвавшей закрытие и открывшей, и только с отказом: окно с ним показывает `remote-sessions`.
+   */
+  async remoteOutcome(sid: string, outcome: RemoteOutcome): Promise<void> {
+    const origin = this.origins.get(sid);
+    this.origins.delete(sid);
+    const tag = origin?.number ?? sid.slice(0, 8);
+    const title = `CC${String(tag)} · ${outcome.host}`;
+    const toParent = (text: string): boolean => origin?.parent !== undefined && this.enqueue(origin.parent, text);
+    if (outcome.kind === 'ended') {
+      const report = { status: 'failed', summary: [outcome.reason, outcome.refusal].filter(Boolean).join('\n') };
+      if (!toParent(reportText(tag, outcome.host, report))) this.deps.notify(title, reportNote(report));
+    } else if (outcome.kind === 'slept') {
+      if (!toParent(sleptText(tag, outcome.host))) this.deps.notify(title, SLEPT_NOTE);
+    } else if (outcome.refusal !== undefined) {
+      for (const to of new Set([...(origin?.closers ?? []), origin?.parent])) if (to !== undefined) this.enqueue(to, outcome.refusal);
+    }
+    for (const tab of this.deps.registry.all().filter((t) => t.agent === REMOTE_AGENT && t.resumeId === sid)) {
+      // Забыта до закрытия: оно не должно ни идти на хост за уборкой (спящую это стёрло бы), ни считаться закрытием человеком.
+      this.forget(tab.sessionId);
+      await this.deps.closeTab(tab);
+    }
   }
 
   /** Родитель и семья для новой вкладки; родителя уже нет - его id остаётся (метка), семья берётся как у него. */

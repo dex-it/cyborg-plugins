@@ -1,9 +1,10 @@
 import type { AgentEvent, AgentToolsEndpoint, PluginContext } from '@cyborg-harness/contracts';
 import type { RemoteSessionBinding } from '@cyborg-plugins/contracts';
 import { collectTools, readActions, type ToolSource } from './agent-tools.ts';
+import { cleanMessage } from './args.ts';
 import { installAssets } from './assets.generated.ts';
 import { ChildSessions } from './child-sessions.ts';
-import { Delegation, type Lineage, type RemoteInfo } from './delegation.ts';
+import { Delegation, REMOTE_AGENT, type Lineage, type RemoteInfo, type RemoteOutcome } from './delegation.ts';
 import { Handoffs } from './handoff.ts';
 import { builtinPlugins, CORE_PLUGIN } from './builtin.ts';
 import type { Launcher, LauncherHooks } from './launcher.ts';
@@ -38,8 +39,23 @@ export const EXECUTION_SKILL = 'cyborg:task-execution';
 export const CHILD_PROMPT = `Задачу тебе поручила другая сессия: доведи её до результата сама. До первой правки оцени жанр и размер, загрузи подходящие скиллы и реши, что делать самой, а что - субагентам с явными model и effort; как именно - скилл ${EXECUTION_SKILL}.`;
 export const PARALLEL_PROMPT = `Cyborg ведёт работу в параллельных сессиях - локальных и удалённых, на серверах по SSH. Задачу, которая распадается на независимые части, можно делегировать другим сессиям Cyborg: в первый раз спроси человека и запомни его решение; как делегировать, вести задачу совместно, распределять нагрузку и закрывать отработавших - скилл ${PARALLEL_SKILL}.`;
 
-/** Плагин-агент удалённых сессий: его `launch` ведёт `ssh` к демону на хосте (`remote-sessions`). */
-export const REMOTE_AGENT = 'remote-sessions';
+export { REMOTE_AGENT };
+
+const SID = /^[0-9a-f-]{8,64}$/;
+/** Предел одного поля итога с хоста: сами поля режет `remote-sessions`, здесь - от чужого вызова команды. */
+const MAX_OUTCOME_TEXT = 8000;
+
+/** Итог удалённой сессии из аргумента команды: тексты уходят в ввод сессии и в уведомление, поэтому чистятся здесь же. */
+function readOutcome(value: unknown): RemoteOutcome {
+  const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+  const text = (x: unknown): string => (typeof x === 'string' ? cleanMessage(x).slice(0, MAX_OUTCOME_TEXT) : '');
+  const { kind } = v;
+  const host = text(v.host);
+  if ((kind !== 'ended' && kind !== 'slept' && kind !== 'closed') || host === '') throw new Error('итог удалённой сессии: нужны kind и host');
+  const reason = text(v.reason);
+  const refusal = text(v.refusal);
+  return { kind, host, ...(reason && { reason }), ...(refusal && { refusal }) };
+}
 
 const sameDirs = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && [...a].sort().join('\0') === [...b].sort().join('\0');
 
@@ -128,11 +144,20 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       const found = delegation.remoteByNumber(number);
       if (found) await ctx.commands.run('remote-sessions.report', found.remote.sid);
     },
-    async close(number, keep) {
+    async close(number, keep, caller) {
       const found = delegation.remoteByNumber(number);
       if (!found) throw new Error(`сессия ${String(number)} не удалённая`);
       closedRemotely.add(found.sessionId);
-      const text = String(await ctx.commands.run('remote-sessions.close', found.remote.sid, keep));
+      delegation.remoteClosing(found.remote.sid, caller === undefined ? undefined : delegation.sessionOf(caller));
+      let text: string;
+      try {
+        text = String(await ctx.commands.run('remote-sessions.close', found.remote.sid, keep));
+      } catch (error) {
+        // Хост не ответил: вкладка остаётся, и крестик снова закрывает сессию на хосте.
+        closedRemotely.delete(found.sessionId);
+        throw error;
+      }
+      delegation.remoteClosed(found.remote.sid);
       // Сессия на хосте завершена, и `ssh` вкладки выходит вместе с ней: вкладку снимаем по id, номер к этому времени мог освободиться.
       const tab = registry.get(found.sessionId);
       if (tab) await closeTab(tab);
@@ -327,6 +352,11 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       ctx.commands.register('sessions.side-ask', (sessionId, prompt) => {
         if (typeof sessionId !== 'string' || typeof prompt !== 'string' || prompt.length > MAX_SIDE_PROMPT) return { ok: false, reason: 'bad-request' };
         return sideQuestions.ask(sessionId, prompt);
+      });
+      // Итог удалённой сессии от remote-sessions: он подтверждает его хосту, только когда эта команда выполнилась.
+      ctx.commands.register('sessions.remote-outcome', async (sid, outcome) => {
+        if (typeof sid !== 'string' || !SID.test(sid)) throw new Error('итог удалённой сессии: sid не годится');
+        await delegation.remoteOutcome(sid, readOutcome(outcome));
       });
       // Номера разговоров Claude Code, открытых другой сессией: «История» помечает их как дочерние.
       ctx.commands.register('sessions.children', async () => [...(await children.all())]);

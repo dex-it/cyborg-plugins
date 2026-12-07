@@ -567,8 +567,11 @@ export interface RemoteToolsPort {
   prepare(caller: number, host: string, limits?: Limits): Promise<void>;
   /** Итог круга отмечен на хосте (демон не закроет сессию по лимиту задачи). */
   report(id: number): Promise<void>;
-  /** Завершает сессию на хосте и убирает клоны (keep - оставляет) и закрывает вкладку (она к этому времени могла выйти сама: ssh завершился вместе с сессией); ответ - текст итога для модели. */
-  close(id: number, keep: boolean): Promise<string>;
+  /**
+   * Завершает сессию на хосте и убирает клоны (keep - оставляет) и закрывает вкладку (она к этому времени могла выйти сама: ssh завершился вместе с сессией); ответ - текст итога для модели.
+   * `caller` - вызвавшая сессия: ей уходит отказ уборки, пришедший позже отказа по сроку.
+   */
+  close(id: number, keep: boolean, caller?: number): Promise<string>;
 }
 
 /** Поручение другой вкладке (`Handoffs.request` из handoff.ts): номер новой сессии, когда она открыта. */
@@ -632,7 +635,7 @@ export function createSessionTools(
         if (valid.id !== caller) {
           const target = peers.find((p) => p.id === valid.id);
           // Чужую удалённую вкладку закрывают так же, как close_agent: на хосте убираются клоны.
-          if (target?.host && remote) return closeRemote(valid.id, false);
+          if (target?.host && remote) return closeRemote(valid.id, false, caller);
           sessions.noteClosing?.(valid.id, caller);
           await close(valid.id);
           return `Вкладка сессии ${String(valid.id)} закрыта.`;
@@ -656,7 +659,7 @@ export function createSessionTools(
       if (name === CLOSE_AGENT_TOOL && remote) {
         const valid = validateCloseAgent(value, peers);
         if (typeof valid === 'string') throw new Error(valid);
-        return closeRemote(valid.id, valid.keep);
+        return closeRemote(valid.id, valid.keep, caller);
       }
       if (name === SPAWN_AGENT_TOOL && remote) {
         const valid = validateSpawn(value, dirs, context.hosts ?? [], context.choices);
@@ -680,8 +683,8 @@ export function createSessionTools(
   }
 
   /** Завершение удалённой сессии: на хосте процесс останавливается и клоны убираются, затем вкладка закрывается (это делает удалённая часть). */
-  async function closeRemote(id: number, keep: boolean): Promise<string> {
+  async function closeRemote(id: number, keep: boolean, caller: number): Promise<string> {
     if (!remote) throw new Error('удалённые сессии недоступны');
-    return remote.close(id, keep);
+    return remote.close(id, keep, caller);
   }
 }

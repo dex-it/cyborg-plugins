@@ -236,15 +236,13 @@ async function attach(sid2, instance2, size, tunnel2, fwd2, mic2) {
       case "reset":
         process.stdout.write("\x1Bc" + String(msg.modes ?? ""));
         return;
+      // `ended` (итог закрытия по лимиту или сбоя запуска) терминал не подтверждает: `ack` стёр бы его на хосте раньше, чем его заберёт плагин (он и подтверждает).
       case "exit":
         exitCode = Number(msg.code) || 0;
         process.stdout.write(`\r
 [\u0441\u0435\u0441\u0441\u0438\u044F \u043D\u0430 \u0445\u043E\u0441\u0442\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0430, \u043A\u043E\u0434 ${String(exitCode)}${typeof msg.reason === "string" && msg.reason ? `: ${msg.reason}` : ""}]\r
 `);
         socket.end();
-        return;
-      case "ended":
-        send({ type: "ack", sid: sid2 });
         return;
       case "slept":
         process.stdout.write("\r\n[\u0441\u0435\u0441\u0441\u0438\u044F \u043D\u0430 \u0445\u043E\u0441\u0442\u0435 \u0441\u043F\u0438\u0442: \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0435\u0451 \u0438\u0437 \xAB\u0418\u0441\u0442\u043E\u0440\u0438\u0438\xBB]\r\n");

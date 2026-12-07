@@ -1376,7 +1376,10 @@ var Daemon = class {
     const conn = { send: (m) => client.send(m), instance: "", open: true };
     this.conns.add(conn);
     return {
-      receive: (msg) => void this.handle(conn, msg).catch((e) => conn.send({ type: "error", rid: msg.rid, message: String(e?.message ?? e).slice(0, 500) })),
+      receive: (msg) => {
+        conn.open = true;
+        void this.handle(conn, msg).catch((e) => conn.send({ type: "error", rid: msg.rid, message: String(e?.message ?? e).slice(0, 500) }));
+      },
       close: () => {
         conn.open = false;
         this.conns.delete(conn);

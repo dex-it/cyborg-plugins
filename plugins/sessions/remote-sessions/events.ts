@@ -71,6 +71,8 @@ export function translate(hook: HookEvent, cwd: string | undefined): AgentEvent[
 export interface RemoteGate {
   note(hook: HookEvent): void;
   open(): boolean;
+  /** Последний вопрос человеку остался без ответа. */
+  asking(): boolean;
 }
 
 /**
@@ -117,6 +119,7 @@ export function remoteGate(): RemoteGate {
       }
     },
     open: () => started && !busy && !asking && calls.size === 0,
+    asking: () => asking,
   };
 }
 
