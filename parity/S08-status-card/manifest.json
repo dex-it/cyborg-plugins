@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "S08",
+  "title": "Карточка «Статус»",
+  "about": "Кнопка «Статус» открывает карточку: задача Jira SMK-1 в работе, детали по клику, «Начать» создаёт сессию по ключу, повторное нажатие возвращает к ней без новой вкладки.",
+  "status": "played",
+  "baseline": "ai-cyborg",
+  "claudeCode": "2.1.314",
+  "source": {
+    "commit": "6fd308f",
+    "file": "test/parity/S08-status-card.json",
+    "recordedOn": "e4beb72"
+  }
+}

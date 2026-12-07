@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "ESNext.Disposable", "DOM", "DOM.Iterable"]
+  },
+  "include": ["player/*.ts", "S*/scenario.ts", "test"],
+  "exclude": []
+}

@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "S06",
+  "title": "Старт сессии по задаче",
+  "about": "Панель «Задачи» берёт открытые задачи GitHub через gh (подставной, FAKE_GH=data), «Начать» создаёт сессию с намерением {task} и промптом из ссылки; в аргументы claude попадают ссылка и команда gh, а не название и автор.",
+  "status": "played",
+  "baseline": "ai-cyborg",
+  "claudeCode": "2.1.314",
+  "source": {
+    "commit": "6fd308f",
+    "file": "test/parity/S06-start-by-task.json",
+    "recordedOn": "e4beb72"
+  }
+}

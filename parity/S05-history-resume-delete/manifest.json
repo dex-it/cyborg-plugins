@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "S05",
+  "title": "Продолжение и удаление из истории",
+  "about": "Журнал прошлой сессии в ~/.claude/projects/<репозиторий>: вкладка «Сессии» показывает её по заголовку (history:list), клик продолжает через session:resume (claude --resume <id>), «×» с подтверждением стирает журнал (history:delete).",
+  "status": "played",
+  "baseline": "ai-cyborg",
+  "claudeCode": "2.1.314",
+  "source": {
+    "commit": "6fd308f",
+    "file": "test/parity/S05-history-resume-delete.json",
+    "recordedOn": "e4beb72"
+  }
+}
