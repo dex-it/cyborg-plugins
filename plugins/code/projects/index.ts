@@ -1,5 +1,5 @@
 import type { PluginContext, PluginModule, Provider, Remote, Subscription } from '@cyborg-harness/contracts';
-import type { ProjectFile, ProjectInfo, ProjectSettingsV11, ProjectsChange, ProjectsV11, SettingsSection, SettingsValues } from '@cyborg-plugins/contracts';
+import type { ProjectBadge, ProjectBadges, ProjectFile, ProjectInfo, ProjectSettingsV11, ProjectsChange, ProjectsV11, SettingsSection, SettingsValues } from '@cyborg-plugins/contracts';
 import { isInside, isPlainPath, problemFromRefusal, readProjects, validateProjectsState, type Project, type ProjectsProblem } from './model.ts';
 import { mainRepoOf, OWNER_KEYS, projectFileOf, readProjectFile, SETTINGS_KEYS, sharedMains, stable, withFileFields, writeProjectFile, type ProjectFileRead } from './project-file.ts';
 import { treeRoots } from './roots.ts';
@@ -510,6 +510,42 @@ const plugin: PluginModule = {
       const reply: FormReply = { project: found ? info(found) : null, state: { projects: list.map(info), lastProjectId: selectedId }, sections: out, problem: currentProblem() };
       return reply;
     });
+    // Значки проекта (`cyborg.project-badge`, паспорт): `projects` только рисует. Поставщик появляется позже этого плагина, поэтому подписка берётся при первом обращении.
+    const watched = new Set<string>();
+    const badgeProviders = (): readonly Provider<Remote<ProjectBadges>>[] => {
+      const found = ctx.contracts.all('cyborg.project-badge', 1);
+      for (const provider of found) {
+        if (watched.has(provider.pluginId)) continue;
+        watched.add(provider.pluginId);
+        void provider.impl
+          .onChange(() => tell())
+          .catch?.((error: unknown) => {
+            watched.delete(provider.pluginId);
+            ctx.log(`значок ${provider.pluginId}: подписка не взялась (${messageOf(error)})`, 'warn');
+          });
+      }
+      return found;
+    };
+    reg('projects.badges', async (id) => {
+      const target = str(id, 'projects.badges');
+      const out: (ProjectBadge & { readonly provider: string })[] = [];
+      for (const provider of badgeProviders()) {
+        try {
+          const badge = await provider.impl.badge(target);
+          if (badge) out.push({ ...badge, provider: provider.pluginId });
+        } catch (error) {
+          ctx.log(`значок ${provider.pluginId}: ${messageOf(error)}`, 'warn');
+        }
+      }
+      return out;
+    });
+    reg('projects.badge-open', async (provider, id) => {
+      const name = str(provider, 'projects.badge-open');
+      const found = badgeProviders().find((p) => p.pluginId === name);
+      if (!found) throw new Error(`Значка нет: ${name}`);
+      await found.impl.open(str(id, 'projects.badge-open'));
+    });
+
     // Меню «Новый проект…» и «Свойства проекта…»: форма - модальное окно плагина; ответ - итог формы.
     const openForm = (projectId?: string): Promise<unknown> =>
       ctx.views.modal('project-form', { title: projectId === undefined ? 'Новый проект' : 'Свойства проекта', data: projectId === undefined ? {} : { projectId }, size: { width: 640, height: 520 }, escape: 'view' });

@@ -8,6 +8,7 @@
     ],
     "plugins": [
       "remote-sessions",
+      "project-passport",
       "next-actions",
       "claude-extensions",
       "command-buttons"

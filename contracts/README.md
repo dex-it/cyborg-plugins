@@ -26,6 +26,7 @@ import type { ProjectInfo } from '@cyborg-plugins/contracts';
 | `cyborg.session-bar` 1 | many | `sessions` | `command-buttons` | `state`, `press`, `shown`, `onChange` |
 | `cyborg.prompts` 1 | one | `command-buttons` | `command-buttons` | `template` |
 | `cyborg.pr-lookup` 1 | many | `command-buttons` | `trackers` | `find` |
+| `cyborg.project-badge` 1 | many | `projects` | `project-passport` | `badge`, `open`, `onChange` |
 | `cyborg.sessions` 1.2 | one | `sessions` | `sessions` | `onChange`, `reveal` (типы ядра) и `create`, `send`, `paste`, `labels`, `setLabels`, `find`, `uses` (`SessionsV12`) |
 | `cyborg.git` 1.2 | one | `git` | `git` | `status`, `onChange` (типы ядра), `root`, `branch`, `headContent`, `branches`, `switch`, `remotes`, `files` (`GitV11`) и `grep`, `changes` (`GitV12`, поиск) |
 

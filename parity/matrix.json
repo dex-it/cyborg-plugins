@@ -19,7 +19,8 @@
     "15-session-mcp": {"tests": ["mcp.test.ts", "session-tools.test.ts", "child-sessions.test.ts"], "scenarios": ["S19"]},
     "16-markdown-view": {"tests": ["md-links.test.ts", "write-file.test.ts"], "scenarios": ["S20"]},
     "17-ssh-remote-agents": {"tests": ["remote-args.test.ts", "remote-auth.test.ts", "remote-config.test.ts", "remote-link.test.ts", "remote-tools.test.ts", "agentd.test.ts", "host-disk.test.ts", "mic.test.ts"], "scenarios": ["S21"]},
-    "18-run-file": {"tests": ["run-file.test.ts"], "scenarios": ["S22"]}
+    "18-run-file": {"tests": ["run-file.test.ts"], "scenarios": ["S22"]},
+    "20-project-passport": {"tests": ["passport.test.ts"], "scenarios": []}
   },
   "rows": [
     {"id": "FR-1002", "kind": "requirement", "feature": "01-tasks-panel", "title": "Источники задач по remote проекта", "owner": "trackers", "task": "M-13", "status": "parity"},
@@ -363,6 +364,21 @@
     {"id": "<главный репозиторий>/.cyborg/project.json", "kind": "data", "owner": "projects", "task": "T-20", "probe": "project.json", "status": "ported", "since": "0406ec7"},
     {"id": "userData/passport-local.json (отметки главных репозиториев)", "kind": "data", "owner": "projects", "task": "T-20", "probe": "passport-local.json", "status": "allowlist", "reason": "Отметку главного репозитория хранит projects в state воркспейса (раздел mains), а не в общем файле userData, и прежний passport-local.json не читается: плагину недоступны файлы приложения ai-cyborg, миграции нет (D-00, решение 7: https://dex-it.github.io/cyborg-plugins/development/decisions/). Карточка: https://github.com/dex-it/cyborg-plugins/blob/master/plugins/code/projects/README.md", "since": "0406ec7"},
     {"id": "<воркспейс>.actions.json и поле commands файла воркспейса как запасной слой проекта", "kind": "data", "owner": "projects", "task": "T-20", "probe": ".actions.json", "status": "allowlist", "reason": "Прежние слои кнопок и действий проекта не читаются и откат на прежнюю версию не поддерживается: миграции данных нет (D-00, решение 7: https://dex-it.github.io/cyborg-plugins/development/decisions/). Слой проекта - только разделы commands и actions файла .cyborg/project.json: https://github.com/dex-it/cyborg-plugins/blob/master/plugins/code/projects/README.md", "since": "0406ec7"},
-    {"id": "<воркспейс>.cyws и фильтры окон выбора", "kind": "data", "owner": "core", "task": "V-05", "probe": ".cyws", "status": "not-started", "since": "0406ec7"}
+    {"id": "<воркспейс>.cyws и фильтры окон выбора", "kind": "data", "owner": "core", "task": "V-05", "probe": ".cyws", "status": "not-started", "since": "0406ec7"},
+    {"id": "FR-20001", "kind": "requirement", "feature": "20-project-passport", "title": "Способности паспорта и файлы", "owner": "project-passport", "task": "T-21", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-20002", "kind": "requirement", "feature": "20-project-passport", "title": "Пробел по файлам и метки «⚠» и «≈»", "owner": "project-passport", "task": "T-21", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-20003", "kind": "requirement", "feature": "20-project-passport", "title": "Проверка файлов паспорта без нажатия", "owner": "project-passport", "task": "T-21", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-20004", "kind": "requirement", "feature": "20-project-passport", "title": "Точка в строке проекта", "owner": "project-passport", "task": "T-21", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-20005", "kind": "requirement", "feature": "20-project-passport", "title": "Окно «Паспорт проекта»", "owner": "project-passport", "task": "T-21", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-20006", "kind": "requirement", "feature": "20-project-passport", "title": "Проба агента по кнопке", "owner": "project-passport", "task": "T-22", "status": "not-started", "since": "0406ec7"},
+    {"id": "FR-20007", "kind": "requirement", "feature": "20-project-passport", "title": "Проверка источника и подтверждение смысловых способностей", "owner": "project-passport", "task": "T-22", "status": "not-started", "since": "0406ec7"},
+    {"id": "FR-20008", "kind": "requirement", "feature": "20-project-passport", "title": "Отказ «Не нужно»", "owner": "project-passport", "task": "T-21", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-20009", "kind": "requirement", "feature": "20-project-passport", "title": "Проект из нескольких репозиториев и главный репозиторий", "owner": "project-passport", "task": "T-21", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-20010", "kind": "requirement", "feature": "20-project-passport", "title": "Исправление пробела сессией и повторная проба", "owner": "project-passport", "task": "T-22", "status": "not-started", "since": "0406ec7"},
+    {"id": "FR-20011", "kind": "requirement", "feature": "20-project-passport", "title": "Поручение сессии настройки начальным промптом", "owner": "project-passport", "task": "T-22", "status": "not-started", "since": "0406ec7"},
+    {"id": "FR-20012", "kind": "requirement", "feature": "20-project-passport", "title": "Кандидаты в скиллы и установка по решению человека", "owner": "project-passport", "task": "T-22", "status": "not-started", "since": "0406ec7"},
+    {"id": "FR-20013", "kind": "requirement", "feature": "20-project-passport", "title": "Без claude: проба и исправление недоступны, проверка файлов идёт", "owner": "project-passport", "task": "T-22", "status": "not-started", "since": "0406ec7"},
+    {"id": "NFR-20001", "kind": "requirement", "feature": "20-project-passport", "title": "Проверка файлов не блокирует интерфейс", "owner": "project-passport", "task": "T-21", "status": "ported", "since": "0406ec7"},
+    {"id": "NFR-20002", "kind": "requirement", "feature": "20-project-passport", "title": "Содержимое из репозитория и ответ пробы не исполняют кода и не грузят сеть", "owner": "project-passport", "task": "T-21", "status": "ported", "since": "0406ec7"}
   ]
 }

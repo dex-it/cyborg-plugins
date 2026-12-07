@@ -13,6 +13,7 @@ declare module '@cyborg-harness/contracts' {
     'cyborg.session-bar': { 1: SessionBar };
     'cyborg.prompts': { 1: Prompts };
     'cyborg.pr-lookup': { 1: PrLookup };
+    'cyborg.project-badge': { 1: ProjectBadges };
   }
 }
 
@@ -147,6 +148,29 @@ export interface ProjectsV11 extends Projects {
 export interface ProjectSettingsV11 extends ProjectSettings {
   /** Значения секции в ключах файла проекта (`trackers`, `jira`); `null` - ключ из файла убрать. `load` такого поставщика отдаёт значения файла проекта поверх своих. */
   fileFields(values: SettingsValues): Promise<Readonly<Record<string, unknown>>>;
+}
+
+// ---------- cyborg.project-badge ----------
+
+/** Значок проекта: короткий текст (точка паспорта - число пробелов, «✓», «–», «…»), пояснение и тон. */
+export interface ProjectBadge {
+  readonly text: string;
+  /** Что значок означает: подсказка и подпись для вспомогательных средств. */
+  readonly title: string;
+  readonly tone?: 'ok' | 'warn' | 'busy' | 'muted';
+}
+
+/**
+ * `cyborg.project-badge` 1, кратность many: поставщик (`project-passport`) отдаёт значок проекта, `projects` рисует его у выбранного проекта.
+ * Поставщиков нет - список проектов прежний.
+ */
+export interface ProjectBadges {
+  /** Значок проекта сейчас; нечего показать - `null`. Долгий расчёт отвечает «идёт» и сообщает итог через `onChange`. */
+  badge(projectId: string): Promise<ProjectBadge | null>;
+  /** Человек нажал значок: поставщик открывает своё окно и не ждёт его закрытия. */
+  open(projectId: string): Promise<void>;
+  /** Значок проекта изменился; слушатель получает `projectId`. */
+  onChange(listener: (projectId: string) => void): Subscription;
 }
 
 // ---------- cyborg.editor ----------
