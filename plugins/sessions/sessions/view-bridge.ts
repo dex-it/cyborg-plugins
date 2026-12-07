@@ -1,6 +1,7 @@
 import type { PluginContext, SessionChange } from '@cyborg-harness/contracts';
 import type { SessionsV12 } from '@cyborg-plugins/contracts';
 import { validateSessionId } from './args.ts';
+import { registerBar } from './bar.ts';
 import type { Launcher } from './launcher.ts';
 import { openablePath, webUrl } from './open-link.ts';
 import type { Registry } from './registry.ts';
@@ -22,7 +23,9 @@ export type MainMessage =
   /** Сочетание клавиш: новая сессия. */
   | { readonly type: 'new-session' }
   /** Сочетание клавиш: размер шрифта по умолчанию. */
-  | { readonly type: 'font-reset' };
+  | { readonly type: 'font-reset' }
+  /** Кнопки полосы изменились: вид перечитает `sessions.bar`. */
+  | { readonly type: 'bar' };
 
 interface Runtime {
   state: TabState;
@@ -147,6 +150,7 @@ export function createBridge(ctx: PluginContext, registry: Registry, launcher: L
   }
 
   registerViewCommands(ctx, launcher, { tabs, closeTab, post });
+  registerBar(ctx, () => post({ type: 'bar' }));
   const opened = (sessionId: string): void => {
     nudge();
     const tab = registry.get(sessionId);

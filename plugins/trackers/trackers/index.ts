@@ -77,6 +77,10 @@ const plugin: PluginModule = {
       projects,
       sessions: () => ctx.contracts.get('cyborg.sessions', 1) as Remote<SessionsV12> | undefined,
       reg,
+      template: async (id) => {
+        const prompts = ctx.contracts.get('cyborg.prompts', 1);
+        return prompts ? prompts.template(id) : undefined;
+      },
     };
     // Части плагина: каждая в своём файле и регистрирует свои команды.
     activateStatus(env);

@@ -14,6 +14,7 @@ import {
   type MrRef,
 } from './mrs-model.ts';
 import { MrsService } from './mrs-service.ts';
+import { createPrLookup } from './pr-lookup.ts';
 import { mrNumber, mrStatusText } from './mrs-view-model.ts';
 import { sourceKey, validateOpenArgs } from './refs.ts';
 import { MAX_TRACKED } from './tasks-list.ts';
@@ -53,6 +54,8 @@ export function mrBinding(projectId: string, mr: Pick<Mr, 'key' | 'kind' | 'numb
 export function activateMrs(env: TrackersEnv): void {
   const { ctx, service, reg } = env;
   const mrs = new MrsService(service);
+  // Открытый PR/MR ветки для подстановки `{pr}` кнопок-команд.
+  ctx.subscriptions.add(ctx.contracts.provide('cyborg.pr-lookup', '1.0', createPrLookup(async () => (await env.projects()?.list()) ?? [], mrs)));
   const guard = new StartGuard();
   /** Последнее известное о MR: название и пайплайн для метки. */
   const seen = new Map<string, Mr>();
@@ -177,7 +180,7 @@ export function activateMrs(env: TrackersEnv): void {
       const prior = seen.get(key);
       const mr: Mr = prior ?? { ...ref, key, title: '', author: '', sourceBranch: '', targetBranch: '', draft: false, state: 'open', pipeline: null, approvals: null, url: mrUrl(ref), createdAt: '', updatedAt: '', own: false, repos: [] };
       const labels: SessionLabels = { mr: mrBinding(projectId, mr) };
-      const handle = await sessions.create({ cwd, prompt: mrPrompt(ref, intent), labels });
+      const handle = await sessions.create({ cwd, prompt: mrPrompt(ref, intent, await env.template(`mr.${intent}`)), labels });
       remember([mr]);
       return { action: 'created', sessionId: handle.sessionId };
     } catch (error) {

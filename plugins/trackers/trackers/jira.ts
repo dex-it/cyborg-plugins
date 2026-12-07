@@ -37,6 +37,6 @@ export function activateJira(env: TrackersEnv, service: JiraService): void {
     },
   });
   const repos = async (projectId: string): Promise<readonly string[]> => ((await env.projects()?.list()) ?? []).find((p) => p.id === projectId)?.repos ?? [];
-  env.reg(JIRA_START, createJiraStart({ service, sessions: env.sessions, repos }));
+  env.reg(JIRA_START, createJiraStart({ service, sessions: env.sessions, repos, template: () => env.template('jira.start') }));
   for (const [name, handler] of Object.entries(commands)) env.reg(name, handler as (...args: unknown[]) => unknown);
 }

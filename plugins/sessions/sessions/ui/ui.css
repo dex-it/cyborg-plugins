@@ -180,3 +180,55 @@
   flex: none;
   color: var(--cy-muted);
 }
+
+/* Полоса кнопок под терминалом (cyborg.session-bar). */
+.command-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--cy-gap);
+  padding: 4px 6px;
+  border-top: 1px solid var(--cy-border);
+  font-family: var(--cy-font);
+  font-size: 12px;
+}
+
+.command-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.command-button {
+  padding: 2px 10px;
+  border: 1px solid var(--cy-border);
+  border-radius: var(--cy-radius);
+  background: var(--cy-surface);
+  color: var(--cy-fg);
+  font: inherit;
+}
+
+.command-button.no-submit {
+  border-style: dashed;
+}
+
+.command-button:disabled {
+  color: var(--cy-muted);
+}
+
+.command-separator {
+  width: 1px;
+  align-self: stretch;
+  background: var(--cy-border);
+}
+
+.command-notice {
+  color: var(--cy-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-notice.warn {
+  color: var(--cy-warning, #b8860b);
+}
