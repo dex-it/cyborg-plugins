@@ -22,6 +22,9 @@ export const ID_A = '11111111-1111-1111-1111-111111111111';
 export const ID_B = '22222222-2222-2222-2222-222222222222';
 export const ID_C = '33333333-3333-3333-3333-333333333333';
 
+/** Аргументы запуска без `--plugin-dir=` встроенного мода: его проверяет builtin.test. */
+export const bare = (args: readonly string[]): string[] => args.filter((a) => !a.startsWith('--plugin-dir='));
+
 /** Свой файл настроек плагина в его данных: имя по хешу содержимого. */
 export function settingsFile(data: string): string {
   const own = readdirSync(data).filter((name) => /^claude-hooks-[0-9a-f]{12}\.json$/.test(name));

@@ -4,7 +4,7 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { claudeArgs, LAUNCH_SCRIPT, MCP_SERVER, SESSION_ID, mcpConfig } from '../args.ts';
-import { DENIED_FLAGS, ID_A, manifest, rig, until, settingsFile } from './kit.ts';
+import { DENIED_FLAGS, ID_A, manifest, rig, until, settingsFile, bare } from './kit.ts';
 
 // Тестовые фрагменты вместо SESSION_PROMPT ai-cyborg: промпты изоляции и кнопок отдают плагины session-isolation и next-actions (M-06, M-18).
 const FRAGMENT = 'изоляция';
@@ -63,7 +63,7 @@ describe('запуск как в Cyborg: оболочка входа, --settings
     await using r = await rig();
     assert.deepEqual(await r.agent.facts(), { id: 'claude-code', title: 'Claude Code', found: true, version: '2.1.314', capabilities: { resume: true, history: true, events: true } });
     const spec = await r.agent.launch({ sessionId: 'a1', cwd: '/w', resumeId: 'r-1', promptFragments: ['изоляция', 'кнопки'], prompt: 'привет', extraDirs: ['/x', '/y'] });
-    assert.deepEqual(spec, {
+    assert.deepEqual({ ...spec, args: bare(spec.args) }, {
       program: '$SHELL',
       args: ['-lc', LAUNCH_SCRIPT, 'cyborg', '--resume', 'r-1', '--append-system-prompt', 'изоляция\n\nкнопки', 'привет', '--add-dir', '/x', '/y'],
       cwd: '/w',
@@ -84,7 +84,7 @@ describe('запуск как в Cyborg: оболочка входа, --settings
     await using r = await rig();
     const spec = await r.agent.launch({ sessionId: 'a2', cwd: '/w', tools: { url: 'http://127.0.0.1:9/mcp', token: 'секрет' } });
     const mcpFile = path.join(r.data, 'sessions', 'a2.mcp.json');
-    assert.deepEqual(spec.args.slice(3), [`--mcp-config=${mcpFile}`]);
+    assert.deepEqual(bare(spec.args).slice(3), [`--mcp-config=${mcpFile}`]);
     assert.equal(spec.env.CYBORG_MCP_TOKEN, 'секрет');
     const written = await readFile(mcpFile, 'utf8');
     assert.ok(!written.includes('секрет') && !spec.args.join(' ').includes('секрет'));
