@@ -28,7 +28,7 @@ describe('FR-5003: чтение журнала событий независим
     const run = r.run(spec, `cd ${wt}\nperm\nask\nwork suggest\n`);
     assert.equal(run.status, 0);
     assert.match(run.stdout, /fake-claude ready/);
-    assert.match(run.stdout, /ARGS: --settings .*claude-hooks\.json --append-system-prompt изоляция/);
+    assert.match(run.stdout, /ARGS: --settings .*claude-hooks-[0-9a-f]{12}\.json --append-system-prompt изоляция/);
     const { seen, dispose } = await listen(r, 's1');
     await until('события прочитаны', () => seen.length >= 5);
     assert.deepEqual(seen.slice(0, 4), [{ type: 'cwd', cwd: wt }, { type: 'activity', tool: 'EnterWorktree' }, { type: 'waiting', reason: 'Просит разрешение' }, { type: 'prompt' }]);

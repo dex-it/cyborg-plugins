@@ -1,8 +1,11 @@
 import type { AgentEvent } from '@cyborg-harness/contracts';
 import { MCP_SERVER, SESSION_ID } from './args.ts';
 
-/** Хук дописывает JSON события со своего stdin в файл сессии: Claude Code не оборачивается. */
-export const HOOK_COMMAND = '{ cat; echo; } >> "$CYBORG_EVENTS"';
+/**
+ * Хук дописывает JSON события со своего stdin в файл сессии: Claude Code не оборачивается.
+ * Код выхода всегда 0: код 2 у `PreToolUse` запрещает вызов, а недоступный файл событий не должен останавливать сессию.
+ */
+export const HOOK_COMMAND = '{ cat; echo; } >> "$CYBORG_EVENTS" || true';
 // Упавший инструмент шлёт PostToolUseFailure, а не PostToolUse: без него ход из одних отказов выглядел бы простоем.
 export const HOOK_EVENTS: readonly string[] = ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'Notification'];
 /** Пауза после Stop, в течение которой сессия обязана молчать, чтобы «ждёт» было объявлено. */

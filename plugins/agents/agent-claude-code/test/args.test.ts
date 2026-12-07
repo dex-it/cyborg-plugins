@@ -4,7 +4,7 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { claudeArgs, LAUNCH_SCRIPT, MCP_SERVER, SESSION_ID, mcpConfig } from '../args.ts';
-import { DENIED_FLAGS, ID_A, manifest, rig, until } from './kit.ts';
+import { DENIED_FLAGS, ID_A, manifest, rig, until, settingsFile } from './kit.ts';
 
 // Тестовые фрагменты вместо SESSION_PROMPT ai-cyborg: промпты изоляции и кнопок отдают плагины session-isolation и next-actions (M-06, M-18).
 const FRAGMENT = 'изоляция';
@@ -67,7 +67,7 @@ describe('запуск как в Cyborg: оболочка входа, --settings
       program: '$SHELL',
       args: ['-lc', LAUNCH_SCRIPT, 'cyborg', '--resume', 'r-1', '--append-system-prompt', 'изоляция\n\nкнопки', 'привет', '--add-dir', '/x', '/y'],
       cwd: '/w',
-      env: { CYBORG_EVENTS: path.join(r.data, 'sessions', 'a1.jsonl'), CYBORG_SETTINGS: path.join(r.data, 'claude-hooks.json') },
+      env: { CYBORG_EVENTS: path.join(r.data, 'sessions', 'a1.jsonl'), CYBORG_SETTINGS: settingsFile(r.data) },
     });
     assert.equal(await readFile(spec.env.CYBORG_EVENTS ?? '', 'utf8'), '', 'файл событий создан пустым');
     assert.ok(!path.basename(spec.env.CYBORG_EVENTS ?? '').includes(String(process.pid)), 'pid в имени файла не нужен');
@@ -97,7 +97,7 @@ describe('запуск как в Cyborg: оболочка входа, --settings
   it('режим разрешений человека не меняется: в --settings только хуки и allow сервера cyborg, во флагах нет режима и списка инструментов', async () => {
     await using r = await rig();
     const spec = await r.agent.launch({ sessionId: 'p1', cwd: '/w', resumeId: 'r-1', prompt: 'привет', extraDirs: ['/x'], promptFragments: ['f'], tools: { url: 'http://127.0.0.1:9/mcp', token: 't' } });
-    const settings = JSON.parse(await readFile(path.join(r.data, 'claude-hooks.json'), 'utf8')) as Record<string, unknown>;
+    const settings = JSON.parse(await readFile(settingsFile(r.data), 'utf8')) as Record<string, unknown>;
     assert.deepEqual(Object.keys(settings).toSorted(), ['hooks', 'permissions']);
     assert.deepEqual(settings.permissions, { allow: ['mcp__cyborg'], ask: ['mcp__cyborg__close_passport_item'] }, 'allow - ровно сервер cyborg, спрашивается только закрытие пункта паспорта; deny и defaultMode не заданы');
     const flags = [LAUNCH_SCRIPT, ...spec.args].join(' ');
@@ -124,13 +124,13 @@ describe('запуск как в Cyborg: оболочка входа, --settings
     assert.equal(r.kernel.pty.procs.length, before + 1, 'отклонённые запуски процессов не создали');
   });
 
-  it('claude-hooks.json лежит в данных плагина, события сессии - в sessions/<id>.jsonl; ended убирает файл сессии', async () => {
+  it('claude-hooks-<хеш>.json лежит в данных плагина, события сессии - в sessions/<id>.jsonl; ended убирает файл сессии', async () => {
     await using r = await rig();
-    const hooks = JSON.parse(await readFile(path.join(r.data, 'claude-hooks.json'), 'utf8')) as { hooks: Record<string, { matcher?: string; hooks: { command: string }[] }[]> };
+    const hooks = JSON.parse(await readFile(settingsFile(r.data), 'utf8')) as { hooks: Record<string, { matcher?: string; hooks: { command: string }[] }[]> };
     assert.deepEqual(Object.keys(hooks.hooks), ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'Notification']);
     assert.equal(hooks.hooks.PostToolUse?.[0]?.matcher, '*');
     assert.equal(hooks.hooks.PostToolUseFailure?.[0]?.matcher, '*');
-    assert.equal(hooks.hooks.Stop?.[0]?.hooks[0]?.command, '{ cat; echo; } >> "$CYBORG_EVENTS"');
+    assert.equal(hooks.hooks.Stop?.[0]?.hooks[0]?.command, '{ cat; echo; } >> "$CYBORG_EVENTS" || true');
     const spec = await r.agent.launch({ sessionId: 'f1', cwd: r.cwd });
     const file = spec.env.CYBORG_EVENTS ?? '';
     assert.equal((await stat(file)).isFile(), true);

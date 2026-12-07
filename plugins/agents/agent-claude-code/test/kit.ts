@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { appendFile, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -21,6 +21,13 @@ export const line = (record: object): string => `${JSON.stringify(record)}\n`;
 export const ID_A = '11111111-1111-1111-1111-111111111111';
 export const ID_B = '22222222-2222-2222-2222-222222222222';
 export const ID_C = '33333333-3333-3333-3333-333333333333';
+
+/** Свой файл настроек плагина в его данных: имя по хешу содержимого. */
+export function settingsFile(data: string): string {
+  const own = readdirSync(data).filter((name) => /^claude-hooks-[0-9a-f]{12}\.json$/.test(name));
+  assert.equal(own.length, 1, `файл настроек один: ${own.join(', ')}`);
+  return path.join(data, own[0] ?? '');
+}
 
 /** Ждёт условие опросом: события приходят от ОС, а не от вызова. */
 export async function until(what: string, cond: () => boolean | Promise<boolean>, timeout = 8000): Promise<void> {
