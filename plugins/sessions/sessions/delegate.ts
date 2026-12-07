@@ -5,6 +5,7 @@ import { installAssets } from './assets.generated.ts';
 import { ChildSessions } from './child-sessions.ts';
 import { Delegation, type Lineage, type RemoteInfo } from './delegation.ts';
 import { Handoffs } from './handoff.ts';
+import { builtinPlugins, CORE_PLUGIN } from './builtin.ts';
 import type { Launcher, LauncherHooks } from './launcher.ts';
 import { MCP_PATH, mcpHandler, type McpBackend } from './mcp.ts';
 import type { Registry, Tab } from './registry.ts';
@@ -19,7 +20,8 @@ import { createSessionTools, OWN_TOOLS, type HandoffRequest, type Limits, type R
 export const SERVER_VERSION = '1.0.0';
 
 /** Мод вопросов по выделенному: отдельный плагин Claude Code внутри ресурсов, его можно будет выключать отдельно (T-39). */
-export const ASK_MOD_DIR = 'mods/cyborg-ask';
+export const ASK_MOD_NAME = 'cyborg-ask';
+export const ASK_MOD_DIR = `mods/${ASK_MOD_NAME}`;
 /** Предел текста одного вопроса: фрагмент и прошлые вопросы окна уже обрезаны (side-question.ts). */
 const MAX_SIDE_PROMPT = 100_000;
 
@@ -50,6 +52,7 @@ export interface Delegate {
 
 export function createDelegate(ctx: PluginContext, registry: Registry): Delegate {
   const tokens = new Tokens();
+  const builtins = builtinPlugins(ctx.os);
   const sideQuestions = new SideQuestions();
   /** Сессии, чьи клоны на хосте уже убраны вызовом close_agent: закрытие их вкладки хост больше не трогает. */
   const closedRemotely = new Set<string>();
@@ -250,14 +253,18 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     async prepare(sessionId) {
       const url = await mcpUrl();
       const dir = await assets();
+      // Выключенное человеком ядро сессия не получает - ни скилла, ни повода делегировать.
+      const off = await builtins.disabled();
+      const core = dir !== undefined && !off.includes(CORE_PLUGIN);
+      const ask = dir !== undefined && !off.includes(ASK_MOD_NAME);
       let tools: AgentToolsEndpoint | undefined;
       if (url !== undefined) tools = { url, token: tokens.issue(sessionId) };
       return {
         ...(tools && { tools }),
         // Повод для делегирования - только когда есть и инструменты, и скилл, на который он ссылается.
-        fragments: tools && dir !== undefined ? [PARALLEL_PROMPT] : [],
-        // Мод опрашивает сервер сессии: без адреса и токена ему нечего делать.
-        args: dir !== undefined ? [`--plugin-dir=${dir}`, ...(tools ? [`--plugin-dir=${dir}/${ASK_MOD_DIR}`] : [])] : [],
+        fragments: tools && core ? [PARALLEL_PROMPT] : [],
+        // Мод опрашивает сервер сессии: без адреса и токена ему нечего делать. Выключается отдельно от ядра.
+        args: [...(core ? [`--plugin-dir=${dir}`] : []), ...(ask && tools ? [`--plugin-dir=${dir}/${ASK_MOD_DIR}`] : [])],
       };
     },
     lineageOf: (parent) => delegation.lineageOf(parent),
@@ -295,6 +302,9 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     registerCommands() {
       // Данные для вида: номер и подпись `CC<n> ↳<родитель>`, семья (цвет у всей семьи один; рисует вид).
       ctx.commands.register('sessions.family', () => delegation.family());
+      // Встроенные плагины Claude Code этих сессий: окно «Расширения Claude Code» (claude-extensions) показывает и выключает их.
+      ctx.commands.register('sessions.builtins.list', () => builtins.list());
+      ctx.commands.register('sessions.builtins.set', (name, enabled) => builtins.set(name, enabled));
       // Вопрос по выделенному в терминале: ответ даёт мод cyborg-ask этой сессии; нет мода - причина `no-mod`.
       ctx.commands.register('sessions.side-ask', (sessionId, prompt) => {
         if (typeof sessionId !== 'string' || typeof prompt !== 'string' || prompt.length > MAX_SIDE_PROMPT) return { ok: false, reason: 'bad-request' };

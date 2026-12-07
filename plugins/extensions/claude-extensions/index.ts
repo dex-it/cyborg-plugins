@@ -4,6 +4,7 @@ import { createActionRunner } from './extensions-act.ts';
 import { AllowedPaths, createExtensionsHandlers } from './extensions-handlers.ts';
 import { codeOf } from './extensions-read.ts';
 import { UsageStore } from './extensions-usage.ts';
+import { createBuiltins } from './builtins.ts';
 import { fetchHub, HubStore } from './hubs.ts';
 import { gatewayFetch } from './net.ts';
 import type { ExtContext, ExtTab } from './extensions-model.ts';
@@ -25,6 +26,8 @@ export const CHANNELS = {
   'hubs:list': 'claude-extensions.hubs-list',
   'hubs:change': 'claude-extensions.hubs-change',
   'hubs:fetch': 'claude-extensions.hubs-fetch',
+  'builtins:list': 'claude-extensions.builtins',
+  'builtins:set': 'claude-extensions.builtin-set',
   'menu:extensions': 'claude-extensions.open-*',
 } as const;
 
@@ -147,6 +150,15 @@ const plugin: PluginModule = {
     ctx.commands.register('claude-extensions.load', (request) => handlers.load(request));
     ctx.commands.register('claude-extensions.probe', (dir) => handlers.probe(dir));
     ctx.commands.register('claude-extensions.act', (value) => handlers.act(value));
+    const builtins = createBuiltins((command, ...args) => Promise.resolve(ctx.commands.run(command, ...args)), (message) => ctx.log(message, 'warn'));
+    ctx.commands.register('claude-extensions.builtins', () => builtins.list());
+    ctx.commands.register('claude-extensions.builtin-set', (name, enabled) =>
+      builtins.set(name, enabled).then(
+        (plugins) => ({ plugins }),
+        (error: unknown) => ({ error: messageOf(error) }),
+      ),
+    );
+
     ctx.commands.register('claude-extensions.usage', () => handlers.usage());
     ctx.commands.register('claude-extensions.hubs-list', () => withHubs(() => handlers.hubList()));
     ctx.commands.register('claude-extensions.hubs-change', (op) =>

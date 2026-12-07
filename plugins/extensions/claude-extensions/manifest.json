@@ -39,6 +39,13 @@
         "number"
       ]
     },
+    "claude-extensions.builtins": {},
+    "claude-extensions.builtin-set": {
+      "args": [
+        "string",
+        "boolean"
+      ]
+    },
     "claude-extensions.usage": {},
     "claude-extensions.hubs-list": {},
     "claude-extensions.hubs-change": {
