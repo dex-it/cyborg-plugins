@@ -54,6 +54,7 @@ function shQuote(text) {
 
 // companions/agentd/src/agentd/protocol.ts
 var PROTO = 2;
+var FEATURES = ["vars", "sleep"];
 var RING_BYTES = 1024 * 1024;
 var EVENTS_TAIL_BYTES = 1024 * 1024;
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -693,6 +694,24 @@ function gitAuthEnv(auth) {
   }
   return env;
 }
+var ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+var MAX_VARS = 128;
+var MAX_VALUE = 64 * 1024;
+function readVars(value) {
+  const v = typeof value === "object" && value !== null ? value : {};
+  const set = {};
+  const unset = [];
+  const raw = typeof v.set === "object" && v.set !== null && !Array.isArray(v.set) ? v.set : {};
+  for (const [name, val] of Object.entries(raw)) {
+    if (Object.keys(set).length >= MAX_VARS) break;
+    if (ENV_NAME.test(name) && typeof val === "string" && val.length <= MAX_VALUE && !val.includes("\0")) set[name] = val;
+  }
+  for (const name of Array.isArray(v.unset) ? v.unset : []) {
+    if (unset.length >= MAX_VARS) break;
+    if (typeof name === "string" && ENV_NAME.test(name) && !unset.includes(name)) unset.push(name);
+  }
+  return { set, unset };
+}
 function agentAuthEnv(auth) {
   return { ...gitAuthEnv(auth), ...auth.claude ? { CLAUDE_CODE_OAUTH_TOKEN: auth.claude } : {} };
 }
@@ -913,13 +932,13 @@ function writeMemory(ch, cwd, files) {
     writeAtomic(import_node_path4.default.join(dir, f.rel), Buffer.from(f.b64, "base64"), 384);
   }
 }
-var ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+var ENV_NAME2 = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 var ENV_DENY = /* @__PURE__ */ new Set(["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "PWD"]);
 function readEnv(value, home2) {
   const out = {};
   if (typeof value !== "object" || value === null) return out;
   for (const [k, v] of Object.entries(value)) {
-    if (!ENV_NAME.test(k) || ENV_DENY.has(k) || k.startsWith("CYBORG_") || typeof v !== "string" || v.includes("\0") || v.length > 32768) continue;
+    if (!ENV_NAME2.test(k) || ENV_DENY.has(k) || k.startsWith("CYBORG_") || typeof v !== "string" || v.includes("\0") || v.length > 32768) continue;
     out[k] = v.startsWith("~/") ? import_node_path4.default.join(home2, v.slice(2)) : v;
   }
   return out;
@@ -1310,6 +1329,7 @@ var Daemon = class {
       sid: meta.sid,
       token,
       auth,
+      vars: { set: {}, unset: [] },
       dir: import_node_path6.default.join(this.root, "sessions", meta.sid),
       meta,
       ring: [],
@@ -1350,7 +1370,7 @@ var Daemon = class {
         conn.fwd = typeof msg.fwd === "string" ? msg.fwd : void 0;
         conn.mic = typeof msg.mic === "string" && FORWARD.test(import_node_path6.default.basename(msg.mic)) ? msg.mic : void 0;
         this.dropStaleForwards([conn.fwd, conn.mic]);
-        return reply({ proto: PROTO, version: this.deps.version, sessions: this.awake().length, live: this.liveCount(), config: configHash(this.root), disk: this.space() });
+        return reply({ proto: PROTO, features: FEATURES, version: this.deps.version, sessions: this.awake().length, live: this.liveCount(), config: configHash(this.root), disk: this.space() });
       case "disk":
         return reply(await this.disk());
       case "purge":
@@ -1375,6 +1395,11 @@ var Daemon = class {
       case "wake":
         if (!sess) return fail("\u0441\u0435\u0441\u0441\u0438\u044F \u043D\u0430 \u0445\u043E\u0441\u0442\u0435 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u0430");
         return this.wake(conn, sess, msg, reply, fail);
+      case "sleep":
+        if (!sess) return fail("\u0441\u0435\u0441\u0441\u0438\u044F \u043D\u0430 \u0445\u043E\u0441\u0442\u0435 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u0430");
+        if (sess.meta.state !== "live" || sess.closing) return fail("\u0441\u0435\u0441\u0441\u0438\u044F \u043D\u0435 \u0440\u0430\u0431\u043E\u0442\u0430\u0435\u0442");
+        await this.sleep(sess);
+        return reply({});
       case "input":
         if (sess?.proc && !sess.gone && sess.meta.state === "live") {
           sess.proc.write(String(msg.data ?? ""));
@@ -1574,6 +1599,7 @@ var Daemon = class {
     };
     const sess = this.makeSess(meta, msg.token, conn, { cols: msg.cols, rows: msg.rows }, readAuth(msg.auth));
     sess.extra = this.readExtra(msg);
+    sess.vars = readVars(msg.vars);
     this.sessions.set(sess.sid, sess);
     this.saveMeta(sess);
     reply({ sid: sess.sid, cwd: meta.cwd, clones: clones.map((c) => c.path) });
@@ -1642,6 +1668,7 @@ var Daemon = class {
     const now = this.deps.now();
     Object.assign(sess, this.makeSess(sess.meta, msg.token, conn, { cols: Number(msg.cols) || 80, rows: Number(msg.rows) || 24 }, readAuth(msg.auth)));
     sess.extra = this.readExtra(msg);
+    sess.vars = readVars(msg.vars);
     sess.sleeping = void 0;
     sess.proc = void 0;
     sess.gone = void 0;
@@ -1664,6 +1691,7 @@ var Daemon = class {
       sess.proc = void 0;
       sess.token = "";
       sess.auth = { git: [] };
+      sess.vars = { set: {}, unset: [] };
       sess.extra = { env: {}, mcp: {} };
       sess.meta.pgid = void 0;
       this.saveMeta(sess);
@@ -1720,7 +1748,10 @@ exec claude --settings "$CYBORG_SETTINGS" --mcp-config "$CYBORG_MCP" ${args.map(
     );
     const env = { ...GIT_NO_PROMPT, ...process.env };
     for (const name of PARENT_SESSION_VARS) delete env[name];
-    Object.assign(env, sess.extra.env, voice ? { PATH: `${voice.bin}:${sess.extra.env.PATH ?? env.PATH ?? ""}`, CYBORG_MIC: voice.sock } : {}, {
+    Object.assign(env, sess.extra.env);
+    for (const name of sess.vars.unset) delete env[name];
+    Object.assign(env, sess.vars.set);
+    Object.assign(env, voice ? { PATH: `${voice.bin}:${env.PATH ?? ""}`, CYBORG_MIC: voice.sock } : {}, {
       TERM: "xterm-256color",
       COLORTERM: "truecolor",
       CYBORG_DIR: dir,

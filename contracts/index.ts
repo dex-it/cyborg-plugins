@@ -10,6 +10,7 @@ declare module '@cyborg-harness/contracts' {
     'cyborg.projects': { 1: Projects };
     'cyborg.project-settings': { 1: ProjectSettings };
     'cyborg.editor': { 1: Editor };
+    'cyborg.env': { 1: ManagedEnvironment };
   }
 }
 
@@ -325,4 +326,30 @@ export interface GitV12 extends GitV11 {
   grep(root: string, request: GitGrepRequest, signal?: AbortSignal): Promise<GitGrepReply>;
   /** Строки `+` и `-` рабочего дерева и индекса против HEAD (clean-фильтры, внешний diff и textconv репозитория не запускаются) и список новых файлов. */
   changes(root: string, signal?: AbortSignal): Promise<GitChanges>;
+}
+
+// ---------- cyborg.env ----------
+
+/** Слой управляемого окружения: что процессам поставить и что снять. Значения секретны: потребитель держит их только в памяти и не пишет в журнал, config, state и аргументы. */
+export interface EnvSnapshot {
+  readonly set: Readonly<Record<string, string>>;
+  readonly unset: readonly string[];
+  /** Идёт вычисление выражений при старте: `set` ещё неполон, запуск стоит отложить до `false`. */
+  readonly starting: boolean;
+}
+
+/** Отметка окружения сессии при запуске: свёртки значений, самих значений в ней нет. */
+export interface EnvStampValue {
+  readonly digests: Readonly<Record<string, string>>;
+  /** Сессия на хосте: имена, которые ставит демон, не сравниваются. */
+  readonly remote: boolean;
+}
+
+/** `cyborg.env` 1, кратность one, поставщик `managed-env`. */
+export interface ManagedEnvironment {
+  snapshot(): Promise<EnvSnapshot>;
+  stamp(remote: boolean): Promise<EnvStampValue>;
+  /** Имена, значение которых для процесса стало другим, чем при запуске сессии с этой отметкой. */
+  stale(stamp: EnvStampValue): Promise<string[]>;
+  onChange(listener: () => void): Subscription;
 }

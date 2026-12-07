@@ -7,6 +7,7 @@ import { ASSETS } from './assets.generated.ts';
 import { Windows } from './windows.ts';
 import { Voice } from './voice.ts';
 import { hostProblems, readHosts, splitList, validateHosts } from './hosts.ts';
+import { CLAUDE_TOKEN_ENV, hostEnv } from './env.ts';
 import { Host } from './host.ts';
 import { buildMirror, previewOf, type ClaudeMirror, type MirrorConsent, type MirrorPreview } from './mirror.ts';
 import { MirrorStore } from './mirror-store.ts';
@@ -119,6 +120,8 @@ const plugin: PluginModule = {
     const ssh = new Ssh(run, env, typeof process.spawn === 'function' ? process.spawn.bind(process) : undefined);
     const links = new Links();
     const tokenStore = new ClaudeTokenStore(ctx.os.secrets);
+    // Управляемое окружение (плагин managed-env, его может не быть): переменные сессий на хостах и запасной токен входа.
+    const hostEnvironment = hostEnv({ contract: () => ctx.contracts.get('cyborg.env', 1), inherited: async () => ctx.os.env?.get(CLAUDE_TOKEN_ENV) });
     const bundle: AgentdBundle = await bundleOf(ASSETS['agentd/agentd.js'] ?? '', ASSETS['agentd/client.js'] ?? '');
 
     const hosts = new Map<string, Host>();
@@ -133,7 +136,7 @@ const plugin: PluginModule = {
           ssh,
           bundle,
           instance,
-          claudeToken: async () => (await tokenStore.get()) !== null,
+          claudeToken: async () => (await tokenStore.get()) !== null || (await hostEnvironment.token()) !== null,
           onDisk: (name, disk) => windows?.lowSpace(name, disk),
           wanted: () => links.wanted(alias),
           onState: (state) => {
@@ -179,6 +182,7 @@ const plugin: PluginModule = {
       },
       gitAuth: (urls) => collectGitAuth(urls, cli),
       claudeToken: () => tokenStore.get(),
+      env: hostEnvironment,
       uuid: () => crypto.randomUUID(),
       secret: token43,
       mirror: async () => {
