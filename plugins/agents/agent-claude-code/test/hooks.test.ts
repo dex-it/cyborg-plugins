@@ -133,6 +133,6 @@ describe('hookSettings', () => {
       assert.deepEqual(entry?.hooks, [{ type: 'command', command: '{ cat; echo; } >> "$CYBORG_EVENTS" || true' }], name);
       assert.equal(entry?.matcher, name.startsWith('PostToolUse') ? '*' : undefined, name);
     }
-    assert.deepEqual(settings.permissions, { allow: ['mcp__cyborg'], ask: ['mcp__cyborg__close_passport_item'] });
+    assert.deepEqual(settings.permissions, { allow: ['mcp__cyborg'], ask: ['mcp__cyborg__close_passport_item', 'mcp__cyborg__add_button', 'mcp__cyborg__update_button', 'mcp__cyborg__disable_button'] });
   });
 });

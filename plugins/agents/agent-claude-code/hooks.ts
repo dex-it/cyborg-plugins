@@ -36,8 +36,9 @@ export interface HookEvent {
 export function hookSettings(): { hooks: Record<string, unknown[]>; permissions: { allow: string[]; ask: string[] } } {
   return {
     hooks: Object.fromEntries(HOOK_EVENTS.map((event) => [event, [{ ...(isToolEvent(event) ? { matcher: '*' } : {}), hooks: [{ type: 'command', command: HOOK_COMMAND }] }]])),
-    // `ask` сильнее `allow`: закрытие пункта паспорта пишет в репозиторий, и его человек подтверждает в терминале (паспорт, NFR-20002).
-    permissions: { allow: [`mcp__${MCP_SERVER}`], ask: [`mcp__${MCP_SERVER}__close_passport_item`] },
+    // `ask` сильнее `allow`: закрытие пункта паспорта пишет в репозиторий (паспорт, NFR-20002), запись кнопок остаётся надолго (FR-15012 ai-cyborg, D-29) -
+    // и то и другое человек подтверждает в терминале.
+    permissions: { allow: [`mcp__${MCP_SERVER}`], ask: ['close_passport_item', 'add_button', 'update_button', 'disable_button'].map((tool) => `mcp__${MCP_SERVER}__${tool}`) },
   };
 }
 

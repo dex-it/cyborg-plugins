@@ -4,7 +4,7 @@ import path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
 import type { SessionEvent } from '@cyborg-harness/contracts';
 import type { PrLookupResult, SessionLabels } from '@cyborg-plugins/contracts';
-import { startKernel, type InlinePlugin } from '@cyborg-harness/testing';
+import { memoryStore, startKernel, type InlinePlugin } from '@cyborg-harness/testing';
 
 export const home = path.resolve(import.meta.dirname, '..');
 
@@ -72,7 +72,9 @@ export interface RigOptions {
   /** Содержимое общего файла кнопок до запуска. */
   readonly commands?: unknown;
   readonly lookup?: boolean;
-  readonly extra?: readonly InlinePlugin[];
+  readonly extra?: readonly (InlinePlugin | string)[];
+  /** Плагины поставки среди `extra`: настоящему `projects` нужны права на корни проектов. */
+  readonly bundled?: readonly string[];
 }
 
 export async function rig(options: RigOptions = {}) {
@@ -93,7 +95,7 @@ export async function rig(options: RigOptions = {}) {
   }
   let probe: import('@cyborg-harness/contracts').PluginContext | undefined;
   const probePlugin: InlinePlugin = {
-    manifest: { id: 'probe', version: '1.0.0', engines: { cyborg: '^1' }, consumes: { 'cyborg.session-bar': '^1' }, optional: { 'cyborg.prompts': '^1' } },
+    manifest: { id: 'probe', version: '1.0.0', engines: { cyborg: '^1' }, consumes: { 'cyborg.session-bar': '^1', 'cyborg.agent-tool': '^1' }, optional: { 'cyborg.prompts': '^1', 'cyborg.launch-buttons': '^1' } },
     module: {
       activate(ctx) {
         probe = ctx;
@@ -104,6 +106,8 @@ export async function rig(options: RigOptions = {}) {
   const kernel = await startKernel({
     plugins: [home, ...neighbours(fake, listeners, options.lookup !== false), probePlugin, ...(options.extra ?? [])],
     os: { dataDir },
+    // Настоящему `projects` нужны разделы config и state.
+    ...(options.bundled && { load: { bundled: [...options.bundled] }, config: memoryStore().store, state: memoryStore().store }),
   });
   await kernel.waitForJournal({ kind: 'activated', pluginId: 'command-buttons' });
   await until('probe', () => probe !== undefined && probe.contracts.all('cyborg.session-bar', 1).length === 1);

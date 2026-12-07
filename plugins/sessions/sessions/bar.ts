@@ -7,7 +7,7 @@ import { validateSessionId } from './args.ts';
 /** Что получает вид: кнопки всех поставщиков по порядку и их сообщения. */
 export interface BarView {
   readonly items: readonly (SessionBarItem & { readonly source: string })[];
-  readonly notices: readonly NonNullable<SessionBarState['notice']>[];
+  readonly notices: readonly (NonNullable<SessionBarState['notice']> & { readonly source: string })[];
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -54,17 +54,25 @@ export function registerBar(ctx: PluginContext, changed: () => void): void {
       try {
         const state = await provider.impl.state(sessionId);
         for (const item of state.items) items.push({ ...item, source: provider.pluginId });
-        if (state.notice) notices.push(state.notice);
+        if (state.notice) notices.push({ ...state.notice, source: provider.pluginId });
       } catch (error) {
         warn(provider.pluginId, error);
       }
     }
     return { items, notices };
   });
-  ctx.commands.register('sessions.bar-press', async (source, sessionId, itemId) => {
+  const providerOf = (source: unknown, itemId: unknown) => {
     const provider = providers().find((p) => p.pluginId === source);
     if (!provider || typeof itemId !== 'string') throw new Error('Такой кнопки нет');
-    await provider.impl.press(idOf(sessionId), itemId);
+    return { impl: provider.impl, itemId };
+  };
+  ctx.commands.register('sessions.bar-press', async (source, sessionId, itemId) => {
+    const found = providerOf(source, itemId);
+    await found.impl.press(idOf(sessionId), found.itemId);
+  });
+  ctx.commands.register('sessions.bar-seen', async (source, itemId) => {
+    const found = providerOf(source, itemId);
+    if (typeof found.impl.seen === 'function') await found.impl.seen(found.itemId);
   });
   // Пустая строка - на экране сессии нет.
   ctx.commands.register('sessions.bar-shown', async (value) => {

@@ -1,5 +1,5 @@
 // Перенос блоков CommandStore и PromptStore из commands-store.test.ts и prompts.test.ts ai-cyborg: общий файл кнопок и файл промптов - в каталоге данных плагина.
-// Блоки про раздел `commands` файла проекта - вместе с файлом проекта (dex-it/cyborg-plugins#116).
+// Блоки ProjectStore про раздел `commands` файла проекта - в `project.test.ts` (поверх настоящего `projects`).
 
 import assert from 'node:assert/strict';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';

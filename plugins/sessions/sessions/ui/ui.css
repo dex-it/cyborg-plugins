@@ -313,6 +313,23 @@
   color: var(--cy-warning, #b8860b);
 }
 
+.command-button.fresh::after {
+  content: 'новая';
+  margin-left: 4px;
+  color: var(--cy-accent, var(--cy-muted));
+  font-size: 10px;
+}
+
+.command-notice-action {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--cy-border);
+  border-radius: var(--cy-radius);
+  background: var(--cy-surface);
+  color: var(--cy-fg);
+  font: inherit;
+}
+
 #filter {
   box-sizing: border-box;
   width: 100%;
