@@ -56,9 +56,9 @@ describe('плагин viewer: состав', () => {
     }
   });
 
-  it('отдаёт cyborg.editor 1.0 и cyborg.terminal 1.0 с проверкой права читать у вызывающего; git берёт необязательно (без него вид без сравнения); соседей не требует', () => {
+  it('отдаёт cyborg.editor 1.0 и cyborg.terminal 1.0 с проверкой права читать у вызывающего; git берёт необязательно (без него вид без сравнения), управляемое окружение - тоже; соседей не требует', () => {
     assert.deepEqual(manifest.provides, { 'cyborg.editor': '1.0', 'cyborg.terminal': { version: '1.0', guard: { run: { 'fs.read': '0.cwd' }, runnable: { 'fs.read': 0 }, runFile: { 'fs.read': 0 } } } });
-    assert.deepEqual(manifest.optional, { 'cyborg.git': '^1', 'cyborg.sessions': '^1' }, 'сессии - необязательно: клоны удалённой вкладки (FR-17006)');
+    assert.deepEqual(manifest.optional, { 'cyborg.git': '^1', 'cyborg.sessions': '^1', 'cyborg.env': '^1' }, 'сессии - необязательно: клоны удалённой вкладки (FR-17006)');
     assert.equal(manifest.requires, undefined);
   });
 
