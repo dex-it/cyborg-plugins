@@ -12,6 +12,5 @@
     "cyborg.tree-decoration": {"members": ["marks", "onChange"]}
   },
   "plugins": {
-    "managed-env": {"provides": {"cyborg.env": "1.0"}}
   }
 }
