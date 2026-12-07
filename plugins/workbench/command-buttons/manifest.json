@@ -3,7 +3,7 @@
   "id": "command-buttons",
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
-  "provides": { "cyborg.session-bar": "1.1", "cyborg.prompts": "1.0", "cyborg.agent-tool": "1.0", "cyborg.launch-buttons": "1.0" },
+  "provides": { "cyborg.session-bar": "1.2", "cyborg.prompts": "1.0", "cyborg.agent-tool": "1.0", "cyborg.launch-buttons": "1.0" },
   "requires": { "cyborg.sessions": "^1.4" },
   "optional": { "cyborg.git": "^1.1", "cyborg.projects": "^1.1" },
   "consumes": { "cyborg.pr-lookup": "^1" },

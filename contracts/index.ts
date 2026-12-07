@@ -227,6 +227,17 @@ export interface SessionBarChoice {
   readonly label: string;
 }
 
+/** 1.2: кнопка, которую человек просит сохранить в свой набор (из предложенной моделью). */
+export interface SessionBarDraft {
+  readonly label: string;
+  readonly text: string;
+  readonly submit: boolean;
+  readonly description?: string;
+}
+
+/** 1.2: текст с раскрытыми подстановками либо причина отказа для человека. */
+export type SessionBarExpanded = { readonly text: string } | { readonly reason: string };
+
 export interface SessionBarState {
   readonly items: readonly SessionBarItem[];
   /** Сообщение у полосы: ход подстановки, отказ или замечания к настройкам; 1.1: `actions` - кнопки при сообщении. */
@@ -243,6 +254,10 @@ export interface SessionBar {
   onChange(listener: () => void): Subscription;
   /** 1.1: человек навёл на кнопку с пометкой «новая». Потребитель проверяет, что член есть. */
   seen?(itemId: string): Promise<void>;
+  /** 1.2: подстановки `{branch}`, `{pr}`, `{task}` в тексте, которого нет в наборе поставщика (кнопка модели на той же полосе). Потребитель проверяет, что член есть. */
+  expand?(sessionId: string, text: string): Promise<SessionBarExpanded>;
+  /** 1.2: поставщик открывает окно с формой новой кнопки; записывает её только человек. Потребитель проверяет, что член есть. */
+  draft?(button: SessionBarDraft): Promise<void>;
 }
 
 // ---------- cyborg.prompts ----------
