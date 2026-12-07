@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
   "provides": { "cyborg.projects": "1.1" },
-  "consumes": { "cyborg.project-settings": "^1" },
+  "consumes": { "cyborg.project-settings": "^1", "cyborg.project-badge": "^1" },
   "commands": {
     "projects.new": { "callers": "plugins" },
     "projects.edit": { "args": ["string?"], "callers": "plugins" },
@@ -15,7 +15,9 @@
     "projects.load": {},
     "projects.problem": {},
     "projects.save": { "args": ["record"] },
-    "projects.form": { "args": ["string?"] }
+    "projects.form": { "args": ["string?"] },
+    "projects.badges": { "args": ["string"] },
+    "projects.badge-open": { "args": ["string", "string"] }
   },
   "contributes": {
     "menus": [

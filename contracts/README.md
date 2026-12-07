@@ -23,6 +23,7 @@ import type { ProjectInfo } from '@cyborg-plugins/contracts';
 | `cyborg.projects` 1.1 | one | `projects` | `projects` | `list`, `selected`, `hasSelected`, `roots`, `onChange` и `mainRepo`, `markedRepo`, `projectFile`, `writeProjectFile` (`ProjectsV11`) |
 | `cyborg.project-settings` 1.1 | many | `projects` | `trackers`, `remote-sessions` и другие | `section`, `load`, `validate`, `save`, `onChange` и необязательный `fileFields` (`ProjectSettingsV11`) |
 | `cyborg.editor` 1 | one | `viewer` | `viewer` | `open`, `openWithValidation` |
+| `cyborg.project-badge` 1 | many | `projects` | `project-passport` | `badge`, `open`, `onChange` |
 | `cyborg.sessions` 1.2 | one | `sessions` | `sessions` | `onChange`, `reveal` (типы ядра) и `create`, `send`, `paste`, `labels`, `setLabels`, `find`, `uses` (`SessionsV12`) |
 | `cyborg.git` 1.2 | one | `git` | `git` | `status`, `onChange` (типы ядра), `root`, `branch`, `headContent`, `branches`, `switch`, `remotes`, `files` (`GitV11`) и `grep`, `changes` (`GitV12`, поиск) |
 

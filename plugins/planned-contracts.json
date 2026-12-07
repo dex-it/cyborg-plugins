@@ -3,6 +3,7 @@
     "cyborg.projects": {"members": ["list", "selected", "hasSelected", "roots", "onChange", "mainRepo", "markedRepo", "projectFile", "writeProjectFile"]},
     "cyborg.project-settings": {"members": ["section", "load", "validate", "save", "onChange"]},
     "cyborg.editor": {"members": ["open", "openWithValidation"]},
+    "cyborg.project-badge": {"members": ["badge", "open", "onChange"]},
     "cyborg.sessions": {"members": ["onChange", "reveal", "create", "send", "paste", "labels", "setLabels", "find", "uses"]},
     "cyborg.git": {"members": ["status", "onChange", "root", "branch", "headContent", "branches", "switch", "remotes", "files", "grep", "changes"]},
     "cyborg.session-prompt": {"members": ["fragment", "order"]},
