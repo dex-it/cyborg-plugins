@@ -12,6 +12,48 @@ const rowOf = (root: FakeElement, label: string): FakeElement | undefined => row
 const buttonOf = (root: FakeElement, row: string, label: string): FakeElement | undefined => rowOf(root, row)?.findAll((e) => e.tagName === 'BUTTON' && e.textContent === label)[0];
 
 describe('S11: хаб - отключение и подключение магазина', () => {
+  it('чтение, начатое до добавления хаба, не возвращает прежний список', async () => {
+    await using t = await rig();
+    const { mount } = await import('../ui/extensions.ts');
+    await withDocument(async () => {
+      const opened = await openWindow(t, 'marketplaces');
+      const root = new FakeElement('div');
+      root.mounted = true;
+      let held: Promise<void> | undefined;
+      let release = (): void => undefined;
+      const run = opened.ctx.commands.run.bind(opened.ctx.commands);
+      let loads = 0;
+      const commands = {
+        run: async (command: string, ...args: unknown[]) => {
+          const reply = await run(command, ...args);
+          if (command === 'claude-extensions.load') {
+            await held;
+            loads++;
+          }
+          return reply;
+        },
+      };
+      const view = mount(root as unknown as HTMLElement, { ...opened.ctx, commands } as typeof opened.ctx);
+      try {
+        root.find('ext-tabs').fire('cy-select', { detail: { id: 'hubs' } });
+        await until(() => loads === 1 && labels(root).includes('Anthropic'), 'встроенные хабы');
+        held = new Promise((resolve) => (release = resolve));
+        root.find('ext-refresh').click();
+        root.find('ext-add-hub').click();
+        root.find('ext-action-name').value = 'Команда';
+        root.find('ext-action-source').value = 'https://hubs.example.com/h.json';
+        root.find('ext-action-run').click();
+        await until(() => root.find('ext-action-result').textContent === 'Хаб добавлен', 'добавлен');
+        release();
+        await until(() => loads === 2 && labels(root).includes('Команда'), 'хаб остался после чтения');
+      } finally {
+        view.dispose();
+        t.kernel.closeModal('claude-extensions', 'extensions', undefined);
+        await opened.done;
+      }
+    });
+  });
+
   it('«Хабы» -> отключить и включить Anthropic -> подключить магазин DEX -> свой хаб', async () => {
     const fetch = (async () => new Response(JSON.stringify({ marketplaces: [{ name: 'team', source: { source: 'github', repo: 'o/team' } }] }))) as unknown as typeof globalThis.fetch;
     await using t = await rig({ hubHosts: ['hubs.example.com'], os: { fetch } });

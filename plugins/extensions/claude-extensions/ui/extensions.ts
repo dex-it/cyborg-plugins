@@ -84,6 +84,8 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   let loaded = false;
   const health = new Map<string, ProbeEntry>();
   let hubs: Hub[] = [];
+  // Растёт с каждым добавлением и удалением хаба: чтение, начатое раньше, не возвращает прежний список.
+  let hubsRevision = 0;
   let builtins: BuiltinPlugin[] = [];
   const hubContent = new Map<string, HubContent>();
   let usage: UsageReply | null = null;
@@ -273,6 +275,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
 
   async function reload(force = false): Promise<void> {
     const mine = ++ticket;
+    const revision = hubsRevision;
     if (force) hubContent.clear();
     loaded = false;
     render();
@@ -298,7 +301,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     const own = await shipped;
     if (mine !== ticket || closed) return;
     reply = next;
-    hubs = found;
+    if (revision === hubsRevision) hubs = found;
     builtins = own;
     loaded = true;
     render();
@@ -353,6 +356,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     else if (outcome.hubs) {
       message = '';
       hubs = outcome.hubs;
+      hubsRevision++;
     }
     render();
     if (tab === 'hubs') void loadHubs(false);
