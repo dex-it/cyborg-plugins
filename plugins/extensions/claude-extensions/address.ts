@@ -1,5 +1,7 @@
 // Адрес хаба задаёт человек, поэтому запрос по нему не должен вести на этот компьютер и в частную сеть (SSRF). Здесь отсекается то, что видно по самому адресу:
-// имена только для своей сети и адреса-литералы. Имя из общей сети, которое DNS ведёт на частный адрес, плагину не видно: соединяется ядро (README, «Чего нет»).
+// имена только для своей сети и адреса-литералы. Имя из общей сети, которое DNS ведёт на частный адрес, плагину не видно: соединяется ядро, и его проверку включает `publicOnly` (net.ts).
+
+export const LOCAL_ADDRESS = 'Адрес ведёт на этот компьютер или в частную сеть';
 
 const LOCAL_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa', '.intranet', '.corp'];
 
@@ -25,11 +27,10 @@ function privateV6(address: string): boolean {
 /** `hostname` - из `new URL(...)`: он уже приводит записи вроде `0x7f.1` и `2130706433` к `127.0.0.1`. */
 export function hostProblem(hostname: string): string | null {
   const host = hostname.toLowerCase().replace(/\.+$/, '');
-  const refused = 'Адрес ведёт на этот компьютер или в частную сеть';
-  if (host.startsWith('[')) return privateV6(host.slice(1, -1)) ? refused : null;
+  if (host.startsWith('[')) return privateV6(host.slice(1, -1)) ? LOCAL_ADDRESS : null;
   const v4 = /^(\d+)\.(\d+)\.(\d+)\.\d+$/.exec(host);
-  if (v4) return privateV4(Number(v4[1]), Number(v4[2]), Number(v4[3])) ? refused : null;
+  if (v4) return privateV4(Number(v4[1]), Number(v4[2]), Number(v4[3])) ? LOCAL_ADDRESS : null;
   // Имя без точки (`localhost`, `intranet`) есть только в своей сети.
-  if (!host.includes('.') || LOCAL_SUFFIXES.some((suffix) => host.endsWith(suffix))) return refused;
+  if (!host.includes('.') || LOCAL_SUFFIXES.some((suffix) => host.endsWith(suffix))) return LOCAL_ADDRESS;
   return null;
 }

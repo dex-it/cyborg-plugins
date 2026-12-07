@@ -3,12 +3,15 @@
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import type dns from 'node:dns';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { hostProblem } from '../address.ts';
 import { MAX_KEYS_PER_FILE, newest, UsageStore } from '../extensions-usage.ts';
 import { HubStore, hubUrlProblem } from '../hubs.ts';
+import { gatewayFetch } from '../net.ts';
 import { sha256Hex } from '../sha256.ts';
 import type { Hub, HubContent, UsageReply } from '../shared.ts';
 import { rig, type Rig } from './kit.ts';
@@ -83,6 +86,44 @@ describe('хаб на подставном сервере', () => {
     assert.match(await error('loop'), /переадресаций/);
     assert.deepEqual(net.seen.filter((u) => !u.startsWith('https://hubs.example.com/')), []);
     assert.equal((await fetchOf(t, (await addHub(t, 'https://hubs.example.com/moved')).id)).entries.length, 1);
+  });
+
+  it('имя разрешённого хоста, которое DNS ведёт на этот компьютер или в частную сеть, отклоняет ядро до соединения', async () => {
+    // Транспорт ядра настоящий, подменён только резолв: без признака publicOnly соединение дошло бы до этого сервера.
+    let connections = 0;
+    const inner = createServer((socket) => {
+      connections++;
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => inner.listen(0, '127.0.0.1', resolve));
+    const host = `hubs.example.com:${(inner.address() as AddressInfo).port}`;
+    const lookup = ((_name: string, options: { all?: boolean }, done: (error: Error | null, result: unknown, family?: number) => void) =>
+      options.all ? done(null, [{ address: '127.0.0.1', family: 4 }]) : done(null, '127.0.0.1', 4)) as unknown as typeof dns.lookup;
+    try {
+      await using t = await rig({ hubHosts: [host], os: { lookup } });
+      const error = (await fetchOf(t, (await addHub(t, `https://${host}/hub.json`)).id)).error ?? '';
+      assert.match(error, /этот компьютер или в частную сеть/);
+      assert.doesNotMatch(error, /hubHosts/);
+      assert.equal(connections, 0);
+    } finally {
+      inner.close();
+    }
+  });
+
+  it('признак publicOnly стоит на первом запросе и на каждом шаге переадресации', async () => {
+    const seen: [string, boolean | undefined][] = [];
+    const fetch = gatewayFetch({
+      fetch: async (url, request) => {
+        seen.push([url, request?.publicOnly]);
+        return url.endsWith('/hub.json') ? { status: 200, headers: {}, body: HUB } : { status: 302, headers: { location: url.endsWith('/a') ? '/b' : '/hub.json' }, body: '' };
+      },
+    });
+    await fetch('https://hubs.example.com/a', { timeoutMs: 1000 });
+    assert.deepEqual(seen, [
+      ['https://hubs.example.com/a', true],
+      ['https://hubs.example.com/b', true],
+      ['https://hubs.example.com/hub.json', true],
+    ]);
   });
 
   it('поиск по теме идёт на GitHub без разрешения человека', async () => {
