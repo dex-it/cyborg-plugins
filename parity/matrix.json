@@ -20,7 +20,8 @@
     "16-markdown-view": {"tests": ["md-links.test.ts", "write-file.test.ts"], "scenarios": ["S20"]},
     "17-ssh-remote-agents": {"tests": ["remote-args.test.ts", "remote-auth.test.ts", "remote-config.test.ts", "remote-link.test.ts", "remote-tools.test.ts", "agentd.test.ts", "host-disk.test.ts", "mic.test.ts"], "scenarios": ["S21"]},
     "18-run-file": {"tests": ["run-file.test.ts"], "scenarios": ["S22"]},
-    "20-project-passport": {"tests": ["passport.test.ts"], "scenarios": []}
+    "20-project-passport": {"tests": ["passport.test.ts"], "scenarios": []},
+    "21-managed-env": {"tests": ["env-vars.test.ts", "env-eval.test.ts", "env-dialog.test.ts", "managed-env.test.ts", "child-env.test.ts", "env-spawn.test.ts", "env-expr-secret-leak.test.ts"], "scenarios": []}
   },
   "rows": [
     {"id": "FR-1002", "kind": "requirement", "feature": "01-tasks-panel", "title": "Источники задач по remote проекта", "owner": "trackers", "task": "M-13", "status": "parity"},
@@ -361,6 +362,8 @@
     {"id": "токен Claude для удалённых сессий", "kind": "data", "owner": "remote-sessions", "task": "M-05", "probe": "claude-token", "status": "parity"},
     {"id": "~/.cyborg на SSH-хосте", "kind": "data", "owner": "remote-sessions", "task": "M-05", "probe": ".cyborg", "status": "parity"},
     {"id": ".mcp.json репозиториев (чтение)", "kind": "data", "owner": "claude-extensions", "task": "M-19", "probe": ".mcp.json", "status": "allowlist", "reason": "ядро закрывает всем плагинам чтение .mcp.json, ~/.claude.json и .claude/settings*.json (AGENT_FILES адаптера Electron), права в манифесте для этого нет; окно называет закрытое и показывает остальное, решения владельца нет: https://github.com/dex-it/cyborg-plugins/issues/33"},
+    {"id": "FR-21007", "kind": "requirement", "feature": "21-managed-env", "title": "Сессии на хостах SSH получают переменные при запуске и пробуждении, значения - только в памяти демона", "owner": "remote-sessions", "task": "T-18", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-21008", "kind": "requirement", "feature": "21-managed-env", "title": "Токен входа Claude на хостах: «Вход Claude», без него - токен локальных процессов", "owner": "remote-sessions", "task": "T-18", "status": "ported", "since": "0406ec7"},
     {"id": "<главный репозиторий>/.cyborg/project.json", "kind": "data", "owner": "projects", "task": "T-20", "probe": "project.json", "status": "ported", "since": "0406ec7"},
     {"id": "userData/passport-local.json (отметки главных репозиториев)", "kind": "data", "owner": "projects", "task": "T-20", "probe": "passport-local.json", "status": "allowlist", "reason": "Отметку главного репозитория хранит projects в state воркспейса (раздел mains), а не в общем файле userData, и прежний passport-local.json не читается: плагину недоступны файлы приложения ai-cyborg, миграции нет (D-00, решение 7: https://dex-it.github.io/cyborg-plugins/development/decisions/). Карточка: https://github.com/dex-it/cyborg-plugins/blob/master/plugins/code/projects/README.md", "since": "0406ec7"},
     {"id": "<воркспейс>.actions.json и поле commands файла воркспейса как запасной слой проекта", "kind": "data", "owner": "projects", "task": "T-20", "probe": ".actions.json", "status": "allowlist", "reason": "Прежние слои кнопок и действий проекта не читаются и откат на прежнюю версию не поддерживается: миграции данных нет (D-00, решение 7: https://dex-it.github.io/cyborg-plugins/development/decisions/). Слой проекта - только разделы commands и actions файла .cyborg/project.json: https://github.com/dex-it/cyborg-plugins/blob/master/plugins/code/projects/README.md", "since": "0406ec7"},

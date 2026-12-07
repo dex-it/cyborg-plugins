@@ -17,6 +17,7 @@ declare module '@cyborg-harness/contracts' {
     'cyborg.terminal': { 1: Terminal };
     'cyborg.tree-actions': { 1: TreeActions };
     'cyborg.launch-buttons': { 1: LaunchButtons };
+    'cyborg.env': { 1: ManagedEnvironment };
   }
 }
 
@@ -568,5 +569,31 @@ export interface LaunchButtons {
   state(): Promise<LaunchState>;
   /** Шаблон первого сообщения своей кнопки; выключенная, негодная и исчезнувшая - отказ с причиной. */
   template(place: LaunchPlace, label: string): Promise<string>;
+  onChange(listener: () => void): Subscription;
+}
+
+// ---------- cyborg.env ----------
+
+/** Слой управляемого окружения: что процессам поставить и что снять. Значения секретны: потребитель держит их только в памяти и не пишет в журнал, config, state и аргументы. */
+export interface EnvSnapshot {
+  readonly set: Readonly<Record<string, string>>;
+  readonly unset: readonly string[];
+  /** Идёт вычисление выражений при старте: `set` ещё неполон, запуск стоит отложить до `false`. */
+  readonly starting: boolean;
+}
+
+/** Отметка окружения сессии при запуске: свёртки значений, самих значений в ней нет. */
+export interface EnvStampValue {
+  readonly digests: Readonly<Record<string, string>>;
+  /** Сессия на хосте: имена, которые ставит демон, не сравниваются. */
+  readonly remote: boolean;
+}
+
+/** `cyborg.env` 1, кратность one, поставщик `managed-env`. */
+export interface ManagedEnvironment {
+  snapshot(): Promise<EnvSnapshot>;
+  stamp(remote: boolean): Promise<EnvStampValue>;
+  /** Имена, значение которых для процесса стало другим, чем при запуске сессии с этой отметкой. */
+  stale(stamp: EnvStampValue): Promise<string[]>;
   onChange(listener: () => void): Subscription;
 }

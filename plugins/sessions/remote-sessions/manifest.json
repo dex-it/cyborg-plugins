@@ -11,7 +11,8 @@
   },
   "optional": {
     "cyborg.projects": "^1",
-    "cyborg.sessions": "^1.3"
+    "cyborg.sessions": "^1.3",
+    "cyborg.env": "^1"
   },
   "commands": {
     "remote-sessions.create": {
@@ -252,7 +253,8 @@
       }
     ],
     "env": [
-      "SSH_AUTH_SOCK"
+      "SSH_AUTH_SOCK",
+      "CLAUDE_CODE_OAUTH_TOKEN"
     ],
     "fs.read": [
       "workspace",
