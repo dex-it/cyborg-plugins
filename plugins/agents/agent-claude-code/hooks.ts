@@ -1,8 +1,11 @@
 import type { AgentEvent } from '@cyborg-harness/contracts';
 import { MCP_SERVER, SESSION_ID } from './args.ts';
 
-/** Хук дописывает JSON события со своего stdin в файл сессии: Claude Code не оборачивается. */
-export const HOOK_COMMAND = '{ cat; echo; } >> "$CYBORG_EVENTS"';
+/**
+ * Хук дописывает JSON события со своего stdin в файл сессии: Claude Code не оборачивается.
+ * Код выхода всегда 0: код 2 у `PreToolUse` запрещает вызов, а недоступный файл событий не должен останавливать сессию.
+ */
+export const HOOK_COMMAND = '{ cat; echo; } >> "$CYBORG_EVENTS" || true';
 // Упавший инструмент шлёт PostToolUseFailure, а не PostToolUse: без него ход из одних отказов выглядел бы простоем.
 export const HOOK_EVENTS: readonly string[] = ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'Notification'];
 /** Пауза после Stop, в течение которой сессия обязана молчать, чтобы «ждёт» было объявлено. */
@@ -30,10 +33,11 @@ export interface HookEvent {
  * Содержимое `--settings`: хуки и разрешение инструментов сервера cyborg без вопроса на каждый вызов.
  * Режим разрешений человека не меняется: больше ничего не разрешается и не запрещается (SAD 3.7).
  */
-export function hookSettings(): { hooks: Record<string, unknown[]>; permissions: { allow: string[] } } {
+export function hookSettings(): { hooks: Record<string, unknown[]>; permissions: { allow: string[]; ask: string[] } } {
   return {
     hooks: Object.fromEntries(HOOK_EVENTS.map((event) => [event, [{ ...(isToolEvent(event) ? { matcher: '*' } : {}), hooks: [{ type: 'command', command: HOOK_COMMAND }] }]])),
-    permissions: { allow: [`mcp__${MCP_SERVER}`] },
+    // `ask` сильнее `allow`: закрытие пункта паспорта пишет в репозиторий, и его человек подтверждает в терминале (паспорт, NFR-20002).
+    permissions: { allow: [`mcp__${MCP_SERVER}`], ask: [`mcp__${MCP_SERVER}__close_passport_item`] },
   };
 }
 

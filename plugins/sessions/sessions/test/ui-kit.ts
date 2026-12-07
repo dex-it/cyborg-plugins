@@ -13,6 +13,7 @@ export const asRoot = (e: FakeElement): HTMLElement => e as unknown as HTMLEleme
 /** Терминал, записывающий вызовы вида. */
 export class FakeTerm implements TermFacade {
   readonly hooks: TermHooks;
+  readonly remote: boolean;
   fontSize: number;
   writes: string[] = [];
   pasted: string[] = [];
@@ -27,6 +28,7 @@ export class FakeTerm implements TermFacade {
   constructor(hooks: TermHooks, init: TermInit) {
     this.hooks = hooks;
     this.fontSize = init.fontSize;
+    this.remote = init.remote;
   }
   open(host: HTMLElement): void {
     this.opened = host;
@@ -42,6 +44,11 @@ export class FakeTerm implements TermFacade {
   }
   focus(): void {
     this.focused++;
+  }
+  /** Что «выделено» в терминале. */
+  selected = '';
+  selection(): string {
+    return this.selected;
   }
   fit(): void {
     this.fits++;

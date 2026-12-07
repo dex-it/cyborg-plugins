@@ -1,5 +1,5 @@
 import type { Subscription } from '@cyborg-harness/contracts';
-import type { ProjectSettings, SettingsSection, SettingsValues } from '@cyborg-plugins/contracts';
+import type { ProjectSettingsV11, SettingsSection, SettingsValues } from '@cyborg-plugins/contracts';
 import type { AuthState, TrackersStatus } from './cli.ts';
 import type { JiraStatus } from './jira-cli.ts';
 import { MAX_JIRA_PROJECTS } from './jira-keys.ts';
@@ -9,6 +9,7 @@ import { validateSettings, type TrackerKind, type TrackerSettings } from './refs
 // Секция «Источники задач» формы свойств проекта (cyborg.project-settings, FR-1009, FR-1010) и хранение флагов: раздел config `settings.trackers.byProject`,
 // слой воркспейса: `{ <id проекта>: { github, gitlab, jira?: { enabled, projects } } }`. Jira (M-15, FR-11001, FR-11012) - поля `jira` и `jiraProjects` той же секции и поле `jira` той же записи.
 // Прежний общий файл `trackers.json` не читается (решение D-00 о чистом листе).
+// Источники и Jira общие для команды: значения файла проекта (`.cyborg/project.json`, его держит `projects`) перекрывают запись воркспейса; в файл их пишет `projects` по `fileFields`.
 
 export const OFF: TrackerSettings = { github: false, gitlab: false };
 
@@ -121,26 +122,51 @@ export interface SettingsStore {
 
 const sameFlags = (a: TrackerSettings, b: TrackerSettings): boolean => a.github === b.github && a.gitlab === b.gitlab;
 
+/** Разделы `trackers` и `jira` файла проекта как они лежат на диске. */
+export interface FileSections {
+  readonly trackers?: unknown;
+  readonly jira?: unknown;
+}
+
+/** Поле источников из файла проекта: не обычный объект - поля нет (действует запись воркспейса); в объекте всё, кроме true, - «выключен». */
+export function readTrackers(value: unknown): TrackerSettings | null {
+  return isRecord(value) ? { github: value.github === true, gitlab: value.gitlab === true } : null;
+}
+
+/** Значения секции в ключах файла проекта: выключенная пустая Jira ключа не оставляет. Негодные значения - ничего. */
+export function fileFields(values: SettingsValues): Record<string, unknown> {
+  const flags = parseValues(values);
+  const jira = parseJira(values);
+  if (!flags || jira === null) return {};
+  return { trackers: { github: flags.github, gitlab: flags.gitlab }, ...(jira !== undefined && { jira: keepJira(jira) ? { enabled: jira.enabled, projects: jira.projects } : null }) };
+}
+
 /** Источники проектов: чтение, запись и события; сброс кэша входа при изменении включённых источников (FR-1019). */
 export class SourceSettings {
   private readonly listeners = new Set<(projectId: string) => void>();
 
   private readonly store: SettingsStore;
   private readonly resetAuth: () => void;
+  private readonly file: (projectId: string) => Promise<FileSections>;
 
-  constructor(store: SettingsStore, resetAuth: () => void) {
+  /** `file` - разделы файла проекта (`cyborg.projects.projectFile`); без него действует только запись воркспейса. */
+  constructor(store: SettingsStore, resetAuth: () => void, file: (projectId: string) => Promise<FileSections> = async () => ({})) {
     this.store = store;
     this.resetAuth = resetAuth;
+    this.file = file;
   }
 
-  of(projectId: string): TrackerSettings {
+  /** Действующие источники: файл проекта поверх записи воркспейса. */
+  async of(projectId: string): Promise<TrackerSettings> {
+    const fromFile = readTrackers((await this.file(projectId)).trackers);
+    if (fromFile) return fromFile;
     const entry = this.store.read()[projectId];
     return entry ? { github: entry.github, gitlab: entry.gitlab } : OFF;
   }
 
-  /** Jira проекта; записи нет или Jira не настроена - `undefined`. */
-  jiraOf(projectId: string): JiraSettings | undefined {
-    return this.store.read()[projectId]?.jira;
+  /** Действующая Jira проекта; нет ни в файле проекта, ни в записи - `undefined`. */
+  async jiraOf(projectId: string): Promise<JiraSettings | undefined> {
+    return readJira((await this.file(projectId)).jira) ?? this.store.read()[projectId]?.jira;
   }
 
   all(): Record<string, StoredSettings> {
@@ -152,7 +178,7 @@ export class SourceSettings {
     if (!next) throw new Error(valueProblems(values).join('; '));
     const all = { ...this.store.read() };
     const before = all[projectId];
-    const prev = before ?? OFF;
+    const prev = await this.of(projectId);
     const parsedJira = parseJira(values, before?.jira);
     if (parsedJira === null) throw new Error(valueProblems(values).join('; '));
     const jira = parsedJira === undefined ? before?.jira : parsedJira;
@@ -186,7 +212,7 @@ export class SourceSettings {
 }
 
 /** Провайдер `cyborg.project-settings` для `projects`: описание секции со свежим состоянием входа, значения, проверка и запись. */
-export function projectSettings(settings: SourceSettings, status: () => Promise<TrackersStatus>, statusWaitMs = 4000, jiraStatus?: () => Promise<JiraStatus>): ProjectSettings {
+export function projectSettings(settings: SourceSettings, status: () => Promise<TrackersStatus>, statusWaitMs = 4000, jiraStatus?: () => Promise<JiraStatus>): ProjectSettingsV11 {
   return {
     section: async () => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -214,9 +240,10 @@ export function projectSettings(settings: SourceSettings, status: () => Promise<
       }
     },
     load: async (projectId) => {
-      const jira = projectId === null ? undefined : settings.jiraOf(projectId);
-      return { ...(projectId === null ? OFF : settings.of(projectId)), jira: jira?.enabled ?? false, jiraProjects: [...(jira?.projects ?? [])] };
+      const jira = projectId === null ? undefined : await settings.jiraOf(projectId);
+      return { ...(projectId === null ? OFF : await settings.of(projectId)), jira: jira?.enabled ?? false, jiraProjects: [...(jira?.projects ?? [])] };
     },
+    fileFields: async (values) => fileFields(values),
     validate: async (_projectId, values) => valueProblems(values),
     save: (projectId, values) => settings.save(projectId, values),
     onChange: (listener) => settings.onChange(listener),

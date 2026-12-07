@@ -6,7 +6,21 @@
     "cyborg": "^1"
   },
   "provides": {
-    "cyborg.editor": "1.0"
+    "cyborg.editor": "1.0",
+    "cyborg.terminal": {
+      "version": "1.0",
+      "guard": {
+        "run": {
+          "fs.read": "0.cwd"
+        },
+        "runnable": {
+          "fs.read": 0
+        },
+        "runFile": {
+          "fs.read": 0
+        }
+      }
+    }
   },
   "optional": {
     "cyborg.git": "^1",
@@ -134,10 +148,7 @@
           "end tell",
           "-e",
           "end run",
-          "/bin/sh",
-          "-c",
-          "unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_EXECPATH CLAUDE_CODE_SESSION_ATTENDED CLAUDE_CODE_SESSION_ID CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN CLAUDE_EFFORT CLAUDE_PID CYBORG_CWD CYBORG_MCP CYBORG_PLUGIN CYBORG_EVENTS CYBORG_SETTINGS CYBORG_MCP_TOKEN\ntrap : INT\ncd -- \"$1\" || { echo \"Каталог недоступен: $1\"; read -r _; exit 1; }\nshift\n\"$@\"\ncode=$?\necho\necho \"[Код выхода $code] Нажмите Enter, чтобы закрыть окно\"\nread -r _",
-          "cyborg-run"
+          "/bin/sh"
         ]
       },
       {
@@ -162,6 +173,14 @@
           "-c",
           "sha256sum -- \"$1\" 2>/dev/null || shasum -a 256 -- \"$1\"",
           "cyborg-hash"
+        ]
+      },
+      {
+        "program": "sh",
+        "args": [
+          "-c",
+          "umask 077; mkdir -p -- \"$1\" && d=$(mktemp -d \"$1/run-XXXXXXXX\") && cat > \"$d/$2\" && printf \"%s\\n\" \"$d/$2\"",
+          "cyborg-temp"
         ]
       },
       {
@@ -266,6 +285,7 @@
     ],
     "env": [
       "SHELL",
+      "TERMINAL",
       "DISPLAY",
       "WAYLAND_DISPLAY",
       "XAUTHORITY",

@@ -34,8 +34,8 @@ export function activateStatusPart(env: TrackersEnv): StatusPart {
     async project(): Promise<StatusProject | null> {
       const selected = await env.projects()?.selected();
       if (!selected) return null;
-      const jira = settings.jiraOf(selected.id);
-      return { id: selected.id, name: selected.name, repos: selected.repos, trackers: settings.of(selected.id), jira: { enabled: jira?.enabled === true } };
+      const jira = await settings.jiraOf(selected.id);
+      return { id: selected.id, name: selected.name, repos: selected.repos, trackers: await settings.of(selected.id), jira: { enabled: jira?.enabled === true } };
     },
     async sessionKeys(project): Promise<ReadonlySet<string>> {
       const sessions = env.sessions();
@@ -45,22 +45,24 @@ export function activateStatusPart(env: TrackersEnv): StatusPart {
       for (const key of await boundKeys(sessions, 'task', project.id)) if (key.startsWith('jira:')) keys.add(key);
       return keys;
     },
-    async startMr(project, mr, intent: MrIntent) {
-      let reply = (await run('trackers.mrs.start', project.id, { mr: refOf(mr), intent })) as StartReply;
+    async startMr(project, mr, intent: MrIntent, button) {
+      const start = { mr: refOf(mr), intent, ...(button !== undefined && { button }) };
+      let reply = (await run('trackers.mrs.start', project.id, start)) as StartReply;
       if (reply.action === 'menu' && reply.repos) {
         const repo = await chooseRepo(`${mr.title}`, reply.repos);
         if (repo === null) return;
-        reply = (await run('trackers.mrs.start', project.id, { mr: refOf(mr), intent }, repo)) as StartReply;
+        reply = (await run('trackers.mrs.start', project.id, start, repo)) as StartReply;
       }
       if (reply.error) throw new Error(reply.error);
       if (reply.action === 'none') throw new Error('В проекте нет репозитория этого MR.');
     },
-    async startJira(project, issue) {
-      let reply = (await run('trackers.jira.start', project.id, issue.key)) as StartReply & { repos?: string[] };
+    async startJira(project, issue, _linked, button) {
+      const target = button === undefined ? issue.key : { key: issue.key, button };
+      let reply = (await run('trackers.jira.start', project.id, target)) as StartReply & { repos?: string[] };
       if (reply.repos) {
         const repo = await chooseRepo(`${issue.key} ${issue.summary}`.trim(), reply.repos);
         if (repo === null) return;
-        reply = (await run('trackers.jira.start', project.id, issue.key, repo)) as StartReply;
+        reply = (await run('trackers.jira.start', project.id, target, repo)) as StartReply;
       }
       if (reply.error) throw new Error(reply.error);
     },

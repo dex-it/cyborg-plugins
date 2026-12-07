@@ -184,7 +184,15 @@ describe('facts и history', () => {
     assert.equal('version' in missing, false);
   });
 
-  it('history: каталог вне проектов или проект без хостов - пусто, иначе записи службы без поля host', async () => {
+  it('history: репозиторий проекта получает только сессии своего запуска: «Сессии проекта» не повторяют их по числу репозиториев', async () => {
+    const f = fakeFile();
+    const entries = [{ id: SID, cwd: '/r/a', title: 'т', updated: 7, host: 'dev1' }];
+    const a = agentWith(f.ssh, { projectOf: async () => ({ repos: ['/r/a', '/r/b'], hosts: ['dev1'] }), service: { historyOf: () => Promise.resolve({ entries, unreachable: [] }) } as unknown as RemoteService });
+    assert.equal((await a.history('/r/a')).length, 1);
+    assert.deepEqual(await a.history('/r/b'), []);
+  });
+
+  it('history: каталог вне проектов или проект без хостов - пусто, иначе записи службы с хостом (по нему ищут «Сессии проекта»)', async () => {
     const f = fakeFile();
     assert.deepEqual(await agentWith(f.ssh).history('/нет'), []);
     assert.deepEqual(await agentWith(f.ssh, { projectOf: async () => ({ repos: ['/r/a'], hosts: [] }) }).history('/r/a'), []);
@@ -193,7 +201,7 @@ describe('facts и history', () => {
       projectOf: async () => ({ repos: ['/r/a'], hosts: ['dev1'] }),
       service: { historyOf: () => Promise.resolve({ entries, unreachable: [] }) } as unknown as RemoteService,
     });
-    assert.deepEqual(await a.history('/r/a'), [{ id: `${SID}@dev1`, cwd: '/r/a', title: 'т', updated: 7 }]);
+    assert.deepEqual(await a.history('/r/a'), [{ id: `${SID}@dev1`, cwd: '/r/a', title: 'т', updated: 7, host: 'dev1' }]);
   });
 });
 
@@ -212,5 +220,43 @@ describe('перевод хуков (копия agent-claude-code)', () => {
     assert.deepEqual(wholeLines('{"a":"я"}\n{"b"'), { lines: ['{"a":"я"}'], bytes: new TextEncoder().encode('{"a":"я"}\n').length });
     assert.deepEqual(wholeLines('без перевода'), { lines: [], bytes: 0 });
     assert.deepEqual(wholeLines('a\n\n  \nb\n').lines, ['a', 'b']);
+  });
+});
+
+// Перенос из test/remote-link.test.ts ai-cyborg: путь сокета на хосте длиннее sun_path. Расхождение: ai-cyborg отказывал в запуске («слишком длинный для сокета»),
+// здесь терминал открывается без туннелей MCP и голоса, а причина уходит в журнал.
+describe('launch: длинный домашний каталог на хосте', () => {
+  const attach = async (home: string) => {
+    const warnings: string[] = [];
+    const adopted: string[] = [];
+    const host = {
+      host: 'dev1',
+      home,
+      ensure: () => Promise.resolve(),
+      request: async () => ({ type: 'list', sessions: [{ sid: SID, token: 'T'.repeat(43), dirs: ['/r/a'], cwd: '/h/a' }] }),
+    } as unknown as Host;
+    const agent = agentWith(fakeFile().ssh, {
+      host,
+      adopt: async (sessionId) => (adopted.push(sessionId), true),
+      voice: { enabled: () => true, socketPath: async () => '/tmp/mic.sock', attach: () => undefined } as unknown as NonNullable<AgentDeps['voice']>,
+      log: (message) => void warnings.push(message),
+    });
+    const spec = await agent.launch({ sessionId: 'tab', cwd: '/l', resumeId: SID, tools: { url: 'http://127.0.0.1:9/mcp', token: 'local' } });
+    return { forwards: spec.args.filter((a) => a === '-R').length, command: spec.args.join(' '), warnings, adopted };
+  };
+
+  it('в пределе: два проброса, MCP и голос', async () => {
+    const r = await attach('/home/u');
+    assert.equal(r.forwards, 2);
+    assert.deepEqual(r.warnings, []);
+  });
+
+  it('сверх предела: проброса нет, токен не передаётся, обе причины в журнале', async () => {
+    const r = await attach(`/home/${'x'.repeat(100)}`);
+    assert.equal(r.forwards, 0);
+    assert.doesNotMatch(r.command, /--mic=|--upstream=/);
+    assert.deepEqual(r.adopted, []);
+    assert.equal(r.warnings.length, 2);
+    assert.match(r.warnings.join('\n'), /без MCP[\s\S]*без голоса/);
   });
 });

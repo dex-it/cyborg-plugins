@@ -45,9 +45,11 @@ describe('документы и данные согласованы', () => {
   it('карта переноса называет те же числа, что матрица паритета', () => {
     const matrix = loadMatrix(REPO_ROOT, []);
     assert.ok(matrix);
-    const count = (kind: string): number => matrix.rows.filter((r) => r.kind === kind).length;
+    // Карта называет строки якоря: добавленное после него (since) растёт хвостовыми задачами.
+    const anchored = matrix.rows.filter((r) => r.since === undefined);
+    const count = (kind: string): number => anchored.filter((r) => r.kind === kind).length;
     const roadmap = read('docs/guide/development/roadmap.md');
-    assert.ok(roadmap.includes(`**${matrix.rows.length} строк**`), `в карте нет «${matrix.rows.length} строк»`);
+    assert.ok(roadmap.includes(`**${anchored.length} строк**`), `в карте нет «${anchored.length} строк»`);
     for (const [kind, word] of [['requirement', 'требования'], ['channel', 'каналов IPC'], ['event', 'событий окну'], ['dialog', 'диалогов'], ['data', 'файлов данных']] as const) {
       assert.ok(roadmap.includes(`${count(kind)} ${word}`), `в карте не совпало число: ${count(kind)} ${word}`);
     }

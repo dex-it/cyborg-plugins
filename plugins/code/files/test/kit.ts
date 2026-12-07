@@ -3,7 +3,7 @@
 // Вид строится на `UiContext` поверх настоящего ядра: команды - `kernel.runOwn`, диалоги - слой ядра, канал - сообщения главной части.
 
 import assert from 'node:assert/strict';
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync, watch as watchFs, type FSWatcher } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync, watch as watchFs, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import type { DialogSpec, Disposable as Sub, PluginContext, SessionChange, SessionEvent, SessionInfo, UiContext } from '@cyborg-harness/contracts';
 import type { OsEnvironment } from '@cyborg-harness/core';
@@ -273,7 +273,10 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       assert.deepEqual(bad, []);
     },
     async setProject(repos, name = 'Проект') {
+      const clean = repos.map((r) => path.join(r, '.cyborg')).filter((dir) => !existsSync(dir));
       await run('projects.save', { projects: [{ id: 'p1', name, description: '', repos: [...repos] }], lastProjectId: 'p1' });
+      // `projects` записывает новый проект в `.cyborg/project.json` главного репозитория (T-20); тесты дерева проверяют содержимое репозитория без этого файла.
+      for (const dir of clean) rmSync(dir, { recursive: true, force: true });
     },
     view: async (scope = '', refresh = false) => (await run('files.view', scope, refresh)) as ViewReply,
     run,
