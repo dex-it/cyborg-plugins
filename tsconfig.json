@@ -17,6 +17,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["scripts", "fixtures", "contracts"],
+  "include": ["scripts", "fixtures", "contracts", "bench"],
   "exclude": ["node_modules", "dist"]
 }
