@@ -5,6 +5,7 @@
   "engines": { "cyborg": "^1" },
   "provides": { "cyborg.sessions": "1.4" },
   "requires": { "cyborg.projects": "^1" },
+  "optional": { "cyborg.env": "^1" },
   "consumes": { "cyborg.agent": "^1", "cyborg.session-prompt": "^1", "cyborg.agent-tool": "^1", "cyborg.session-bar": "^1" },
   "commands": {
     "sessions.agents": {},
@@ -20,6 +21,7 @@
     "sessions.active": { "args": ["string?"] },
     "sessions.tabs": {},
     "sessions.close-tab": { "args": ["string"] },
+    "sessions.restart": { "args": ["string"] },
     "sessions.return": { "args": ["string"] },
     "sessions.new-request": {},
     "sessions.font-reset": {},
