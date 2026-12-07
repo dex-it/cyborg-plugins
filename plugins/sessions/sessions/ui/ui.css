@@ -193,11 +193,11 @@
   font: inherit;
 }
 
-#empty {
+#nothing {
   color: var(--cy-muted);
 }
 
-#empty[hidden],
+#nothing[hidden],
 .history-group[hidden],
 .history-item[hidden] {
   display: none;

@@ -236,11 +236,11 @@ describe('вид «Сессии проекта»', () => {
       assert.deepEqual(visible(), ['другой репозиторий']);
       search('нет такой');
       assert.deepEqual(visible(), []);
-      assert.equal(root.find('empty').hidden, false);
+      assert.equal(root.find('nothing').hidden, false);
       root.find('filter').fire('keydown', { key: 'Escape' });
       assert.equal(root.find('filter').value, '');
       assert.equal(visible().length, 3);
-      assert.equal(root.find('empty').hidden, true);
+      assert.equal(root.find('nothing').hidden, true);
       root.find('filter').fire('keydown', { key: 'ArrowDown' });
       assert.equal(rows(root)[0]?.focused, 1);
     });
@@ -266,7 +266,7 @@ describe('вид «Сессии проекта»', () => {
       root.find('filter').value = 'DEV-1';
       root.find('filter').fire('input');
       assert.equal(rows(root)[0]?.hidden, false);
-      assert.equal(root.find('empty').hidden, true);
+      assert.equal(root.find('nothing').hidden, true);
     });
   });
 });

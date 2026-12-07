@@ -62,7 +62,7 @@ export function mountHistory(root: HTMLElement, ctx: UiContext, deps: HistoryDep
   bindList(list, SHOWN);
   const filter = el('input', { type: 'search', id: 'filter', placeholder: 'Поиск сессии', spellcheck: false });
   filter.setAttribute('aria-label', 'Поиск по заголовку, репозиторию и хосту');
-  const empty = el('p', { id: 'empty', textContent: 'Ничего не найдено' });
+  const empty = el('p', { id: 'nothing', textContent: 'Ничего не найдено' });
   const favTitle = el('div', { id: 'favorites', className: 'history-group', textContent: 'Избранное' });
   const restTitle = el('div', { id: 'others', className: 'history-group', textContent: 'Остальные' });
   const sheet = el('link', { rel: 'stylesheet', href: new URL('./ui.css', import.meta.url).href });
