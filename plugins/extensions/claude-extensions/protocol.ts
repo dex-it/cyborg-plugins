@@ -2,9 +2,8 @@
 
 import type { ExtContext, ExtTab } from './extensions-model.ts';
 
+/** Вкладки окна; у каждой свой пункт меню. */
 export const TABS: readonly ExtTab[] = ['marketplaces', 'installed', 'mcp', 'hubs'];
-/** Вкладки, у которых есть свой пункт меню; «Хабы» открываются внутри окна. */
-export const MENU_TABS: readonly ExtTab[] = ['marketplaces', 'installed', 'mcp'];
 
 /** Данные модального окна: вкладка из пункта меню, проект и активная сессия на момент открытия, высота прошлого раза. */
 export interface OpenData {
