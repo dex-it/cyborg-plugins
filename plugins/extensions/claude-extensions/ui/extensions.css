@@ -1,0 +1,196 @@
+/* Окно «Расширения Claude Code»: на токенах темы окна (--cy-*), цвета не заданы руками. */
+
+#ext-dialog {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100vh;
+  padding: 8px 12px 12px;
+  font-size: var(--cy-font-size);
+}
+
+.ext-bar {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+#ext-views {
+  display: flex;
+  gap: 4px;
+}
+
+#ext-filter {
+  flex: 1;
+  min-width: 0;
+}
+
+#ext-filter[aria-invalid="true"] {
+  border-color: var(--cy-danger);
+}
+
+button,
+input,
+select {
+  color: inherit;
+  font: inherit;
+  background: var(--cy-surface);
+  border: 1px solid var(--cy-surface);
+  border-radius: 4px;
+  padding: 3px 8px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--cy-accent);
+  outline-offset: -1px;
+}
+
+button:disabled {
+  opacity: 0.5;
+}
+
+.toggle[aria-pressed="true"] {
+  border-color: var(--cy-accent);
+}
+
+.mono {
+  font-family: monospace;
+}
+
+#ext-note,
+#ext-status {
+  margin: 6px 2px 0;
+  min-height: 1.2em;
+  color: var(--cy-muted);
+}
+
+#ext-tree {
+  flex: 1;
+  min-height: 80px;
+  margin-top: 6px;
+  overflow-y: auto;
+}
+
+.ext-row {
+  display: grid;
+  grid-template-columns: 14px minmax(120px, auto) 1fr auto;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 3px 8px;
+}
+
+.ext-row.level-2 {
+  padding-left: 24px;
+}
+
+.ext-row.level-3 {
+  padding-left: 40px;
+}
+
+.ext-label,
+.ext-desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ext-row.group .ext-label,
+.ext-row.marketplace .ext-label {
+  font-weight: 600;
+}
+
+.ext-row.note {
+  color: var(--cy-muted);
+  font-style: italic;
+}
+
+.ext-desc,
+.ext-meta {
+  color: var(--cy-muted);
+}
+
+.ext-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.ext-badge {
+  padding: 0 6px;
+  background: var(--cy-surface);
+  border-radius: 8px;
+}
+
+.ext-row button {
+  padding: 0 8px;
+}
+
+#ext-action {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--cy-muted);
+  border-radius: 4px;
+}
+
+#ext-action[hidden],
+.field[hidden],
+button[hidden] {
+  display: none;
+}
+
+#ext-action h3 {
+  margin: 0 0 6px;
+}
+
+#ext-action p {
+  margin: 0 0 10px;
+  color: var(--cy-muted);
+  white-space: pre-wrap;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+#ext-action-result {
+  min-height: 1.2em;
+  margin-bottom: 8px;
+  white-space: pre-wrap;
+}
+
+#ext-action-result.failed {
+  color: var(--cy-danger);
+}
+
+.ext-action-buttons,
+footer {
+  display: flex;
+  gap: 8px;
+}
+
+.ext-action-buttons {
+  justify-content: flex-end;
+}
+
+footer {
+  margin-top: 10px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+#ext-grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: ns-resize;
+  background: linear-gradient(135deg, transparent 0 55%, var(--cy-muted) 55% 62%, transparent 62% 75%, var(--cy-muted) 75% 82%, transparent 82%);
+  touch-action: none;
+}

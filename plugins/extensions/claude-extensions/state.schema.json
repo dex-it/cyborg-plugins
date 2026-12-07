@@ -1,0 +1,5 @@
+{
+  "type": "object",
+  "properties": { "height": { "type": "integer", "minimum": 320, "maximum": 4096 } },
+  "additionalProperties": false
+}
