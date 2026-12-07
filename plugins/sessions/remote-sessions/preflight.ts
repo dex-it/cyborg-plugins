@@ -6,7 +6,7 @@ export interface HostTools {
   glab: boolean;
 }
 
-export type PreflightResult = { home: string; installed: string[]; tools: HostTools } | { missing: string[] };
+export type PreflightResult = { home: string; installed: string[]; tools: HostTools; loggedIn: boolean } | { missing: string[] };
 
 /** PATH логин-оболочки: в неинтерактивном ssh нет ни nvm, ни ~/.local/bin; команда идёт в stdin, потому что tcsh не принимает -l вместе с -c, а последняя строка с / отсекает шум профиля. */
 export const LOGIN_PATH = `P=$(printf 'printenv PATH\\n' | "\${SHELL:-/bin/sh}" -l 2>/dev/null | grep '^/' | tail -n 1)
@@ -25,6 +25,9 @@ echo "glab=$(command -v glab)"
 echo "auth=$(claude auth status --json 2>/dev/null </dev/null | tr -d '\\n')"
 echo "agentd=$(ls "$HOME/.cyborg/agentd" 2>/dev/null | tr '\\n' ' ')"
 `;
+
+/** Отказ без входа: один на проверку хоста и на запуск без токена. */
+export const CLAUDE_LOGIN_MISSING = 'claude на хосте не залогинен: выполните на хосте claude auth login, задайте токен в «Воркспейс → Хосты…», вкладка «Вход Claude», либо выберите CLAUDE_CODE_OAUTH_TOKEN в «Окружении»';
 
 /** Разбор вывода проверочного скрипта хоста (строки key=value): называет всё недостающее за один раз; с токеном Claude вход на хосте не нужен. */
 export function parsePreflight(output: string, claudeToken = false): PreflightResult {
@@ -50,6 +53,6 @@ export function parsePreflight(output: string, claudeToken = false): PreflightRe
   } catch {
     loggedIn = false;
   }
-  if (!loggedIn && !claudeToken) return { missing: ['claude на хосте не залогинен: выполните на хосте claude auth login либо задайте токен в «Воркспейс → Вход Claude на хостах…»'] };
-  return { home: home as string, installed: (kv.get('agentd') ?? '').split(/\s+/).filter(Boolean), tools: { gh: !!kv.get('gh'), glab: !!kv.get('glab') } };
+  if (!loggedIn && !claudeToken) return { missing: [CLAUDE_LOGIN_MISSING] };
+  return { home: home as string, installed: (kv.get('agentd') ?? '').split(/\s+/).filter(Boolean), tools: { gh: !!kv.get('gh'), glab: !!kv.get('glab') }, loggedIn };
 }

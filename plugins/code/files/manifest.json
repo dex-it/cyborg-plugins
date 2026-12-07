@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
   "consumes": { "cyborg.tree-decoration": "^1" },
-  "optional": { "cyborg.projects": "^1", "cyborg.sessions": "^1", "cyborg.git": "^1" },
+  "optional": { "cyborg.projects": "^1", "cyborg.sessions": "^1", "cyborg.git": "^1", "cyborg.terminal": "^1", "cyborg.tree-actions": "^1" },
   "commands": {
     "files.view": { "args": ["string?", "boolean?"] },
     "files.list": { "args": ["string"] },
@@ -14,10 +14,21 @@
     "files.open": { "args": ["string"] },
     "files.branches": { "args": ["string"] },
     "files.switch": { "args": ["string", "string"] },
+    "files.inspect": { "args": ["record"] },
+    "files.action": { "args": ["record", "string"] },
+    "files.copy": { "args": ["string"] },
+    "files.paste": { "args": ["string"] },
+    "files.open-system": { "args": ["string"] },
+    "files.runnable": { "args": ["string"] },
+    "files.run-file": { "args": ["string"] },
+    "files.trash": { "args": ["string"] },
     "files.stats": {}
   },
   "permissions": {
-    "fs.read": ["workspace"]
+    "fs.read": ["workspace"],
+    "fs.write": ["workspace"],
+    "shell": ["workspace"],
+    "clipboard": ["write"]
   },
   "ui": {
     "views": {

@@ -15,6 +15,13 @@ interface Reply {
   readonly problem: { readonly text: string } | null;
 }
 
+interface Badge {
+  readonly provider: string;
+  readonly text: string;
+  readonly title: string;
+  readonly tone?: string;
+}
+
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export function mount(root: HTMLElement, ctx: UiContext): Disposable {
@@ -43,6 +50,10 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   error.id = 'error';
   error.setAttribute('role', 'alert');
   error.hidden = true;
+  // Значки выбранного проекта (паспорт): поставщиков нет - блок пуст и скрыт.
+  const badges = document.createElement('div');
+  badges.id = 'badges';
+  badges.hidden = true;
   const bar = document.createElement('div');
   bar.append(create, edit, remove);
 
@@ -73,11 +84,28 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     problem.hidden = reply.problem === null;
     problem.textContent = reply.problem?.text ?? '';
   }
+  let badgeTicket = 0;
+  async function showBadges(projectId: string | null): Promise<void> {
+    const mine = ++badgeTicket;
+    const found = projectId === null ? [] : (((await ctx.commands.run('projects.badges', projectId).catch(() => [])) ?? []) as Badge[]);
+    if (mine !== badgeTicket) return;
+    badges.replaceChildren();
+    for (const badge of found) {
+      const dot = make(`badge-${badge.provider}`, badge.text);
+      dot.title = badge.title;
+      dot.setAttribute('aria-label', badge.title);
+      dot.setAttribute('data-tone', badge.tone ?? 'muted');
+      dot.addEventListener('click', () => void run('projects.badge-open', badge.provider, projectId));
+      badges.append(dot);
+    }
+    badges.hidden = found.length === 0;
+  }
   async function reload(): Promise<void> {
     const value = (await run('projects.load')) as Reply | undefined;
     if (value) {
       reply = value;
       render();
+      await showBadges(value.lastProjectId);
     }
   }
 
@@ -109,7 +137,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   const visible = ctx.onVisibilityChange((v) => {
     if (v) void reload();
   });
-  root.append(problem, list, empty, bar, error);
+  root.append(problem, list, badges, empty, bar, error);
   void reload();
   return {
     dispose: () => {

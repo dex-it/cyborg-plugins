@@ -1,13 +1,61 @@
 // Вид «Сессии»: состояние и заголовок вкладки из меток (FR-1014, FR-2013), порядок, закрытие, клавиатура (tabs, reorder, neighbor, title, panel-return).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import type { InlinePlugin } from '@cyborg-harness/testing';
 import { until, type FakeElement } from './dom.ts';
 import { rig, type Rig } from './kit.ts';
 import { labelOf, mounted, titleOf } from './ui-kit.ts';
 
 const task = (key: string, title: string, status = 'открыта') => ({ key, title, status, url: `https://tracker/${key}` });
 
+/** Подставной trackers: только команды возврата к списку; пустой ключ ничего не открывает, как у настоящего. */
+function fakeTrackers(): { plugin: InlinePlugin; calls: [string, string][] } {
+  const calls: [string, string][] = [];
+  return {
+    calls,
+    plugin: {
+      manifest: { id: 'trackers', version: '1.0.0', engines: { cyborg: '^1' }, commands: { 'trackers.tasks.reveal': { args: ['string'], callers: 'plugins' }, 'trackers.mrs.reveal': { args: ['string'], callers: 'plugins' } } },
+      module: {
+        activate(ctx) {
+          for (const name of ['trackers.tasks.reveal', 'trackers.mrs.reveal']) ctx.commands.register(name, (key) => void (String(key) !== '' && calls.push([name, String(key)])));
+          return undefined;
+        },
+      },
+    },
+  };
+}
+
 describe('вид «Сессии»: состояние и заголовок вкладки из меток', () => {
+  it('FR-1031: с trackers на вкладке с задачей или MR есть кнопка «К #N в списке», нажатие зовёт список; без привязки её нет', async () => {
+    const trackers = fakeTrackers();
+    await using r = await rig({ extra: [trackers.plugin] });
+    const { sessionId } = await r.sessions.create({ cwd: r.repoA });
+    await mounted(r, async (m) => {
+      await until(() => m.tabs().length === 1, 'вкладка');
+      const button = (): FakeElement => (m.tabs()[0] as FakeElement).byClass('return')[0] as FakeElement;
+      assert.equal(button().hidden, true);
+      await r.sessions.setLabels(sessionId, { task: task('p1\u00007', '#7 Задача') });
+      await until(() => button().hidden === false, 'кнопка задачи');
+      assert.equal(button().textContent, 'К #7 в списке');
+      button().click();
+      await until(() => trackers.calls.length === 1, 'вызов списка задач');
+      await r.sessions.setLabels(sessionId, { mr: task('p1\u0000!3', '!3 Правка') });
+      await until(() => button().textContent === 'К !3 в списке', 'кнопка MR');
+      button().click();
+      await until(() => trackers.calls.length === 2, 'вызов списка MR');
+      assert.deepEqual(trackers.calls, [['trackers.tasks.reveal', 'p1\u00007'], ['trackers.mrs.reveal', 'p1\u0000!3']]);
+    });
+  });
+
+  it('FR-1031: без trackers кнопки возврата нет', async () => {
+    await using r = await rig();
+    await r.sessions.create({ cwd: r.repoA, labels: { task: task('p1\u00007', '#7 Задача') } });
+    await mounted(r, async (m) => {
+      await until(() => m.tabs()[0]?.getAttribute('data-return') === 'К #7 в списке', 'привязка дошла до вида');
+      assert.equal((m.tabs()[0] as FakeElement).byClass('return')[0]?.hidden, true);
+    });
+  });
+
   it('работает, ждёт, вышла: состояние на вкладке; метки собирают заголовок «CC1 · #7 Название · открыта» и подсказку, выход снимает привязку', async () => {
     await using r = await rig();
     const { sessionId } = await r.sessions.create({ cwd: r.repoA });

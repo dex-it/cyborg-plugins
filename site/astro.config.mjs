@@ -86,7 +86,7 @@ export default defineConfig({
         { tag: 'meta', attrs: { name: 'theme-color', content: '#151a24' } },
       ],
       sidebar: [
-        { label: 'Начать', items: ['start', 'start/use', 'start/contribute'] },
+        { label: 'Начать', items: ['start', 'start/use', 'start/migration', 'start/release-notes', 'start/contribute'] },
         { label: 'Каталог', items: catalogSidebar() },
         { label: 'Бандлы', items: [{ slug: 'bundles', label: 'Обзор' }, 'bundles/format', 'bundles/build'] },
         {

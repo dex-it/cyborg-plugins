@@ -31,7 +31,7 @@ export interface HostDeps {
   bundle: AgentdBundle;
   /** Идентификатор экземпляра Cyborg: то же окно после обрыва забирает свои сессии у демона. */
   instance: string;
-  /** Задан токен Claude: вход claude на хосте не требуется. */
+  /** Есть токен Claude для этого запуска: вход claude на хосте не требуется. */
   claudeToken?: () => Promise<boolean>;
   /** Хост ответил на hello и назвал место на диске: для предупреждения о нехватке места (`remote:disk-low`). */
   onDisk?: (host: string, disk: { free: number; total: number }) => void;
@@ -52,6 +52,10 @@ export class Host {
   state: LinkState = 'offline';
   home = '';
   tools: HostTools = { gh: false, glab: false };
+  /** `claude auth status` на хосте при последней проверке. */
+  claudeLoggedIn = false;
+  /** Возможности демона сверх версии протокола (`hello.features`): `vars`, `sleep`. */
+  features: string[] = [];
   /** Хэш зеркала настройки Claude, лежащего на хосте; null - зеркала нет. */
   config: string | null = null;
   /** Место на диске ~/.cyborg хоста по ответу на hello. */
@@ -119,6 +123,7 @@ export class Host {
     if ('missing' in checked) throw new Error(checked.missing.join('; '));
     this.home = checked.home;
     this.tools = checked.tools;
+    this.claudeLoggedIn = checked.loggedIn;
     if (!checked.installed.includes(bundle.version)) {
       const done = await ssh.run(host, installScript(bundle));
       if (done.code !== 0) throw new Error(`установка агента на хосте: ${classifySshError(done.stderr)}`);
@@ -127,6 +132,7 @@ export class Host {
     for (let attempt = 0; attempt < RESTART_ATTEMPTS; attempt++) {
       const hello = await this.open();
       this.config = typeof hello.config === 'string' ? hello.config : null;
+      this.features = Array.isArray(hello.features) ? hello.features.filter((f): f is string => typeof f === 'string') : [];
       const disk = hello.disk as { free?: unknown; total?: unknown } | null | undefined;
       this.disk = disk && Number.isFinite(disk.free) && Number.isFinite(disk.total) ? { free: Number(disk.free), total: Number(disk.total) } : null;
       if (this.disk) this.deps.onDisk?.(this.deps.host, this.disk);

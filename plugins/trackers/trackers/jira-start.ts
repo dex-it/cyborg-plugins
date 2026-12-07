@@ -21,14 +21,16 @@ export interface JiraStartDeps {
   /** Репозитории проекта (`cyborg.projects`); проекта нет - пусто. */
   readonly repos: (projectId: string) => Promise<readonly string[]>;
   /** Шаблон промпта `jira.start`; нет - встроенный. */
-  readonly template?: () => string | undefined;
+  readonly template?: () => string | undefined | Promise<string | undefined>;
+  /** Общий замок двойного старта, когда сборка зависимостей идёт на каждый вызов. */
+  readonly guard?: StartGuard;
 }
 
 /** Ключ метки сессии для задачи Jira. */
 export const jiraBindingKey = (key: string): string => `jira:${key}`;
 
 export function createJiraStart(deps: JiraStartDeps): (projectId: unknown, key: unknown, repo?: unknown) => Promise<JiraStartResult> {
-  const guard = new StartGuard();
+  const guard = deps.guard ?? new StartGuard();
   return async (projectId, key, repo) => {
     if (typeof projectId !== 'string') throw new Error('Некорректные аргументы jira-start');
     if (typeof key !== 'string' || !KEY_RE.test(key)) return { error: 'Некорректный ключ задачи' };
@@ -57,7 +59,7 @@ export function createJiraStart(deps: JiraStartDeps): (projectId: unknown, key: 
       const handle = await sessions.create({
         cwd: decision.repo,
         addDirs: projectRepos.filter((r) => r !== decision.repo),
-        prompt: jiraPrompt(key, deps.template?.()),
+        prompt: jiraPrompt(key, await deps.template?.()),
         labels: { task: toBinding(projectId, { key: bindingKey, title: `${key} ${issue.summary}`.trim(), ...(issue.status !== '' && { status: issue.status }) }) },
       });
       return { sessionId: handle.sessionId, reused: false };

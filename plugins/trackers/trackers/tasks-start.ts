@@ -107,7 +107,7 @@ export interface StartDeps {
   readonly index: TaskIndex;
   readonly guard: StartGuard;
   /** Шаблон первого сообщения; пользовательские фразы поверх встроенных - M-17. */
-  template?(): string;
+  template?(): string | undefined | Promise<string | undefined>;
 }
 
 /**
@@ -145,7 +145,7 @@ export async function startTask(deps: StartDeps, projectId: string, rawRef: unkn
     const opened = await sessions.create({
       cwd: target,
       addDirs: project.repos.filter((r) => r !== target),
-      prompt: taskPrompt(ref, deps.template?.() ?? DEFAULT_PROMPTS['task.start'].text),
+      prompt: taskPrompt(ref, (await deps.template?.()) ?? DEFAULT_PROMPTS['task.start'].text),
       labels: { task: bindingOf(projectId, task) },
     });
     return { action: 'created', sessionId: opened.sessionId, repo: target };

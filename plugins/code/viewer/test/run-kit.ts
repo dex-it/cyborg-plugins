@@ -1,17 +1,21 @@
 // Подставной `RunHost` на настоящей файловой системе для тестов запуска без ядра: путь, бит исполнения, начало файла и хэш - настоящие, окно и терминал - записи.
 
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { RunHost } from '../run-file.ts';
 import type { RunApprovals } from '../run-approvals.ts';
 import type { ApprovalFile } from '../run-approvals.ts';
-import type { RunWarning } from '../run-text.ts';
+import { TEMP_SCRIPT, TEMP_TAG } from '../run-host.ts';
+import type { CommandWarning, EnvOverlay, RunWarning } from '../run-text.ts';
 import { cleanPath } from '../text.ts';
 
 export const isRoot = process.getuid?.() === 0;
 
 export interface NodeHostOptions {
+  /** Каталог временных файлов запуска; нужен тестам с окружением. */
+  readonly tempDir?: string;
   /** Каталоги, внутри которых файл разрешён (как `workspace`). */
   readonly roots: readonly string[];
   readonly platform?: string;
@@ -21,11 +25,18 @@ export interface NodeHostOptions {
 
 export interface NodeHost extends RunHost {
   readonly confirms: RunWarning[];
+  /** Вопросы о запуске по просьбе плагина; отвечает тот же `answer`. */
+  readonly commands: CommandWarning[];
   readonly launches: { program: string; args: readonly string[]; cwd: string }[];
   /** Что ответить на вопрос; функция может изменить файл «пока человек решает». */
   answer: boolean | (() => boolean | Promise<boolean>);
   launchResult: { error?: string };
   terminal: { name: string; target?: string } | null;
+  /** Управляемое окружение и `TERMINAL`; что запрошено у поиска эмулятора. */
+  managed: EnvOverlay;
+  ownTerminalVar: string | undefined;
+  readonly asked: (string | undefined)[];
+  readonly temps: string[];
 }
 
 export function nodeHost(options: NodeHostOptions): NodeHost {
@@ -33,10 +44,30 @@ export function nodeHost(options: NodeHostOptions): NodeHost {
   const host: NodeHost = {
     platform: options.platform ?? 'linux',
     confirms: [],
+    commands: [],
     launches: [],
     answer: true,
     launchResult: {},
     terminal: options.terminal === undefined ? { name: 'xterm' } : options.terminal,
+    managed: { set: {}, unset: [] },
+    ownTerminalVar: undefined,
+    asked: [],
+    temps: [],
+    async overlay() {
+      return host.managed;
+    },
+    async terminalVar() {
+      return host.ownTerminalVar;
+    },
+    // Тот же скрипт, что в плагине: права и ввод проверяются на настоящем sh.
+    async writeTemp(name, text) {
+      if (options.tempDir === undefined) throw new Error('тесту не задан каталог временных файлов');
+      const r = spawnSync('sh', ['-c', TEMP_SCRIPT, TEMP_TAG, options.tempDir, name], { input: text, encoding: 'utf8' });
+      const file = r.stdout.trim();
+      if (r.status !== 0) throw new Error(r.stderr);
+      host.temps.push(file);
+      return { file, remove: async () => fs.rmSync(path.dirname(file), { recursive: true, force: true }) };
+    },
     async shell() {
       return 'shell' in options ? options.shell : '/bin/bash';
     },
@@ -79,12 +110,17 @@ export function nodeHost(options: NodeHostOptions): NodeHost {
         throw new Error((error as NodeJS.ErrnoException).code ?? String(error));
       }
     },
-    async findTerminal() {
+    async findTerminal(own) {
+      host.asked.push(own);
       return host.terminal;
     },
     async launch(program, args, cwd) {
       host.launches.push({ program, args, cwd });
       return host.launchResult;
+    },
+    async confirmCommand(warning) {
+      host.commands.push(warning);
+      return typeof host.answer === 'function' ? host.answer() : host.answer;
     },
     async confirm(warning) {
       host.confirms.push(warning);

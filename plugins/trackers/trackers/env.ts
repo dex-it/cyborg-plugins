@@ -1,5 +1,5 @@
 import type { PluginContext, Remote } from '@cyborg-harness/contracts';
-import type { GitV11, Projects, SessionsV12 } from '@cyborg-plugins/contracts';
+import type { GitV11, LaunchPlace, Projects, SessionsV12, PromptId } from '@cyborg-plugins/contracts';
 import type { CliRunner } from './cli.ts';
 import type { Pool } from './pool.ts';
 import type { TrackersService } from './service.ts';
@@ -20,6 +20,10 @@ export interface TrackersEnv {
   projects(): Remote<Projects> | undefined;
   /** Поставщик сессий; нет или старше 1.2 - привязки и старта по задаче нет. */
   sessions(): Remote<SessionsV12> | undefined;
+  /** Шаблон первого сообщения из `cyborg.prompts`; поставщика нет - `undefined` (встроенный текст). Негодный шаблон - отказ с причиной. */
+  template(id: PromptId): Promise<string | undefined>;
+  /** Шаблон своей кнопки запуска (`cyborg.launch-buttons`); отказ с причиной - сессия не стартует. */
+  own(place: LaunchPlace, label: string): Promise<string>;
   /** Регистрация команды: снимается при выгрузке плагина. */
   reg(name: string, handler: (...args: unknown[]) => unknown): void;
 }

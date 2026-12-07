@@ -24,6 +24,8 @@ function stub(config: string | null, fail = false) {
   const host = {
     host: 'dev1',
     tools: { gh: false, glab: false },
+    claudeLoggedIn: true,
+    features: ['vars'],
     config,
     disk: null,
     ensure: () => Promise.resolve(),
