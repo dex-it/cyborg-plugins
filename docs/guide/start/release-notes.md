@@ -29,7 +29,7 @@ description: "Что войдёт в первый выпуск бандлов Cy
 ### Чего в этих архивах нет
 
 - `remote-sessions` (сессии по SSH и голос) есть в `master`, но не входит ни в один из трёх бандлов.
-- `command-buttons`, `next-actions`, `claude-extensions` **пишутся** ([#31](https://github.com/dex-it/cyborg-plugins/issues/31) - [#34](https://github.com/dex-it/cyborg-plugins/issues/34)).
+- `command-buttons`, `next-actions`, `claude-extensions` есть в `master`, но не входят ни в один из трёх бандлов.
 - Бандла `ai-cyborg`, повторяющего приложение целиком, ещё нет ([#35](https://github.com/dex-it/cyborg-plugins/issues/35)).
 
 ### Что нужно
@@ -46,7 +46,7 @@ description: "Что войдёт в первый выпуск бандлов Cy
 
 ### Известные ограничения
 
-- В настоящем окне приложения плагины не проверялись целиком; паритет с ai-cyborg не подтверждён.
+- В настоящем окне приложения плагины не проверялись целиком; паритет с ai-cyborg подтверждён не весь.
 - Тесты идут на подставных `claude`, `gh`, `glab`, `jira` и `ssh`.
 - Сборки приложения без подписи macOS ([решение 8](/development/decisions/#8-лицензия-и-подпись)).
 - Лицензия не выбрана.
