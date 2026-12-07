@@ -11,7 +11,6 @@
     "cyborg.tree-decoration": {"members": ["marks", "onChange"]}
   },
   "plugins": {
-    "next-actions": {"provides": {"cyborg.agent-tool": "1.0", "cyborg.session-prompt": "1.0"}},
     "claude-extensions": {"optional": {"cyborg.projects": "^1"}},
     "agent-shell": {"provides": {"cyborg.agent": "1.0"}},
     "trackers-http": {"provides": {"cyborg.project-settings": "1.0"}, "requires": {"cyborg.projects": "^1", "cyborg.sessions": "^1"}},

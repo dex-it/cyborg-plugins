@@ -231,9 +231,9 @@ test('кнопки инструмента поставщика: хранятся
   const r = rig();
   const tab = r.open('s1', 'Claude Code 1');
   r.delegation.setActions('s1', [{ label: 'Дальше', text: 'продолжай' }]);
-  assert.deepEqual(r.delegation.actionsOf('s1'), [{ label: 'Дальше', text: 'продолжай' }]);
+  assert.deepEqual(r.delegation.actionsOf('s1').actions, [{ label: 'Дальше', text: 'продолжай' }]);
   r.feed(tab, { type: 'prompt' });
-  assert.deepEqual(r.delegation.actionsOf('s1'), []);
+  assert.deepEqual(r.delegation.actionsOf('s1').actions, []);
   assert.deepEqual(r.messages, [
     { type: 'actions', sessionId: 's1', actions: [{ label: 'Дальше', text: 'продолжай' }] },
     { type: 'actions', sessionId: 's1', actions: [] },

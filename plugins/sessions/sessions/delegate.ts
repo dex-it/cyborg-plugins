@@ -277,8 +277,8 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       ctx.commands.register('sessions.family', () => delegation.family());
       // Номера разговоров Claude Code, открытых другой сессией: «История» помечает их как дочерние.
       ctx.commands.register('sessions.children', async () => [...(await children.all())]);
-      // Кнопки, которые предложили инструменты поставщиков; вид спрашивает их при открытии, дальше следит за сообщениями.
-      ctx.commands.register('sessions.actions', (sessionId) => (typeof sessionId === 'string' ? delegation.actionsOf(sessionId) : []));
+      // Кнопки, которые предложили инструменты поставщиков, и ждёт ли агент реплики; вид спрашивает их при открытии, дальше следит за сообщениями.
+      ctx.commands.register('sessions.actions', (sessionId) => delegation.actionsOf(typeof sessionId === 'string' ? sessionId : ''));
     },
     dispose: () => delegation.dispose(),
   };

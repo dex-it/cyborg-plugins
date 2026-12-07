@@ -127,6 +127,10 @@ describe('daemon: запуск сессии', () => {
     assert.equal(JSON.stringify(r.spawned[0]).includes(token), false);
     assert.equal(r.spawned[0].env.CYBORG_MCP, mcp);
     assert.equal('CLAUDECODE' in r.spawned[0].env, false);
+    // Правка переноса (M-18): без вопроса на хосте разрешён только показ кнопок следующих шагов.
+    const settings = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')) as { permissions: unknown; hooks: Record<string, unknown> };
+    assert.deepEqual(settings.permissions, { allow: ['mcp__cyborg__suggest_actions'] });
+    assert.ok(settings.hooks.Stop, 'хуки состояния на месте');
   });
 
   it('ошибка clone: клон убран, сессия получает exit с причиной, вызвавшему - ended failed', async (t) => {

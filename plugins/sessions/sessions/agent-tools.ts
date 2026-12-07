@@ -7,6 +7,7 @@ const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 export const MAX_ACTIONS = 6;
 export const MAX_LABEL = 40;
 const MAX_TEXT = 2000;
+const MAX_DESCRIPTION = 200;
 
 export interface ToolSource {
   readonly pluginId: string;
@@ -41,14 +42,20 @@ export async function collectTools(sources: readonly ToolSource[], reserved: rea
   return out;
 }
 
+/** Кнопка сессии: `SessionAction` ядра и подсказка сверх него (`description`, FR-12008 ai-cyborg). */
+export interface OfferedAction extends SessionAction {
+  readonly description?: string;
+}
+
 /** Кнопки идут в терминал по клику человека: управляющие символы срезаны, подпись и текст ограничены. */
-export function readActions(raw: unknown): SessionAction[] {
+export function readActions(raw: unknown): OfferedAction[] {
   if (!Array.isArray(raw)) return [];
   const clean = (s: string) => s.replace(/\p{Cc}/gu, ' ').trim();
   return raw.slice(0, MAX_ACTIONS).flatMap((a: unknown) => {
     if (!isRecord(a) || typeof a.label !== 'string' || typeof a.text !== 'string') return [];
     const label = clean(a.label).slice(0, MAX_LABEL);
     const text = clean(a.text).slice(0, MAX_TEXT);
-    return label && text ? [{ label, text, ...(a.submit === true && { submit: true }) }] : [];
+    const description = typeof a.description === 'string' ? clean(a.description).slice(0, MAX_DESCRIPTION) : '';
+    return label && text ? [{ label, text, ...(a.submit === true && { submit: true }), ...(description && { description }) }] : [];
   });
 }
