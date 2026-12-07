@@ -7,7 +7,7 @@ import { UsageStore } from './extensions-usage.ts';
 import { createBuiltins } from './builtins.ts';
 import { fetchHub, HubStore } from './hubs.ts';
 import { gatewayFetch } from './net.ts';
-import type { ExtContext, ExtTab } from './extensions-model.ts';
+import { requestedDirs, type ExtContext, type ExtTab } from './extensions-model.ts';
 import { claudePaths, createClaudeRunner, loadExtensions, probeMcp, type ClaudeRunner, type ExtensionsEnv } from './extensions.ts';
 import { isInside, join } from './paths.ts';
 import { DEFAULT_HEIGHT, MAX_HEIGHT, MENU_TABS, MIN_HEIGHT, WINDOW_WIDTH, type OpenData } from './protocol.ts';
@@ -148,6 +148,7 @@ const plugin: PluginModule = {
     });
 
     ctx.commands.register('claude-extensions.load', (request) => handlers.load(request));
+    ctx.commands.register('claude-extensions.last', (request) => handlers.last(request));
     ctx.commands.register('claude-extensions.probe', (dir) => handlers.probe(dir));
     ctx.commands.register('claude-extensions.act', (value) => handlers.act(value));
     const builtins = createBuiltins((command, ...args) => Promise.resolve(ctx.commands.run(command, ...args)), (message) => ctx.log(message, 'warn'));
@@ -194,6 +195,7 @@ const plugin: PluginModule = {
         const saved = ctx.state?.get().height;
         const height = typeof saved === 'number' ? saved : DEFAULT_HEIGHT;
         const data: OpenData = { tab, context: found, height };
+        handlers.prefetch(requestedDirs(found));
         await ctx.views.modal('extensions', { title: 'Расширения Claude Code', data, size: { width: WINDOW_WIDTH, height }, escape: 'view' });
       } catch (error) {
         ctx.log(`окно расширений: ${messageOf(error)}`, 'warn');

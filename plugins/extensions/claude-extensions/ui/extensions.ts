@@ -251,7 +251,8 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     }
     if (problem) filter.setAttribute('aria-invalid', 'true');
 
-    const nodes = loaded || onHubs ? filterTree(build(), matcher) : [];
+    // Пока идёт перечитывание, прежнее содержимое остаётся на экране.
+    const nodes = loaded || onHubs || reply !== EMPTY ? filterTree(build(), matcher) : [];
     const { rows, hidden } = flatten(nodes, overrides, ROW_LIMIT);
     replaceTree(tree, rows.map((row) => rowOf(row.node, row.expanded)));
 
@@ -272,6 +273,14 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   }
 
   // ---------- чтение и проверка связи ----------
+
+  /** Окно открыто: пока читается заново, показывается прошлое чтение тех же каталогов. */
+  async function showLast(): Promise<void> {
+    const last = (await ctx.commands.run('claude-extensions.last', { dirs: requestedDirs(context) }).catch(() => null)) as ExtensionsReply | null;
+    if (last === null || loaded || closed) return;
+    reply = last;
+    render();
+  }
 
   async function reload(force = false): Promise<void> {
     const mine = ++ticket;
@@ -648,6 +657,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
 
   render();
   filter.focus();
+  void showLast();
   void reload();
 
   return {

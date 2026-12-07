@@ -60,13 +60,42 @@ export interface ExtensionsHandlerDeps {
 }
 
 export function createExtensionsHandlers(deps: ExtensionsHandlerDeps) {
+  /** Прошлое чтение: им окно открывается, пока идёт новое (в ai-cyborg диалог держал его сам, а вид здесь живёт только до закрытия окна). */
+  let read: { readonly key: string; readonly reply: ExtensionsReply } | undefined;
+  /** Чтение, начатое открытием окна: его получает первый запрос вида тех же каталогов. */
+  let ahead: { readonly key: string; readonly reply: Promise<ExtensionsReply> } | undefined;
+
+  async function dirsOf(request: unknown): Promise<string[]> {
+    const dirs = typeof request === 'object' && request !== null ? (request as { dirs?: unknown }).dirs : undefined;
+    if (!Array.isArray(dirs) || dirs.length > MAX_DIRS) throw new Error('Некорректные аргументы');
+    const unique = [...new Set<unknown>(dirs)];
+    for (const dir of unique) await deps.allowed.assert(dir);
+    return unique as string[];
+  }
+  const keyOf = (dirs: readonly string[]): string => JSON.stringify(dirs);
+  async function fresh(dirs: string[]): Promise<ExtensionsReply> {
+    const reply = await deps.load(dirs);
+    read = { key: keyOf(dirs), reply };
+    return reply;
+  }
+
   return {
+    /** Окно открывается: чтение идёт, пока грузится кадр вида. Отказ получит запрос вида. */
+    prefetch(dirs: readonly string[]): void {
+      const reply = dirsOf({ dirs }).then(fresh);
+      reply.catch(() => undefined);
+      ahead = { key: keyOf([...new Set(dirs)]), reply };
+    },
     async load(request: unknown): Promise<ExtensionsReply> {
-      const dirs = typeof request === 'object' && request !== null ? (request as { dirs?: unknown }).dirs : undefined;
-      if (!Array.isArray(dirs) || dirs.length > MAX_DIRS) throw new Error('Некорректные аргументы');
-      const unique = [...new Set<unknown>(dirs)];
-      for (const dir of unique) await deps.allowed.assert(dir);
-      return deps.load(unique as string[]);
+      const dirs = await dirsOf(request);
+      const early = ahead;
+      ahead = undefined;
+      return early?.key === keyOf(dirs) ? early.reply : fresh(dirs);
+    },
+    /** Прошлое чтение тех же каталогов или null: claude не запускается. */
+    async last(request: unknown): Promise<ExtensionsReply | null> {
+      const key = keyOf(await dirsOf(request));
+      return read?.key === key ? read.reply : null;
     },
     /** null - из каталога вне проектов: видны настройки пользователя. */
     async probe(dir: unknown): Promise<ProbeReply> {

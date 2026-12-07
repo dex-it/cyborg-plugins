@@ -172,3 +172,57 @@ describe('окно расширений', () => {
     });
   });
 });
+
+describe('окно расширений: открытие', () => {
+  const listings = (t: Rig): number => t.calls().filter((c) => c.args === 'plugin marketplace list --json').length;
+
+  it('чтение начинается вместе с открытием окна, и первый запрос вида получает его, а не запускает claude второй раз', async () => {
+    await using t = await rig();
+    const opened = await openWindow(t, 'marketplaces');
+    try {
+      // Вида ещё нет: читает главная часть, пока грузится кадр.
+      await until(() => listings(t) === 1, 'claude запущен до запроса вида');
+      const reply = (await t.run('claude-extensions.load', { dirs: opened.data.context.repos })) as { marketplaces: unknown[] };
+      assert.ok(reply.marketplaces.length > 0);
+      assert.equal(listings(t), 1);
+      await t.run('claude-extensions.load', { dirs: opened.data.context.repos });
+      assert.equal(listings(t), 2, 'следующий запрос читает заново');
+    } finally {
+      t.kernel.closeModal('claude-extensions', 'extensions', undefined);
+      await opened.done;
+    }
+  });
+
+  it('повторное открытие сразу показывает прошлое чтение, пока идёт новое (ai-cyborg: ExtensionsDialog.open)', async () => {
+    await using t = await rig();
+    await show(t, 'marketplaces', async () => undefined);
+    const { mount } = await import('../ui/extensions.ts');
+    await withDocument(async () => {
+      const opened = await openWindow(t, 'installed');
+      const root = new FakeElement('div');
+      root.mounted = true;
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const commands = {
+        run: async (command: string, ...args: unknown[]) => {
+          const reply = await opened.ctx.commands.run(command, ...args);
+          if (command === 'claude-extensions.load') await held;
+          return reply;
+        },
+      };
+      const view = mount(root as unknown as HTMLElement, { ...opened.ctx, commands } as typeof opened.ctx);
+      try {
+        await until(() => labels(root).includes('smk-plugin'), 'прошлое чтение на экране');
+        assert.match(root.find('ext-status').textContent, /^Читаю/);
+        release();
+        await until(() => !root.find('ext-status').textContent.startsWith('Читаю'), 'новое чтение');
+        assert.ok(labels(root).includes('smk-plugin'));
+      } finally {
+        release();
+        view.dispose();
+        t.kernel.closeModal('claude-extensions', 'extensions', undefined);
+        await opened.done;
+      }
+    });
+  });
+});
