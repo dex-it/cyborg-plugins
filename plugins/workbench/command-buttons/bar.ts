@@ -1,6 +1,6 @@
 // Полоса кнопок-команд без интерфейса: состав, замечания, нажатие. Перенос src/renderer/command-bar.ts ai-cyborg; рисует полосу `sessions` (`cyborg.session-bar`).
 
-import type { SessionBarItem, SessionBarState } from '@cyborg-plugins/contracts';
+import type { SessionBarDraft, SessionBarExpanded, SessionBarItem, SessionBarState } from '@cyborg-plugins/contracts';
 import { expandCommand, placeholdersOf, resolveBar, type ButtonPlace, type CommandButton, type CommandsConfig, type FileLayer, type Placeholder, type PlaceholderValues } from './commands.ts';
 import type { ButtonsNotice } from './service.ts';
 
@@ -21,7 +21,7 @@ export interface WindowRequest {
   readonly place?: ButtonPlace;
   readonly label?: string;
   /** Новая кнопка из предложенной моделью. */
-  readonly draft?: { readonly label: string; readonly text: string; readonly submit: boolean; readonly description?: string };
+  readonly draft?: SessionBarDraft;
 }
 
 /** Ключ пометки «новая»: тот же, что у строки окна. */
@@ -183,11 +183,28 @@ export class CommandBar {
     return true;
   }
 
+  /** Подстановки (FR-12003): значения ищутся только для тех, что есть в тексте; значения нет или оно небезопасно - причина, текст не уходит. */
+  async expand(sessionId: string, text: string): Promise<SessionBarExpanded> {
+    const needs = placeholdersOf(text);
+    try {
+      const out = expandCommand(text, needs.length ? await this.#deps.values(sessionId, needs) : {});
+      return out.ok ? { text: out.text } : { reason: out.reason };
+    } catch (error) {
+      return { reason: messageOf(error) };
+    }
+  }
+
+  /** «Сохранить как кнопку…» у предложенной моделью (FR-12011): форма новой кнопки в слое проекта, без проекта - в общем. Сочетания у неё нет. */
+  draft(button: SessionBarDraft): void {
+    const { label, text, submit, description } = button;
+    this.#deps.openWindow({ layer: this.#hasProject ? 'workspace' : 'global', place: 'bar', draft: { label, text, submit, ...(description !== undefined && { description }) } });
+  }
+
   async press(sessionId: string, label: string): Promise<void> {
     if (await this.#service(sessionId, label)) return;
     const button = this.#commands.find((c) => c.label === label);
     if (!button || this.#running.has(sessionId)) return;
-    const { isExited, send, values } = this.#deps;
+    const { isExited, send } = this.#deps;
     if (isExited(sessionId)) {
       this.#say(sessionId, `${button.label}: сессия завершена, команда не отправлена`, true);
       return;
@@ -195,17 +212,13 @@ export class CommandBar {
     this.#running.add(sessionId);
     try {
       const needs = placeholdersOf(button.text);
-      let found: PlaceholderValues = {};
-      if (needs.length) {
-        this.#say(sessionId, `${button.label}: ищу ${needs.map((n) => `{${n}}`).join(', ')}…`, false);
-        found = await values(sessionId, needs);
-      }
+      if (needs.length) this.#say(sessionId, `${button.label}: ищу ${needs.map((n) => `{${n}}`).join(', ')}…`, false);
+      const out = await this.expand(sessionId, button.text);
       if (isExited(sessionId)) {
         this.#say(sessionId, `${button.label}: сессия завершилась, команда не отправлена`, true);
         return;
       }
-      const out = expandCommand(button.text, found);
-      if (!out.ok) {
+      if ('reason' in out) {
         this.#say(sessionId, `${button.label}: ${out.reason}`, true);
         return;
       }

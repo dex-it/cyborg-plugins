@@ -14,6 +14,7 @@ import { mcpOf, type Mcp } from './mcp-kit.ts';
 import { mounted, type Mounted } from './ui-kit.ts';
 
 const NEXT_ACTIONS = path.resolve(import.meta.dirname, '..', '..', 'next-actions');
+const COMMAND_BUTTONS = path.resolve(import.meta.dirname, '..', '..', '..', 'workbench', 'command-buttons');
 const FIXTURE = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'fixtures', 'fake-bin', 'suggest.json');
 
 const withButtons = (): Promise<Rig> => rig({ extra: [NEXT_ACTIONS] });
@@ -160,8 +161,8 @@ describe('кнопки от модели: появление и снятие (FR
 
 // ---------- вид ----------
 
-const bars = (m: Mounted): FakeElement | undefined => m.root.byClass('suggested-bar')[0];
-const buttons = (m: Mounted): FakeElement[] => bars(m)?.byClass('command-button') ?? [];
+const bars = (m: Mounted): FakeElement | undefined => m.root.byClass('command-bar')[0];
+const buttons = (m: Mounted): FakeElement[] => bars(m)?.byClass('suggested') ?? [];
 const labels = (m: Mounted): string[] => buttons(m).map((b) => b.byClass('label')[0]?.textContent ?? '');
 const dashed = (m: Mounted): boolean[] => buttons(m).map((b) => b.classList.contains('no-submit'));
 
@@ -181,12 +182,12 @@ describe('кнопки от модели на полосе вида (FR-12008, �
     await using r = await withButtons();
     await mounted(r, async (m) => {
       const s = await opened(r, m);
-      assert.equal(bars(m)?.hidden, true, 'без предложений полосы нет');
+      assert.equal(bars(m), undefined, 'без предложений полосы нет');
       const fits = m.ui.terms[0]?.fits ?? 0;
       await call(s.mcp, actions);
       await until(() => buttons(m).length === 2, 'кнопки на полосе');
       assert.deepEqual(labels(m), ['✦ Отправь', '✦ Вставь'], 'реплика с «!» и третья отброшены');
-      assert.equal(bars(m)?.hidden, false);
+      assert.ok(bars(m));
       assert.ok((m.ui.terms[0]?.fits ?? 0) > fits, 'терминал пересчитал размер под полосу');
       assert.deepEqual(dashed(m), [true, true], 'ход ещё идёт: Enter за человека не уходит ни у одной');
       await s.hooks(suggestHook, { hook_event_name: 'Stop', last_assistant_message: 'Готово.' });
@@ -210,7 +211,7 @@ describe('кнопки от модели на полосе вида (FR-12008, �
 
       await s.hooks({ hook_event_name: 'UserPromptSubmit' });
       await until(() => buttons(m).length === 0, 'запрос человека убрал предложения');
-      assert.equal(bars(m)?.hidden, true);
+      assert.equal(bars(m), undefined);
     });
     r.clean();
   });
@@ -225,6 +226,43 @@ describe('кнопки от модели на полосе вида (FR-12008, �
       assert.equal(buttons(m)[0]?.disabled, false);
       first.proc.exit(0);
       await until(() => buttons(m)[0]?.disabled === true, 'сессия вышла - кнопки погасли');
+    });
+  });
+
+  it('с настоящим набором кнопок: одна полоса, подстановки раскрываются при нажатии, «Сохранить как кнопку…» открывает окно с формой, а файл не меняется', async () => {
+    await using r = await rig({ extra: [NEXT_ACTIONS, COMMAND_BUTTONS] });
+    await mounted(r, async (m) => {
+      const s = await opened(r, m);
+      await call(s.mcp, [{ label: 'Пуш', text: 'пуш {branch}', submit: true, description: 'в origin' }, { label: 'Задача', text: 'закрой {task}' }]);
+      await s.hooks(suggestHook, { hook_event_name: 'Stop', last_assistant_message: 'Готово.' });
+      await until(() => buttons(m).length === 2 && dashed(m)[0] === false, 'кнопки на полосе');
+      assert.equal(m.root.byClass('command-bar').length, 1);
+      await until(() => bars(m)?.byClass('command-button').at(-1)?.textContent === '⚙', 'настройка набора в конце той же полосы');
+
+      s.proc.writes.length = 0;
+      buttons(m)[0]?.click();
+      await until(() => bars(m)?.byClass('command-notice')[0]?.textContent === 'Пуш: {branch}: у сессии нет ветки git', 'ветки у каталога без git нет');
+      assert.deepEqual(s.proc.writes, []);
+      buttons(m)[1]?.click();
+      await until(() => bars(m)?.byClass('command-notice')[0]?.textContent === 'Задача: {task}: сессия начата не из задачи', 'задачи нет');
+      assert.deepEqual(s.proc.writes, []);
+      await r.sessions.setLabels(s.sessionId, { task: { key: 'p1\0jira:ABC-1', title: 'Задача' } });
+      buttons(m)[1]?.click();
+      await until(() => s.proc.writes.length === 1, 'ключ задачи подставлен, Enter у кнопки без submit нет');
+      await settle(250);
+      assert.deepEqual(s.proc.writes, ['закрой ABC-1']);
+
+      buttons(m)[0]?.fire('contextmenu', { clientX: 5, clientY: 5 });
+      const menu = await m.ui.answer('save');
+      assert.deepEqual(menu.kind === 'menu' ? menu.items.map((i) => i.label) : [], ['Сохранить как кнопку…']);
+      const modal = await until(() => r.kernel.modalFor('command-buttons', 'buttons'), 'окно «Кнопки»');
+      assert.deepEqual((modal.data as { request: unknown }).request, {
+        layer: 'global',
+        place: 'bar',
+        draft: { label: 'Пуш', text: 'пуш {branch}', submit: true, description: 'в origin' },
+      });
+      const files = (await r.kernel.runOwn('command-buttons', 'command-buttons.commands-load')) as { global?: unknown };
+      assert.equal(files.global, undefined, 'до «Сохранить» человека файла нет');
     });
   });
 });

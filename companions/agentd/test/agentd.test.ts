@@ -129,7 +129,7 @@ describe('daemon: запуск сессии', () => {
     assert.equal('CLAUDECODE' in r.spawned[0].env, false);
     // Правка переноса (M-18): без вопроса на хосте разрешён только показ кнопок следующих шагов.
     const settings = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')) as { permissions: unknown; hooks: Record<string, unknown> };
-    assert.deepEqual(settings.permissions, { allow: ['mcp__cyborg__suggest_actions'] });
+    assert.deepEqual(settings.permissions, { allow: ['mcp__cyborg__set_task', 'mcp__cyborg__suggest_actions'] });
     assert.ok(settings.hooks.Stop, 'хуки состояния на месте');
   });
 

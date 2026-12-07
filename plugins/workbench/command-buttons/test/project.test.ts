@@ -52,6 +52,19 @@ describe('слой проекта и инструменты сессии', () =>
     await until('кнопка ушла', async () => !(await t.labels()).includes('Деплой'));
   });
 
+  it('«Сохранить как кнопку…» при выбранном проекте открывает форму в слое проекта (FR-12011), {branch} предложенной раскрывается (FR-12003)', async () => {
+    await using t = await withProject([{ label: 'Общая', text: 'о' }]);
+    await until('проект прочитан', async () => (await t.bar.state('s1')).items.some((i) => i.menu?.some((c) => c.id.startsWith(OFF_ITEM))));
+    const before = readFileSync(fileOf(t.dir), 'utf8');
+    await t.bar.draft!({ label: 'Пуш', text: 'пуш', submit: false });
+    await until('окно', () => t.kernel.modalFor('command-buttons', 'buttons') !== undefined);
+    assert.deepEqual((t.kernel.modalFor('command-buttons', 'buttons')!.data as { request: unknown }).request, { layer: 'workspace', place: 'bar', draft: { label: 'Пуш', text: 'пуш', submit: false } });
+    assert.equal(readFileSync(fileOf(t.dir), 'utf8'), before);
+    t.kernel.closeModal('command-buttons', 'buttons', null);
+    assert.deepEqual(await t.bar.expand!('s1', 'без подстановок {x}'), { text: 'без подстановок {x}' });
+    assert.deepEqual(await t.bar.expand!('s1', 'закрой {task}'), { reason: '{task}: сессия начата не из задачи' });
+  });
+
   it('отказ инструмента называет причину и файл проекта не меняет', async () => {
     await using t = await withProject();
     const before = readFileSync(fileOf(t.dir), 'utf8');
