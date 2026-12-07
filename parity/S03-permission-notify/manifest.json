@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "S03",
+  "title": "Запрос разрешения и уведомление",
+  "about": "Две сессии; в неактивной claude просит разрешение (Notification/permission_prompt): session:waiting -> session:notify -> системное уведомление с текстом по типу события (не с текстом запроса). Переход к сессии гасит уведомление.",
+  "status": "played",
+  "baseline": "ai-cyborg",
+  "claudeCode": "2.1.314",
+  "source": {
+    "commit": "6fd308f",
+    "file": "test/parity/S03-permission-notify.json",
+    "recordedOn": "e4beb72"
+  }
+}

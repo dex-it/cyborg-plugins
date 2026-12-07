@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "S20",
+  "title": "Правка markdown",
+  "about": "Правка, сохранение, конфликт с диском, закрытие с несохранённым",
+  "status": "deferred",
+  "baseline": "new",
+  "claudeCode": "2.1.314",
+  "requirements": "FR-16001..FR-16006",
+  "waits": [
+    "вторую порцию V-03"
+  ]
+}

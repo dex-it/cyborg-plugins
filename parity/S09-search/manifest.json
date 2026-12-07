@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "id": "S09",
+  "title": "Поиск файла и текста",
+  "about": "Меню «Поиск»: часть имени файла без учёта регистра (fs:files), Enter открывает файл (fs:read); поиск по содержимому (search:text) с переходом к строке.",
+  "status": "deferred",
+  "baseline": "ai-cyborg",
+  "claudeCode": "2.1.314",
+  "source": {
+    "commit": "6fd308f",
+    "file": "test/parity/S09-search.json",
+    "recordedOn": "e4beb72"
+  },
+  "waits": [
+    "вторую порцию V-03"
+  ]
+}

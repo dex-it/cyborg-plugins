@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "S07",
+  "title": "Ревью MR",
+  "about": "Панель «MR/PR»: чужие MR (где вы ревьюер) с кнопкой «Ревью», свои - «Доработать». «Ревью» создаёт сессию с намерением review и промптом mr.review.",
+  "status": "played",
+  "baseline": "ai-cyborg",
+  "claudeCode": "2.1.314",
+  "source": {
+    "commit": "6fd308f",
+    "file": "test/parity/S07-mr-review.json",
+    "recordedOn": "e4beb72"
+  }
+}

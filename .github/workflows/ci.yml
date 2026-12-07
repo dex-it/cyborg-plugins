@@ -74,6 +74,10 @@ jobs:
       - name: npm test
         timeout-minutes: 8
         run: npm test
+      # Записанные сессии (parity/): поставка плагинов, настоящее ядро и подставные программы; расхождение вне parity/allowlist.json и лишняя запись в нём - отказ.
+      - name: паритет (записанные сессии)
+        timeout-minutes: 8
+        run: npm run parity:play -- --full
       # Бандлы собираются целиком настоящим cyborg-plugin: поставка, bundle.json, config.json и архивы.
       - name: бандлы (сборка и упаковка)
         run: npm run bundle -- --all --pack

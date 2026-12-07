@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "id": "S12",
+  "title": "Смена ветки в дереве",
+  "about": "Кнопка ветки в шапке дерева открывает меню веток (git:branches), выбор ветки зовёт git:switch, дерево перерисовывается с новой веткой; изменённый файл остаётся.",
+  "status": "deferred",
+  "baseline": "ai-cyborg",
+  "claudeCode": "2.1.314",
+  "source": {
+    "commit": "6fd308f",
+    "file": "test/parity/S12-branch-switch.json",
+    "recordedOn": "e4beb72"
+  },
+  "waits": [
+    "вторую порцию V-03"
+  ]
+}

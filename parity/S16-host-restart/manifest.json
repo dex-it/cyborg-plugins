@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "id": "S16",
+  "title": "Перезапуск хоста плагинов",
+  "about": "В Cyborg хостов плагинов нет, базы нет: запись - ожидаемое поведение ядра (SAD 3.5, сценарий plugin-failure-isolated, замеры spike-hosts.md). Проигрывается пилотом на ядре (PL-01), не на e4beb72.",
+  "status": "deferred",
+  "baseline": "new",
+  "claudeCode": "2.1.314",
+  "source": {
+    "commit": "6fd308f",
+    "file": "test/parity/S16-host-restart.json",
+    "recordedOn": "нет"
+  },
+  "waits": [
+    "вторую порцию V-03"
+  ]
+}
