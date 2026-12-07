@@ -10,8 +10,8 @@ permissions:
 
 env:
   # имя=ревизия; HEAD - то, что запушено. `@groups` в VARIANTS - тот же dist с одной группой рендера.
-  REFS: before=f88495a27da264c8cf964d8f3ff9a38b7f518deb viewer=a508fb7 ext=c64cc0a
-  VARIANTS: before=before viewer=viewer ext=ext ext-groups=ext@groups
+  REFS: before=f88495a27da264c8cf964d8f3ff9a38b7f518deb after=c64cc0a
+  VARIANTS: before=before after=after after-groups=after@groups
 
 jobs:
   probe:
@@ -55,6 +55,20 @@ jobs:
             ln -s $GITHUB_WORKSPACE/.harness-app/harness-app/node_modules variants/$name/node_modules
             mv .harness-app/harness-app/dist variants/$name/dist
           done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dex-it/ai-cyborg
+          ref: 6fd308fb1cf814fef966f7bb7e7ddc1d6cab03b7
+          path: .base
+          persist-credentials: false
+      - name: штатный замер - база, до, после
+        shell: bash
+        run: |
+          (cd .base && npm ci && npm run build && xvfb-run --auto-servernum node scripts/bench.mjs --runs 5 --only app,terminal,ui,bundles --json "$RUNNER_TEMP/base.json" --electron-arg --no-sandbox --electron-arg --no-zygote)
+          for name in before after; do
+            xvfb-run --auto-servernum npm run bench -- --app variants/$name --runs 5 --json "$RUNNER_TEMP/app-$name.json" --no-sandbox
+            npm run bench:report -- --base "$RUNNER_TEMP/base.json" --app "$RUNNER_TEMP/app-$name.json" --out "$RUNNER_TEMP/report-$name.md"
+          done
       - name: замер
         shell: bash
         run: |
@@ -72,4 +86,7 @@ jobs:
           path: |
             ${{ runner.temp }}/probe.json
             ${{ runner.temp }}/probe.md
+            ${{ runner.temp }}/base.json
+            ${{ runner.temp }}/app-*.json
+            ${{ runner.temp }}/report-*.md
             ${{ runner.temp }}/shot-*.png
