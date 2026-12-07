@@ -207,7 +207,7 @@ export interface DialogApi {
   loadPrompts(): Promise<{ raw: unknown; problem?: string }>;
   workspaceInfo(): Promise<{ file: string | null }>;
   saveButtons(request: ButtonsSaveRequest): Promise<ButtonsSaveReply>;
-  confirm(message: string): Promise<boolean>;
+  confirm: (message: string) => Promise<boolean>;
   actionsApproved?(texts: string[]): Promise<boolean[]>;
 }
 

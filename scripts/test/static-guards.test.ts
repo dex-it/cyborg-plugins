@@ -83,7 +83,9 @@ describe('привязка задачи и MR к сессии только в п
       const body = new RegExp(`interface ${type} \\{([\\s\\S]*?)\\n\\}`).exec(text(name))?.[1] ?? '';
       return [...body.matchAll(/^\s*(?:readonly )?(\w+)\??:/gm)].map((m) => m[1] ?? '');
     };
-    assert.deepEqual(fields('sessions/ui/view-memory.ts', 'ViewMemoryData'), ['fontSize', 'order', 'modes']);
+    assert.deepEqual(fields('sessions/ui/view-memory.ts', 'ViewMemoryData'), ['fontSize', 'order', 'modes', 'sideBox']);
+    // sideBox - только место и размер окна «Вопрос по сессии».
+    assert.deepEqual(fields('sessions/ui/side-geometry.ts', 'Box'), ['left', 'top', 'width', 'height']);
     assert.deepEqual(fields('search/ui/search.ts', 'Remembered'), ['mode', 'regex', 'caseSensitive', 'wholeWord']);
 
     const keys = covered.filter((s) => s.plugin === 'trackers').flatMap((s) => [...s.text.matchAll(/prefs\.write\(\s*([^,]+),/g)].map((m) => (m[1] ?? '').trim()));
@@ -93,22 +95,34 @@ describe('привязка задачи и MR к сессии только в п
     assert.match(text('trackers/ui/mrs.ts'), /const FILTER_KEY = 'cyborg\.mrs\.filter';\nconst SORT_KEY = 'cyborg\.mrs\.sort';/);
   });
 
-  it('главные части пишут только настройки проектов и плагинов, хуки и файлы событий агента, одобрения запуска, правку Markdown, номера дочерних разговоров, зеркало настроек, токен Claude и буфер обмена', () => {
+  it('главные части пишут только настройки проектов и плагинов, хуки и файлы событий агента, одобрения запуска, правку Markdown, номера дочерних и избранных разговоров, включённость встроенных модов, зеркало настроек, токен Claude, буфер обмена; удаляют свои временные файлы запуска', () => {
     assert.deepEqual(writers(covered), [
+      // builtin-plugins.json в данных плагина: какие встроенные моды Claude Code выключил человек.
+      'agent-claude-code/builtin.ts',
       'agent-claude-code/history.ts',
       'agent-claude-code/index.ts',
+      // Только буфер обмена (files.copy из меню строки дерева).
+      'files/actions-host.ts',
       'projects/index.ts',
+      // .cyborg/project.json репозитория: имя, описание, настройки трекеров, команды и действия.
+      'projects/project-file.ts',
       'remote-sessions/index.ts',
       'remote-sessions/mirror-store.ts',
       'remote-sessions/token.ts',
       'search/ui/search.ts',
       'session-notifications/index.ts',
+      // builtin-plugins.json в данных плагина, то же, что у agent-claude-code.
+      'sessions/builtin.ts',
       'sessions/child-sessions.ts',
+      // session-favorites.json: номера разговоров, отмеченных человеком, по проектам; задач и MR в нём нет.
+      'sessions/session-favorites.ts',
       'sessions/ui/view-memory.ts',
       'sessions/view-bridge.ts',
       'trackers/index.ts',
       'trackers/ui/prefs.ts',
       'viewer/index.ts',
+      // Только удаление своих временных каталогов с файлом окружения запуска (по сроку и при выгрузке).
+      'viewer/run-host.ts',
       'viewer/write-file.ts',
     ]);
     assert.deepEqual(writers(sample("await ctx.os.fs.writeText('labels.json', x)", 'labels.ts')), ['sample/labels.ts'], 'проверка видит новую запись');
