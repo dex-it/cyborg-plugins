@@ -1,12 +1,18 @@
-import type { PluginContext, PluginModule, Remote, Subscription } from '@cyborg-harness/contracts';
-import type { ProjectBadge, ProjectBadges, ProjectsChange, ProjectsV11 } from '@cyborg-plugins/contracts';
+import type { AgentTool, AgentToolSession, PluginContext, PluginModule, Remote, SessionEvent, Subscription } from '@cyborg-harness/contracts';
+import type { ProjectBadge, ProjectBadges, ProjectsChange, ProjectsV11, SessionsV12 } from '@cyborg-plugins/contracts';
+import { NO_CLAUDE_TEXT, NO_SESSIONS_TEXT, PassportAgent } from './agent.ts';
 import { dotText, dotTitle, type DotLevel, type PassportView } from './model.ts';
 import { PassportService, type PassportProject } from './service.ts';
+import { sessionTree } from './tree.ts';
 
 // Плагин project-passport: паспорт проекта (ai-cyborg, фича 20) - хватает ли репозитория агенту. Двенадцать способностей, файлы `.cyborg/passport/*.md` -
 // указатели на документы проекта. Точку у проекта рисует `projects` по вкладу `cyborg.project-badge`, окно - модальное окно плагина.
 // Каналы ai-cyborg -> команды: passport:view -> project-passport.view, passport:act -> project-passport.act, passport:changed -> сообщение `{ changed }` виду.
 // Проверка идёт, когда спрашивают точку (выбор проекта) и открывают окно; таймера нет.
+// «Проверить агентом» и «Исправить» - вкладки `sessions` (их нет без этого плагина или без `claude`), инструменты агенту - `cyborg.agent-tool`.
+
+/** Поставщик `cyborg.agent`, которым идут проба и настройка: нужен `claude` (FR-20013). */
+const AGENT = 'agent-claude-code';
 
 export const CHANNELS = { 'passport:view': 'project-passport.view', 'passport:act': 'project-passport.act' } as const;
 
@@ -117,16 +123,71 @@ const plugin: PluginModule = {
       .onChange(changed)
       .catch?.((error: unknown) => ctx.log(`подписка на проекты не взялась: ${messageOf(error)}`, 'warn'));
 
-    const reg = (name: string, handler: (...args: unknown[]) => unknown): void => void ctx.subscriptions.add(ctx.commands.register(name, handler));
-    reg('project-passport.view', async (projectId) => {
-      const view = await service.view(projectId);
-      remember(view);
-      return view;
+    const sessions = (): Remote<SessionsV12> | undefined => ctx.contracts.get('cyborg.sessions', 1) as Remote<SessionsV12> | undefined;
+    /** Рабочий каталог вкладки по событиям `sessions`: уход в worktree виден здесь. */
+    const cwds = new Map<string, string>();
+    let watching: Promise<unknown> | undefined;
+    const onSession = ({ sessionId, change }: SessionEvent): void => {
+      if (change.type === 'cwd') cwds.set(sessionId, change.cwd);
+      if (change.type === 'exit') {
+        cwds.delete(sessionId);
+        agent.sessionEnded(sessionId);
+      }
+    };
+    const agent: PassportAgent = new PassportAgent({
+      service,
+      fs: ctx.os.fs,
+      unavailable: async () => {
+        if (typeof sessions()?.create !== 'function') return NO_SESSIONS_TEXT;
+        const provider = ctx.contracts.all('cyborg.agent', 1).find((p) => p.pluginId === AGENT);
+        if (!provider) return NO_CLAUDE_TEXT;
+        try {
+          return (await provider.impl.facts()).found ? null : NO_CLAUDE_TEXT;
+        } catch (error) {
+          ctx.log(`${AGENT}: ${messageOf(error)}`, 'warn');
+          return NO_CLAUDE_TEXT;
+        }
+      },
+      create: async (plan) => {
+        const registry = sessions();
+        if (!registry) throw new Error(NO_SESSIONS_TEXT);
+        // Подписка до запуска: выход вкладки не должен потеряться.
+        watching ??= Promise.resolve(registry.onChange(onSession));
+        await watching;
+        const { sessionId } = await registry.create({ cwd: plan.cwd, addDirs: plan.addDirs, prompt: plan.prompt, agent: AGENT });
+        return sessionId;
+      },
+      reveal: async (sessionId) => {
+        const registry = sessions();
+        if (typeof registry?.reveal !== 'function') throw new Error(NO_SESSIONS_TEXT);
+        await registry.reveal(sessionId);
+      },
+      tree: (sessionId, repo) => sessionTree(ctx.os.fs, repo, cwds.get(sessionId)),
+      changed: (projectId) => invalidate(projectId),
     });
-    reg('project-passport.act', async (projectId, action) => {
-      const view = await service.act(projectId, action);
+    const tool: AgentTool = {
+      // `cyborg.agent-tool` 1.1: потребитель называет сессию; без неё инструментов нет, чтобы паспортные не увидела чужая вкладка.
+      tools: (session?: AgentToolSession) => agent.tools(session?.sessionId),
+      call: (name, input, session) => agent.call(name, input, session.sessionId),
+    };
+    ctx.subscriptions.add(ctx.contracts.provide('cyborg.agent-tool', '1.1', tool));
+
+    const reg = (name: string, handler: (...args: unknown[]) => unknown): void => void ctx.subscriptions.add(ctx.commands.register(name, handler));
+    const full = async (view: PassportView) => {
       remember(view);
-      return view;
+      return { ...view, ...(await agent.status(view.projectId)) };
+    };
+    reg('project-passport.view', async (projectId) => full(await service.view(projectId)));
+    reg('project-passport.act', async (projectId, action) => full(await service.act(projectId, action)));
+    reg('project-passport.probe', async (projectId) => {
+      const sessionId = await agent.probe(projectId);
+      await sessions()?.reveal?.(sessionId);
+      return sessionId;
+    });
+    reg('project-passport.fix', async (projectId, capability, repo) => {
+      const sessionId = await agent.fix(projectId, capability, repo);
+      await sessions()?.reveal?.(sessionId);
+      return sessionId;
     });
     return undefined;
   },

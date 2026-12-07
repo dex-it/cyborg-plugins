@@ -3,11 +3,15 @@
   "id": "project-passport",
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
-  "provides": { "cyborg.project-badge": "1.0" },
+  "provides": { "cyborg.project-badge": "1.0", "cyborg.agent-tool": "1.1" },
   "requires": { "cyborg.projects": "^1.1" },
+  "optional": { "cyborg.sessions": "^1" },
+  "consumes": { "cyborg.agent": "^1" },
   "commands": {
     "project-passport.view": { "args": ["string"] },
-    "project-passport.act": { "args": ["string", "record"] }
+    "project-passport.act": { "args": ["string", "record"] },
+    "project-passport.probe": { "args": ["string"] },
+    "project-passport.fix": { "args": ["string", "string", "string"] }
   },
   "permissions": {
     "fs.read": ["workspace"],

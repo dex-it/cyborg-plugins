@@ -1,4 +1,4 @@
-import type { AgentTool, AgentToolSpec, SessionAction } from '@cyborg-harness/contracts';
+import type { AgentTool, AgentToolSession, AgentToolSpec, SessionAction } from '@cyborg-harness/contracts';
 
 // Инструменты поставщиков `cyborg.agent-tool` (кратность many) на том же сервере MCP, что и инструменты сессий. Перенос из пилота ядра
 // (playground/plugins/sessions/mcp.ts). Описание инструмента попадает в контекст агента до вызова, поэтому контракт отдают только плагины поставки (правило ядра).
@@ -14,6 +14,11 @@ export interface ToolSource {
   readonly impl: AgentTool;
 }
 
+/** `cyborg.agent-tool` 1.1: поставщику называют сессию, и он решает, что ей отдать (паспорт - только своим вкладкам); поставщик 1.0 аргумента не берёт. */
+interface ScopedAgentTool extends AgentTool {
+  tools(session?: AgentToolSession): ReturnType<AgentTool['tools']>;
+}
+
 export interface CollectedTool {
   readonly spec: AgentToolSpec;
   readonly source: ToolSource;
@@ -22,12 +27,12 @@ export interface CollectedTool {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Инструменты всех поставщиков по порядку id плагина; чужое имя, повтор и имя из `reserved` (свои инструменты сессий) отброшены с записью в журнал. */
-export async function collectTools(sources: readonly ToolSource[], reserved: readonly string[], log: (message: string) => void): Promise<Map<string, CollectedTool>> {
+export async function collectTools(sources: readonly ToolSource[], reserved: readonly string[], log: (message: string) => void, session?: AgentToolSession): Promise<Map<string, CollectedTool>> {
   const out = new Map<string, CollectedTool>();
   for (const source of sources.toSorted((a, b) => (a.pluginId < b.pluginId ? -1 : a.pluginId > b.pluginId ? 1 : 0))) {
     let specs: readonly AgentToolSpec[];
     try {
-      specs = await source.impl.tools();
+      specs = await (source.impl as ScopedAgentTool).tools(session);
     } catch (error) {
       log(`${source.pluginId}: список инструментов - ${String(error)}`);
       continue;
