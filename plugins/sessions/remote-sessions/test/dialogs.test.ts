@@ -1,10 +1,9 @@
-// Окна плагина на настоящем ядре, настоящем демоне и подставном ssh: «Место на хостах» (menu:host-disk, FR-17015), «Вход Claude на хостах» (menu:claude-token),
+// Окна плагина на настоящем ядре, настоящем демоне и подставном ssh: «Хосты» (пункт «Хосты…») с вкладками «Место» (FR-17015) и «Вход Claude» (FR-17016),
 // запуск на хосте (FR-17001). Утверждения диалогов ai-cyborg (src/renderer/app.ts), которые его тестами не покрыты, проверены здесь.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { mount as mountDisk } from '../ui/host-disk.ts';
-import { mount as mountToken } from '../ui/claude-token.ts';
+import { mount as mountHosts } from '../ui/hosts.ts';
 import { mount as mountLaunch } from '../ui/host-launch.ts';
 import { CLAUDE_TOKEN, rig, type Rig } from './kit.ts';
 import { openWindow, show, until, withDocument, type Opened, type Shown } from './ui-kit.ts';
@@ -32,29 +31,56 @@ async function create(r: Rig, branch: string): Promise<Info> {
   return (await r.call('remote-sessions.create', 'p1', { host: 'dev1', repo: r.repos.work.dir, branch })) as Info;
 }
 
-describe('menu:host-disk: окно «Место на хостах»', () => {
-  it('пункт меню открывает окно с хостами проекта; без выбранного проекта и без хостов пункт недоступен или отказывает понятно', async () => {
-    await using r = await rig({ selected: true });
-    const item = r.kernel.menus.find((m) => m.pluginId === 'remote-sessions' && m.id === 'host-disk');
-    assert.equal(item?.title, 'Место на хостах…');
-    await r.kernel.refreshMenus();
-    assert.equal(r.kernel.menus.find((m) => m.pluginId === 'remote-sessions' && m.id === 'host-disk')?.enabled, true);
-    await using none = await rig({ selected: false });
-    await none.kernel.refreshMenus();
-    assert.equal(none.kernel.menus.find((m) => m.pluginId === 'remote-sessions' && m.id === 'host-disk')?.enabled, false, 'проекта нет - пункт недоступен');
-    await using empty = await rig({ selected: true, hosts: [] });
-    await assert.rejects(empty.kernel.runMenuItem('remote-sessions', 'host-disk'), /нет удалённых хостов/);
-  });
+const hostsItem = (r: Rig) => r.kernel.menus.find((m) => m.pluginId === 'remote-sessions' && m.id === 'hosts');
+const openHosts = (r: Rig, answers: (string | undefined)[] = []): Promise<Opened> => openWindow(r, 'hosts', 'hosts', answers);
 
+describe('пункт «Хосты…»: одно окно с двумя вкладками', () => {
+  it('в меню один пункт вместо двух, доступный всегда; с хостами открывается «Место», без хостов и без проекта - «Вход Claude»', async () => {
+    await using r = await rig({ selected: true });
+    assert.equal(hostsItem(r)?.title, 'Хосты…');
+    const titles = r.kernel.menus.filter((m) => m.pluginId === 'remote-sessions').map((m) => m.title);
+    assert.deepEqual(titles.filter((t) => /Место на хостах|Вход Claude на хостах/.test(t)), [], 'прежних двух пунктов нет');
+    await withDocument(async () => {
+      const opened = await openHosts(r);
+      assert.deepEqual(opened.data, { projectId: 'p1', hosts: ['dev1'], tab: 'disk' });
+      const w = show(mountHosts, opened);
+      assert.equal(w.root.find('hosts-disk').hidden, false);
+      assert.equal(w.root.find('hosts-login').hidden, true);
+      assert.deepEqual((w.root.find('hosts-tabs').tabs as { label: string }[]).map((t) => t.label), ['Место', 'Вход Claude']);
+      w.root.find('hosts-tabs').fire('cy-select', { detail: { id: 'login' } });
+      assert.equal(w.root.find('hosts-disk').hidden, true);
+      assert.equal(w.root.find('hosts-login').hidden, false);
+      assert.equal(w.root.find('hosts-tabs').selected, 'login');
+      await finish(w, opened);
+    });
+    for (const options of [{ selected: true, hosts: [] }, { selected: false }]) {
+      await using empty = await rig(options);
+      await empty.kernel.refreshMenus();
+      assert.notEqual(hostsItem(empty)?.enabled, false, 'пункт доступен всегда');
+      await withDocument(async () => {
+        const opened = await openHosts(empty);
+        assert.equal((opened.data as { tab: string }).tab, 'login');
+        const w = show(mountHosts, opened);
+        assert.equal(w.root.find('hosts-login').hidden, false);
+        assert.match(w.root.find('hosts-disk').find('no-hosts').textContent, /нет хостов: добавьте их в «Свойства проекта…»/);
+        assert.equal(opened.commands.filter((c) => c.name === 'remote-sessions.disk').length, 0, 'без хостов место не считается');
+        await finish(w, opened);
+      });
+      assert.deepEqual(empty.sshLog(), []);
+    }
+  });
+});
+
+describe('вкладка «Место»', () => {
   it('таблица: работающая сессия без флажка, завершённая - с ним; удаление спрашивает подтверждение, убирает клон на хосте и обновляет таблицу', async () => {
     await using r = await rig({ repos: true, selected: true });
     const live = await create(r, 'disk-live');
     const done = await create(r, 'disk-done');
     await r.call('remote-sessions.close', done.resumeId, true);
     await withDocument(async () => {
-      const opened = await openWindow(r, 'host-disk', 'host-disk', ['yes']);
+      const opened = await openHosts(r, ['yes']);
       assert.deepEqual((opened.data as { hosts: string[] }).hosts, ['dev1']);
-      const w = show(mountDisk, opened);
+      const w = show(mountHosts, opened);
       await until('таблица загружена', () => rows(w.root.find('table')).length === 2);
       assert.match(w.root.find('summary').textContent, /^dev1: свободно /);
       const byTitle = new Map(rows(w.root).map((tr) => [tr.id.slice(4), tr]));
@@ -89,8 +115,8 @@ describe('menu:host-disk: окно «Место на хостах»', () => {
     assert.equal(made.status, 0, made.stderr);
     await r.call('remote-sessions.close', dirty.resumeId, true);
     await withDocument(async () => {
-      const opened = await openWindow(r, 'host-disk', 'host-disk', [undefined, 'yes', 'no']);
-      const w = show(mountDisk, opened);
+      const opened = await openHosts(r, [undefined, 'yes', 'no']);
+      const w = show(mountHosts, opened);
       await until('таблица', () => rows(w.root).length === 1);
       const tr = rows(w.root)[0] as FakeElement;
       assert.match(cells(tr)[6] ?? '', /незапушенн/);
@@ -113,8 +139,8 @@ describe('menu:host-disk: окно «Место на хостах»', () => {
   it('смена хоста во время замера не подставляет чужой ответ; хост без ответа - причина в окне', async () => {
     await using r = await rig({ selected: true, hosts: ['dev1', 'down'], sshFail: 'down' });
     await withDocument(async () => {
-      const opened = await openWindow(r, 'host-disk', 'host-disk');
-      const w = show(mountDisk, opened);
+      const opened = await openHosts(r);
+      const w = show(mountHosts, opened);
       await until('сводка по первому хосту', () => /^dev1: /.test(w.root.find('summary').textContent));
       const select = w.root.find('host');
       select.value = 'down';
@@ -128,39 +154,32 @@ describe('menu:host-disk: окно «Место на хостах»', () => {
   });
 });
 
-describe('menu:claude-token: окно «Вход Claude на хостах»', () => {
-  it('статус, сохранение токена в хранилище секретов, очистка поля после сохранения и закрытие окна; удаление токена', async () => {
+describe('вкладка «Вход Claude»', () => {
+  it('статус, сохранение токена в хранилище секретов и очистка поля, окно остаётся открытым; удаление токена', async () => {
     await using r = await rig({ selected: true, token: false });
-    const item = r.kernel.menus.find((m) => m.pluginId === 'remote-sessions' && m.id === 'claude-token');
-    assert.equal(item?.title, 'Вход Claude на хостах…');
     await withDocument(async () => {
-      const opened = await openWindow(r, 'claude-token', 'claude-token');
-      const w = show(mountToken, opened);
-      await until('статус «не задан»', () => /Токен не задан/.test(w.root.find('status').textContent));
+      const opened = await openHosts(r);
+      const w = show(mountHosts, opened);
+      w.root.find('hosts-tabs').fire('cy-select', { detail: { id: 'login' } });
+      await until('статус «не задан»', () => /Токен не задан/.test(w.root.find('token-status').textContent));
       assert.equal(w.root.find('clear').disabled, true);
       const field = w.root.find('token');
       assert.equal(field.getAttribute('type'), 'password', 'токен не показывается на экране');
       field.value = 'коротко';
       click(w.root, 'save');
-      await until('отказ по форме', () => w.root.find('error').hidden === false);
-      assert.match(w.root.find('error').textContent, /Токен - строка из claude setup-token/);
+      await until('отказ по форме', () => w.root.find('token-error').hidden === false);
+      assert.match(w.root.find('token-error').textContent, /Токен - строка из claude setup-token/);
       field.value = CLAUDE_TOKEN;
       click(w.root, 'save');
-      await until('окно закрыто после сохранения', () => opened.closed.length === 1);
+      await until('статус «задан»', () => /Токен задан/.test(w.root.find('token-status').textContent));
       assert.equal(field.value, '', 'поле очищено');
-      assert.deepEqual(opened.closed[0], { set: true, stored: 'secrets' });
-      await opened.done;
+      assert.equal(w.root.find('token-error').hidden, true);
+      assert.deepEqual(opened.closed, [], 'окно не закрывается сохранением: в нём вторая вкладка');
       assert.deepEqual(await r.kernel.run('remote-sessions.claude-token.status'), { set: true, stored: 'secrets' });
-      w.view.dispose();
       assert.deepEqual(r.kernel.journal.filter((e) => JSON.stringify(e).includes(CLAUDE_TOKEN)), [], 'токена нет в журнале ядра');
-    });
-    await withDocument(async () => {
-      const opened = await openWindow(r, 'claude-token', 'claude-token');
-      const w = show(mountToken, opened);
-      await until('статус «задан»', () => /Токен задан/.test(w.root.find('status').textContent));
       assert.equal(w.root.find('clear').disabled, false);
       click(w.root, 'clear');
-      await until('токен удалён', () => /Токен не задан/.test(w.root.find('status').textContent));
+      await until('токен удалён', () => /Токен не задан/.test(w.root.find('token-status').textContent));
       assert.deepEqual(await r.kernel.run('remote-sessions.claude-token.status'), { set: false, stored: null });
       await finish(w, opened);
     });
