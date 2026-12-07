@@ -52,12 +52,12 @@ interface App extends Running {
   viewUrl(pluginId: string): () => Promise<string | undefined>;
 }
 
-async function withApp<T>(variant: Variant, seed: string, work: (app: App) => Promise<T>): Promise<T> {
+async function withApp<T>(variant: Variant, seed: string, work: (app: App) => Promise<T>, extra: readonly string[] = []): Promise<T> {
   const userData = mkdtempSync(path.join(base, 'data-'));
   cpSync(seed, userData, { recursive: true });
   const env = { ...process.env, ...box.env, HOME: home, SHELL: path.join(box.bin, 'shell') };
   const spawnedAt = Date.now();
-  const running = await launch(variant.electron, [variant.dist, `--user-data-dir=${userData}`, `--workspace=${workspace}`, ...(values['no-sandbox'] ? ['--no-sandbox'] : [])], env);
+  const running = await launch(variant.electron, [variant.dist, `--user-data-dir=${userData}`, `--workspace=${workspace}`, ...extra, ...(values['no-sandbox'] ? ['--no-sandbox'] : [])], env);
   const lines: [number, string][] = [];
   const viewUrl = (pluginId: string) => async (): Promise<string | undefined> => {
     const snapshot = await running.page.evaluate<Snapshot>('window.cyborgApp.pluginsSnapshot()');
@@ -167,6 +167,66 @@ async function startup(variant: Variant, seed: string): Promise<Run> {
   });
 }
 
+/** Один запуск вне замеров: операции ядра по порядку до появления дерева (флаг --trace-args) и загрузка ресурсов кадра дерева. */
+async function trace(variant: Variant, seed: string): Promise<unknown> {
+  return withApp(
+    variant,
+    seed,
+    async (app) => {
+      const tree = await app.frame('кадр дерева', app.viewUrl('files'));
+      await until('файл в дереве', () => tree.evaluate<boolean>("document.body.textContent.includes('a.txt')"));
+      const ready = Date.now() - app.spawnedAt;
+      await settled(app);
+      await sleep(1000);
+      const ops: { t: number; ms: number; caller: string; target: string; args?: string | undefined }[] = [];
+      for (const file of filesUnder(path.join(app.userData, 'diagnostics'))) {
+        for (const line of readFileSync(file, 'utf8').split('\n')) {
+          if (!line.includes('"trace"')) continue;
+          const { record } = JSON.parse(line) as { record?: { kind: string; at: number; durationMs: number; caller: string; target: string; args?: string } };
+          if (record?.kind === 'operation' && record.at - app.spawnedAt < ready + 100) ops.push({ t: record.at - app.spawnedAt, ms: record.durationMs, caller: record.caller, target: record.target, args: record.args?.slice(0, 120) });
+        }
+      }
+      const resources = await tree.evaluate<unknown>("({ origin: performance.timeOrigin, entries: performance.getEntriesByType('resource').map((e) => ({ name: e.name.split('/').slice(-2).join('/'), start: e.startTime, end: e.responseEnd })) })");
+      return { ready, ops: ops.sort((a, b) => a.t - b.t), tree: resources };
+    },
+    ['--trace-args'],
+  );
+}
+
+/** Первый файл и окно редактора: настоящий Monaco во фрейме - и цена его загрузки по требованию. Снимок окна - для глаза. */
+async function editors(variant: Variant, seed: string, shot: string | undefined): Promise<Run> {
+  return withApp(variant, seed, async (app) => {
+    const tree = await app.frame('кадр дерева', app.viewUrl('files'));
+    await until('файл в дереве', () => tree.evaluate<boolean>("document.body.textContent.includes('a.txt')"));
+    await settled(app);
+    const viewer = await app.frame('кадр просмотра', app.viewUrl('viewer'));
+    await sleep(1000);
+    const shown = "(() => { const e = document.querySelector('.monaco-editor'); return e !== null && e.textContent.includes('changed') && getComputedStyle(e.querySelector('.view-lines')).position === 'absolute'; })()";
+    const out: Run = {};
+    let t0 = Date.now();
+    await until('щелчок по файлу', () => tree.evaluate<boolean>("(() => { const row = [...document.querySelectorAll('[role=treeitem]')].find((r) => r.textContent.includes('a.txt')); if (!row) return false; row.click(); return true; })()"));
+    await until('файл в редакторе', () => viewer.evaluate<boolean>(shown));
+    out['open.first-file'] = Date.now() - t0;
+    await sleep(500);
+    if (shot !== undefined) {
+      const { data } = (await app.page.send('Page.captureScreenshot')) as { data: string };
+      writeFileSync(`${shot}-file.png`, Buffer.from(data, 'base64'));
+    }
+    memory(app, out);
+    for (const key of Object.keys(out)) if (key.startsWith('mem.') || key.startsWith('count.')) {
+      if (key === 'mem.total' || key === 'mem.renderers') out[`file-open.${key}`] = out[key]!;
+      delete out[key];
+    }
+    t0 = Date.now();
+    await app.page.evaluate("void window.cyborgApp.runCommand('agent-claude-code.claude-md.edit')");
+    const src = await until('окно редактора', async () => (await app.page.evaluate<string | undefined>(MODAL_SRC)) || undefined);
+    const modalFrame = await app.frame('кадр редактора', async () => src);
+    await until('редактор в окне', () => modalFrame.evaluate<boolean>("document.querySelector('.monaco-editor .view-lines') !== null"));
+    out['open.editor-window'] = Date.now() - t0;
+    return out;
+  });
+}
+
 const MODAL_SRC = "document.querySelector('dialog.layer-modal[open] iframe')?.src";
 
 async function modal(app: App, out: Run, label: string, command: string, condition: string, then?: (frame: Session) => Promise<void>): Promise<void> {
@@ -224,12 +284,14 @@ const median = (xs: readonly number[]): number => {
 };
 
 const results = new Map<string, Run[]>(variants.map((v) => [v.name, []]));
+const traces: Record<string, unknown> = {};
 try {
   for (const v of variants) await prepare(v, path.join(base, `seed-${v.name}`));
+  for (const v of variants) traces[v.name] = await trace(v, path.join(base, `seed-${v.name}`));
   for (let i = 0; i < RUNS; i++) {
     for (const v of variants) {
       const seed = path.join(base, `seed-${v.name}`);
-      results.get(v.name)!.push({ ...(await startup(v, seed)), ...(await ui(v, seed)) });
+      results.get(v.name)!.push({ ...(await startup(v, seed)), ...(await ui(v, seed)), ...(await editors(v, seed, i === 0 && values.json !== undefined ? `${path.dirname(values.json)}/shot-${v.name}` : undefined)) });
     }
     console.log(`probe: прогон ${String(i + 1)} из ${String(RUNS)}`);
   }
@@ -244,4 +306,4 @@ console.log(`|---|${variants.map(() => '---').join('|')}|`);
 for (const key of keys) {
   console.log(`| ${key} | ${variants.map((v) => { const all = results.get(v.name)!.flatMap((r) => (r[key] === undefined ? [] : [r[key]])); return all.length ? median(all).toFixed(1) : '-'; }).join(' | ')} |`);
 }
-if (values.json) writeFileSync(values.json, JSON.stringify(Object.fromEntries(results), null, 2));
+if (values.json) writeFileSync(values.json, JSON.stringify({ runs: Object.fromEntries(results), traces }, null, 2));
