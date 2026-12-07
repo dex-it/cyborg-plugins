@@ -6,6 +6,9 @@ import { DEFAULT_FONT_SIZE, stepFontSize, WheelStepper } from './font-size.ts';
 import { neighborAfterClose } from './neighbor.ts';
 import { OutputGate } from './output-gate.ts';
 import { moveItem } from './reorder.ts';
+import { AppSelection, ShiftTap } from './shift-tap.ts';
+import { SideDialog } from './side-dialog.ts';
+import type { SideAnswer } from '../side-question.ts';
 import { remoteTab } from './remote-paste.ts';
 import { bindTabDrag, bindTablist, markTab, selectTab } from './tabs.ts';
 import type { TermFacade, TermFactory } from './term-facade.ts';
@@ -48,6 +51,8 @@ export interface ViewDeps {
   readonly focused?: () => boolean;
   /** Клавиша команд нажата с колесом: Cmd на macOS, Ctrl вне него. По умолчанию по `navigator.platform`. */
   readonly commandKey?: (event: { ctrlKey: boolean; metaKey: boolean }) => boolean;
+  /** Ответ модели в окне вопроса: окно рисует Markdown (side-markdown.ts), без него - текст как есть. */
+  readonly renderAnswer?: (target: HTMLElement, text: string, link: (href: string) => void) => void;
 }
 
 /** Всё, что вид держит про одну вкладку. */
@@ -68,6 +73,10 @@ interface Pane {
   modesTimer: ReturnType<typeof setTimeout> | undefined;
   subscriptions: Disposable[];
   exitCode: number | undefined;
+  /** Отдельное нажатие Shift и выделение, которое ведёт сама программа. */
+  readonly tap: ShiftTap;
+  readonly appSelection: AppSelection;
+  side: SideDialog | undefined;
 }
 
 export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps): Disposable {
@@ -155,7 +164,8 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     body.append(host, notice);
     body.style.setProperty('--session', sessionColor(info.doc));
     stage.append(body);
-    const pane: Pane = { doc: info.doc, info, tab, label, body, host, notice, term: undefined, uiTerm: undefined, attached: null, attaching: false, modes: new DecModes(), modesTimer: undefined, subscriptions: [], exitCode: undefined };
+    const pane: Pane = { doc: info.doc, info, tab, label, body, host, notice, term: undefined, uiTerm: undefined, attached: null, attaching: false, modes: new DecModes(), modesTimer: undefined, subscriptions: [], exitCode: undefined, tap: new ShiftTap(), appSelection: new AppSelection(), side: undefined };
+    bindSideQuestion(pane);
     tab.addEventListener('click', () => select(pane.doc));
     close.addEventListener('click', (event) => {
       (event as Event).stopPropagation();
@@ -176,6 +186,54 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     });
     describeTab(pane);
     return pane;
+  }
+
+  // ---------- вопрос по выделенному ----------
+  /** Выделение в терминале и отдельное нажатие Shift: окно с ответом форка сессии по этому фрагменту. Слушатели в capture - раньше xterm. */
+  function bindSideQuestion(pane: Pane): void {
+    const { host, tap, appSelection } = pane;
+    const selected = (): string => pane.term?.selection() ?? '';
+    const onKey = (event: Event): void => {
+      const key = event as KeyboardEvent;
+      const now = performance.now();
+      if (key.type === 'keydown') appSelection.key(key.key);
+      if (!tap.key(key, now, selected() !== '' || appSelection.live(now))) return;
+      const own = selected() || appSelection.copiedText(now);
+      // Программа выделяла сама и копию прислала мимо OSC 52: она в системном буфере.
+      if (own) openSide(pane, own);
+      else void run('sessions.paste-text').then((text) => typeof text === 'string' && openSide(pane, text), () => undefined);
+    };
+    host.addEventListener('keydown', onKey, true);
+    host.addEventListener('keyup', onKey, true);
+    host.addEventListener(
+      'mousedown',
+      (event) => {
+        tap.pointer();
+        appSelection.pointerDown((event as MouseEvent).clientX, (event as MouseEvent).clientY);
+      },
+      true,
+    );
+    host.addEventListener('mouseup', (event) => appSelection.pointerUp((event as MouseEvent).clientX, (event as MouseEvent).clientY, performance.now(), selected() !== ''), true);
+  }
+
+  function openSide(pane: Pane, fragment: string): void {
+    if (disposed || !fragment.trim() || panes.get(pane.doc) !== pane) return;
+    pane.side ??= new SideDialog(pane.body, {
+      ask: async (prompt) => {
+        const sessionId = pane.info.sessionId;
+        if (sessionId === null) return { ok: false, reason: 'session-ended' };
+        return (await run('sessions.side-ask', sessionId, prompt)) as SideAnswer;
+      },
+      render: deps.renderAnswer,
+      link: (href) => {
+        const [command, target] = /^https?:/i.test(href) ? ['sessions.open-url', href] : ['sessions.open-path', href.startsWith('/') ? href : `${pane.info.cwd ?? ''}/${href}`];
+        void run(command, target).catch((error: unknown) => fail('Не удалось открыть', error));
+      },
+      savedBox: () => memory.sideBox,
+      saveBox: (box) => memory.setSideBox(box),
+      focusTerminal: () => pane.term?.focus(),
+    });
+    pane.side.start(fragment);
   }
 
   async function closeTab(pane: Pane): Promise<void> {
@@ -238,6 +296,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
           openUrl: (url) => void run('sessions.open-url', url).catch((error: unknown) => fail('Не удалось открыть ссылку', error)),
           copy: (text) => void run('sessions.copy', text).catch(() => undefined),
           pasteFromClipboard: () => void run('sessions.paste-text').then((text) => typeof text === 'string' && text && term.paste(text), () => undefined),
+          programCopied: (text) => pane.appSelection.copied(text, performance.now()),
         },
         { fontSize, tokens: ctx.theme.tokens, remote: remoteTab(pane.info.agent) },
       );
@@ -308,6 +367,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     const docs = tabs.map((t) => t.doc);
     for (const [doc, pane] of panes) {
       if (docs.includes(doc)) continue;
+      pane.side?.dispose();
       detach(pane);
       pane.term?.dispose();
       pane.tab.remove();
@@ -429,6 +489,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       for (const pane of panes.values()) {
         clearTimeout(pane.modesTimer);
         memory.setModes(pane.doc, pane.modes.restore());
+        pane.side?.dispose();
         detach(pane);
         pane.term?.dispose();
       }

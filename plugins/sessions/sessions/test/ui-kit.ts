@@ -45,6 +45,11 @@ export class FakeTerm implements TermFacade {
   focus(): void {
     this.focused++;
   }
+  /** Что «выделено» в терминале. */
+  selected = '';
+  selection(): string {
+    return this.selected;
+  }
   fit(): void {
     this.fits++;
     this.hooks.resize(this.cols, this.rows);
