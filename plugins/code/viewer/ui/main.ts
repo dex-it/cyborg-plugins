@@ -1,18 +1,25 @@
 import type { Disposable, UiContext, UiModule } from '@cyborg-harness/contracts';
 import DOMPurify from 'dompurify';
-import { mountEditor } from './lib/editor-view.ts';
-import { monacoCode, monacoEditor } from './lib/monaco-adapter.ts';
+import { loadMonaco, type Monaco } from './lib/monaco-load.ts';
 import { markdownRenderer } from './lib/markdown.ts';
 import { mountViewer } from './lib/viewer-view.ts';
 
-// Один модуль на два вида манифеста (`main` - просмотр, `editor` - окно `cyborg.editor`): Monaco весит мегабайты, и вторая копия в поставке ни к чему.
+// Вид «Просмотр». Monaco сюда не вшит: вид просит его перед первым редактором (`ready`), фабрики портов зовутся только после этого.
 export function mount(root: HTMLElement, ctx: UiContext): Disposable {
-  // Таблица Monaco собрана вместе с модулем (`main.css`), раскладка вида - `view.css`.
-  const sheet = document.createElement('link');
-  sheet.rel = 'stylesheet';
-  sheet.href = new URL('./main.css', import.meta.url).href;
-  root.append(sheet);
-  return ctx.view === 'editor' ? mountEditor(root, ctx, monacoEditor) : mountViewer(root, ctx, monacoCode, { render: markdownRenderer(DOMPurify, document), edit: monacoEditor });
+  let monaco: Monaco | undefined;
+  const editors = (): Monaco => {
+    if (monaco === undefined) throw new Error('редактор ещё не загружен');
+    return monaco;
+  };
+  return mountViewer(
+    root,
+    ctx,
+    (host, options) => editors().monacoCode(host, options),
+    { render: markdownRenderer(DOMPurify, document), edit: (host, options) => editors().monacoEditor(host, options) },
+    async () => {
+      monaco = await loadMonaco(root);
+    },
+  );
 }
 
 mount satisfies UiModule<HTMLElement>['mount'];

@@ -28,7 +28,8 @@ interface Pane {
   line: number | undefined;
 }
 
-export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory, markdown?: MarkdownKit): Disposable {
+/** `ready` ждётся перед созданием любого редактора: настоящий Monaco грузится по требованию, подставным в тестах ждать нечего. */
+export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory, markdown?: MarkdownKit, ready: () => Promise<void> = () => Promise.resolve()): Disposable {
   const sheet = el('link', { rel: 'stylesheet', href: new URL('./view.css', import.meta.url).href });
   const tabsBar = cy('cy-tabs', { id: 'tabs' }) as HTMLElement & { tabs: unknown; selected: string | undefined };
   tabsBar.setAttribute('label', 'Открытые файлы');
@@ -137,6 +138,7 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
       kit: markdown,
       code: make,
       codeOptions: () => ({ dark, fontFamily, onLink: (url) => void run('viewer.open-url', url).catch(fail) }),
+      ready,
       run,
       ask: (spec) => ctx.dialogs.show(spec),
       open: openLink,
@@ -160,7 +162,7 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
       return;
     }
     const ticket = ++pane.ticket;
-    const [read, original] = await Promise.all([run<ReadReply>('viewer.read', pane.path), run<string | null>('viewer.head', pane.path).catch(() => null)]);
+    const [read, original] = await Promise.all([run<ReadReply>('viewer.read', pane.path), run<string | null>('viewer.head', pane.path).catch(() => null), ready()]);
     if (disposed || ticket !== pane.ticket || !panes.has(pane.doc)) return;
     if (read.content === undefined) {
       pane.code?.dispose();

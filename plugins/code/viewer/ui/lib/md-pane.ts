@@ -28,6 +28,8 @@ export interface MdPaneDeps {
   /** Просмотр с сравнением (изменённый против HEAD файл). */
   readonly code: CodeFactory;
   readonly codeOptions: () => Omit<CodeOptions, 'path'>;
+  /** Ждётся перед `code` и `kit.edit`: редактор грузится по требованию. */
+  readonly ready: () => Promise<void>;
   readonly run: <T>(command: string, ...args: unknown[]) => Promise<T>;
   readonly ask: (spec: AskDialog) => Promise<string | undefined>;
   /** Ссылка документа на сайт или файл: куда её вести, решает вид. */
@@ -158,7 +160,9 @@ export class MarkdownPane {
     this.showActions();
   }
 
-  private toggleDiff(): void {
+  private async toggleDiff(): Promise<void> {
+    if (this.mode === 'doc') await this.deps.ready();
+    if (this.disposed || this.editor) return;
     this.mode = this.mode === 'doc' ? 'diff' : 'doc';
     this.present();
   }
@@ -166,7 +170,7 @@ export class MarkdownPane {
   async edit(): Promise<void> {
     if (this.editor) return;
     const { path, body, run } = this.deps;
-    const result = await run<ReadReply>('viewer.read', path);
+    const [result] = await Promise.all([run<ReadReply>('viewer.read', path), this.deps.ready()]);
     if (this.disposed || this.editor) return;
     if (result.content === undefined) {
       this.deps.fail(`Файл «${this.name}» не прочитан: ${result.error ?? ''}`);
@@ -342,7 +346,7 @@ export class MarkdownPane {
         const diff = this.mode === 'diff';
         const toggle = cy('cy-button', { id: 'md-diff', textContent: diff ? 'Документ' : 'Сравнение' });
         toggle.title = diff ? 'Показать отрендеренный документ' : 'Сравнить с версией в HEAD';
-        toggle.addEventListener('click', () => this.toggleDiff());
+        toggle.addEventListener('click', () => void this.toggleDiff().catch((e: unknown) => this.deps.fail(e)));
         this.actions.replaceChildren(toggle, edit);
       } else this.actions.replaceChildren(edit);
     } else this.actions.replaceChildren();
