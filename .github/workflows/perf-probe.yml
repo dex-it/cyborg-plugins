@@ -1,0 +1,75 @@
+name: Разбор производительности (временный)
+
+# Временный: A/B-замер вариантов поставки на одном раннере Linux, пока идёт работа по задаче 39. Удаляется перед PR.
+on:
+  push:
+    branches: [v-04-perf-budgets]
+
+permissions:
+  contents: read
+
+env:
+  # имя=ревизия; HEAD - то, что запушено. `@groups` в VARIANTS - тот же dist с одной группой рендера.
+  REFS: before=f88495a27da264c8cf964d8f3ff9a38b7f518deb
+  VARIANTS: before=before before-groups=before@groups
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CYBORG_HARNESS_DIR: ${{ github.workspace }}/.harness
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dex-it/cyborg-harness
+          ref: ${{ vars.HARNESS_REF || 'master' }}
+          path: .harness
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dex-it/ai-cyborg
+          ref: ${{ vars.HARNESS_APP_REF || '43f2be9c4a3619d5f2c610eaf06018fe98bc8819' }}
+          path: .harness-app
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: cd .harness && npm ci --ignore-scripts && npm run build:packages
+      - run: npm ci
+      - run: npm run harness:link -- .harness
+      - name: варианты приложения
+        run: |
+          (cd .harness-app/harness-app && npm ci)
+          for pair in $REFS; do
+            name=${pair%%=*}; ref=${pair#*=}
+            git checkout -q "$ref" -- plugins bundles contracts
+            git status --short | head -20
+            npm run bundle -- ai-cyborg
+            (cd .harness-app/harness-app && printf '{ "bundle": "ai-cyborg" }\n' > app.config.json && CYBORG_BUNDLE_DIR=$GITHUB_WORKSPACE/dist/bundles/ai-cyborg npm run build)
+            mkdir -p variants/$name
+            cp .harness-app/harness-app/package.json variants/$name/
+            ln -s $GITHUB_WORKSPACE/.harness-app/harness-app/node_modules variants/$name/node_modules
+            mv .harness-app/harness-app/dist variants/$name/dist
+            git checkout -q HEAD -- plugins bundles contracts
+          done
+      - name: замер
+        run: |
+          args=()
+          for v in $VARIANTS; do
+            name=${v%%=*}; rest=${v#*=}; dir=${rest%%@*}; flag=${rest#"$dir"}
+            args+=(--variant "$name=variants/$dir$flag")
+          done
+          xvfb-run --auto-servernum node bench/probe.ts "${args[@]}" --runs 7 --json "$RUNNER_TEMP/probe.json" --no-sandbox | tee "$RUNNER_TEMP/probe.md"
+          cat "$RUNNER_TEMP/probe.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: probe
+          path: |
+            ${{ runner.temp }}/probe.json
+            ${{ runner.temp }}/probe.md
