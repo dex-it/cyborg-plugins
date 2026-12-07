@@ -174,25 +174,6 @@ describe('окно расширений', () => {
 });
 
 describe('окно расширений: открытие', () => {
-  const listings = (t: Rig): number => t.calls().filter((c) => c.args === 'plugin marketplace list --json').length;
-
-  it('чтение начинается вместе с открытием окна, и первый запрос вида получает его, а не запускает claude второй раз', async () => {
-    await using t = await rig();
-    const opened = await openWindow(t, 'marketplaces');
-    try {
-      // Вида ещё нет: читает главная часть, пока грузится кадр.
-      await until(() => listings(t) === 1, 'claude запущен до запроса вида');
-      const reply = (await t.run('claude-extensions.load', { dirs: opened.data.context.repos })) as { marketplaces: unknown[] };
-      assert.ok(reply.marketplaces.length > 0);
-      assert.equal(listings(t), 1);
-      await t.run('claude-extensions.load', { dirs: opened.data.context.repos });
-      assert.equal(listings(t), 2, 'следующий запрос читает заново');
-    } finally {
-      t.kernel.closeModal('claude-extensions', 'extensions', undefined);
-      await opened.done;
-    }
-  });
-
   it('повторное открытие сразу показывает прошлое чтение, пока идёт новое (ai-cyborg: ExtensionsDialog.open)', async () => {
     await using t = await rig();
     await show(t, 'marketplaces', async () => undefined);

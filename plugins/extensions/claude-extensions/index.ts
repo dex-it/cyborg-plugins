@@ -7,7 +7,7 @@ import { UsageStore } from './extensions-usage.ts';
 import { createBuiltins } from './builtins.ts';
 import { fetchHub, HubStore } from './hubs.ts';
 import { gatewayFetch } from './net.ts';
-import { requestedDirs, type ExtContext, type ExtTab } from './extensions-model.ts';
+import type { ExtContext, ExtTab } from './extensions-model.ts';
 import { claudePaths, createClaudeRunner, loadExtensions, probeMcp, type ClaudeRunner, type ExtensionsEnv } from './extensions.ts';
 import { isInside, join } from './paths.ts';
 import { DEFAULT_HEIGHT, MAX_HEIGHT, MIN_HEIGHT, TABS, WINDOW_WIDTH, type OpenData } from './protocol.ts';
@@ -195,7 +195,6 @@ const plugin: PluginModule = {
         const saved = ctx.state?.get().height;
         const height = typeof saved === 'number' ? saved : DEFAULT_HEIGHT;
         const data: OpenData = { tab, context: found, height };
-        handlers.prefetch(requestedDirs(found));
         await ctx.views.modal('extensions', { title: 'Расширения Claude Code', data, size: { width: WINDOW_WIDTH, height }, escape: 'view' });
       } catch (error) {
         ctx.log(`окно расширений: ${messageOf(error)}`, 'warn');
