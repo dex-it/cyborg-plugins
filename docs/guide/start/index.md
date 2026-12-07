@@ -45,7 +45,7 @@ npm run bundle -- --all --pack         # все бандлы, плюс архи�
 В `dist/bundles/<id>/` получится поставка для приложения (`delivery/`), состав бандла (`bundle.json`) и фрагмент настроек (`config.json`). Что с этим делать дальше - в разделе [«Подключить к приложению»](/start/use/); устройство бандлов - в разделе [«Бандлы»](/bundles/).
 
 :::note[Какие бандлы есть]
-Собираются `agent-sessions`, `code-workspace` и `task-trackers`; бандл `ai-cyborg` ещё запланирован. Состав - в [каталоге](/catalog/bundles/). Пользуетесь ai-cyborg - начните со страницы [«Переход с ai-cyborg»](/start/migration/).
+Собираются `agent-sessions`, `code-workspace`, `task-trackers` и `ai-cyborg` (всё вместе). Состав - в [каталоге](/catalog/bundles/). Пользуетесь ai-cyborg - начните со страницы [«Переход с ai-cyborg»](/start/migration/).
 :::
 
 ## Все команды
