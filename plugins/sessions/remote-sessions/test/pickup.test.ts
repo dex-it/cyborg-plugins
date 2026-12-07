@@ -66,12 +66,12 @@ describe('remote:disk-low: предупреждение о нехватке ме
     return { w, modals, logs };
   }
 
-  it('мало места (меньше 5 ГиБ или 10 %): окно «Место на хостах» открывается с этим хостом и предупреждением, одно на хост; места достаточно - тишина', async () => {
+  it('мало места (меньше 5 ГиБ или 10 %): окно «Хосты» открывается на вкладке «Место» с этим хостом и предупреждением, одно на хост; места достаточно - тишина', async () => {
     const { w, modals } = windows({ p1: ['dev1', 'dev2'] });
     w.lowSpace('dev1', { free: 50 * GiB, total: 1000 * GiB });
     w.lowSpace('dev2', { free: 6 * GiB, total: 20 * GiB });
     await until('окно открыто', () => modals.length === 1);
-    assert.deepEqual(modals[0]?.data, { projectId: 'p1', hosts: ['dev1', 'dev2'], host: 'dev1', warning: 'На dev1 мало места: свободно 50,0 ГиБ. Удалите ненужные сессии.' });
+    assert.deepEqual(modals[0]?.data, { projectId: 'p1', hosts: ['dev1', 'dev2'], tab: 'disk', host: 'dev1', warning: 'На dev1 мало места: свободно 50,0 ГиБ. Удалите ненужные сессии.' });
     w.lowSpace('dev1', { free: GiB, total: 1000 * GiB });
     await new Promise((r) => setTimeout(r, 50));
     assert.equal(modals.length, 1, 'повтор для того же хоста молчит');

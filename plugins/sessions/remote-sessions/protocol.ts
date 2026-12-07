@@ -16,6 +16,12 @@ export interface Auth {
   claude?: string;
 }
 
+/** Управляемое окружение для процессов сессии: только в памяти демона. */
+export interface Vars {
+  set: Record<string, string>;
+  unset: string[];
+}
+
 export interface RepoSpec {
   /** Путь локального репозитория: по нему Cyborg узнаёт проект сессии. */
   local: string;

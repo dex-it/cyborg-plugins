@@ -376,6 +376,8 @@
     {"id": "FR-21017", "kind": "requirement", "feature": "21-managed-env", "title": "Пометки, где значение переменной не действует", "owner": "managed-env", "task": "T-16", "status": "ported", "since": "0406ec7"},
     {"id": "NFR-21001", "kind": "requirement", "feature": "21-managed-env", "title": "Пределы переменных, кандидатов, выражений и файла", "owner": "managed-env", "task": "T-16", "status": "ported", "since": "0406ec7"},
     {"id": "NFR-21002", "kind": "requirement", "feature": "21-managed-env", "title": "Значения переменных: классификация и доступ", "owner": "managed-env", "task": "T-16", "status": "ported", "since": "0406ec7"},
-    {"id": "userData/env-vars.json", "kind": "data", "owner": "managed-env", "task": "T-16", "probe": "env-vars.json", "status": "ported", "since": "0406ec7"}
+    {"id": "userData/env-vars.json", "kind": "data", "owner": "managed-env", "task": "T-16", "probe": "env-vars.json", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-21007", "kind": "requirement", "feature": "21-managed-env", "title": "Сессии на хостах SSH получают переменные при запуске и пробуждении, значения - только в памяти демона", "owner": "remote-sessions", "task": "T-18", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-21008", "kind": "requirement", "feature": "21-managed-env", "title": "Токен входа Claude на хостах: «Вход Claude», без него - токен локальных процессов", "owner": "remote-sessions", "task": "T-18", "status": "ported", "since": "0406ec7"}
   ]
 }
