@@ -33,9 +33,7 @@
     "id": "extensions",
     "title": "Расширения агента",
     "summary": "Управление тем, чем расширяется сам агент: магазины плагинов, скиллы, серверы MCP.",
-    "planned": [
-      { "id": "claude-extensions", "summary": "Магазины плагинов Claude Code, скиллы, серверы MCP: установка и удаление", "from": "ai-cyborg" }
-    ]
+    "planned": []
   },
   {
     "id": "workbench",
