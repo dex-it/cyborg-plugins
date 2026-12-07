@@ -75,8 +75,8 @@ async function journalDirs(fs: OsFs, root: string, cwd: string): Promise<string[
   return entries.filter((e) => e.kind === 'dir' && (e.name === own || e.name.startsWith(own + WORKTREE_INFIX))).map((e) => e.name);
 }
 
-/** Интерактивные сессии каталога и его worktree, свежие первыми; журнал без заголовка не показывается. */
-export async function listHistory(fs: OsFs, root: string, cwd: string, limit = LIMIT): Promise<HistoryEntry[]> {
+/** Интерактивные сессии каталога и его worktree, свежие первыми; журнал без заголовка не показывается. Сессии из `keep` (избранные) идут сверх лимита. */
+export async function listHistory(fs: OsFs, root: string, cwd: string, limit = LIMIT, keep: ReadonlySet<string> = new Set()): Promise<HistoryEntry[]> {
   const candidates: { id: string; file: string; size: number; updated: number }[] = [];
   for (const dir of await journalDirs(fs, root, cwd)) {
     for (const entry of await fs.list(`${root}/${dir}`).catch(() => [])) {
@@ -89,18 +89,33 @@ export async function listHistory(fs: OsFs, root: string, cwd: string, limit = L
   }
   candidates.sort((a, b) => b.updated - a.updated);
   const entries: HistoryEntry[] = [];
+  let recent = 0;
+  let kept = candidates.filter((c) => keep.has(c.id)).length;
   for (const c of candidates) {
-    if (entries.length >= limit) break;
+    const favorite = keep.has(c.id);
+    if (favorite) kept--;
+    else if (recent >= limit) {
+      if (!kept) break;
+      continue;
+    }
     try {
       const head = await fs.readSlice(c.file, 0, EDGE_BYTES);
       const tail = c.size > EDGE_BYTES ? await fs.readSlice(c.file, c.size - EDGE_BYTES, EDGE_BYTES) : { text: '' };
       const facts = journalFacts(head.text, tail.text);
-      if (facts.interactive && facts.title) entries.push({ id: c.id, cwd, title: facts.title, updated: c.updated });
+      if (!facts.interactive || !facts.title) continue;
+      entries.push({ id: c.id, cwd, title: facts.title, updated: c.updated });
+      if (!favorite) recent++;
     } catch {
       continue;
     }
   }
   return entries;
+}
+
+/** Только названные сессии каталога, сколько бы свежих их ни обогнало (команда `history.named`). */
+export function namedHistory(fs: OsFs, root: string, cwd: unknown, ids: unknown): Promise<HistoryEntry[]> {
+  if (typeof cwd !== 'string' || cwd === '' || !Array.isArray(ids)) return Promise.resolve([]);
+  return listHistory(fs, root, cwd, 0, new Set(ids.filter(isSessionId)));
 }
 
 /** Каталог журналов, где лежит `<id>.jsonl` сессии каталога `cwd`: сам каталог либо его worktree. */
@@ -111,6 +126,41 @@ async function journalDirOf(fs: OsFs, root: string, cwd: string, id: string): Pr
     if (stat?.kind === 'file') return dir;
   }
   return undefined;
+}
+
+/** Последний `cwd` записей куска журнала; обрезанные и чужие строки пропускаются. */
+function lastCwd(chunk: string): string | undefined {
+  let cwd: string | undefined;
+  for (const line of chunk.split('\n')) {
+    try {
+      const record = JSON.parse(line) as { cwd?: unknown } | null;
+      if (typeof record?.cwd === 'string' && record.cwd) cwd = record.cwd;
+    } catch {
+      continue;
+    }
+  }
+  return cwd;
+}
+
+/**
+ * Каталог, в который `--resume` вернёт сессию: последний `cwd` из хвоста её журнала, если это существующий каталог внутри `repo`.
+ * `SessionStart` продолженной сессии несёт каталог запуска, поэтому без журнала worktree виден только после первого запроса.
+ * Читать до запуска: продолженная сессия дописывает в журнал записи с каталогом запуска.
+ */
+export async function resumeCwd(fs: OsFs, root: string, repo: string, id: string): Promise<string | undefined> {
+  const dir = await journalDirOf(fs, root, repo, id);
+  if (dir === undefined) return undefined;
+  try {
+    const file = `${root}/${dir}/${id}.jsonl`;
+    const { size } = await fs.stat(file);
+    const cwd = lastCwd((await fs.readSlice(file, Math.max(0, size - EDGE_BYTES), EDGE_BYTES)).text);
+    // `..` прошло бы сверку по началу пути и увело бы дерево из репозитория.
+    if (!cwd || !(cwd === repo || cwd.startsWith(`${repo}/`)) || cwd.split('/').includes('..')) return undefined;
+    // Нет каталога или он вне областей чтения (репозиторий не из проектов) - остаётся каталог запуска.
+    return (await fs.stat(cwd)).kind === 'dir' ? cwd : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function historyExists(fs: OsFs, root: string, cwd: string, id: string): Promise<boolean> {

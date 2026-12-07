@@ -1,7 +1,7 @@
 // Перенос блоков test/remote-tools.test.ts ai-cyborg про инструменты (набор по виду сессии, validateSpawn, validateReport и validateCloseAgent, createSessionTools: удалённая часть)
 // и новое: токены удалённых сессий и итог удалённой сессии (M-05). Утверждения те же; отличия названы у блоков.
 //   - `SessionInfo` называется `PeerInfo`; `ToolContext` не обязан называть вид у локальной сессии;
-//   - `RemoteToolsPort` у плагина уже: `prepare(dirs, host, limits)`, `report(id)` (отметка на хосте; текст ответа даёт `sessions.reportLocal`), `close(id, keep)`;
+//   - `RemoteToolsPort` у плагина уже: `prepare(caller, host, limits)` (хосты и проверка - по проекту вызывающей), `report(id)` (отметка на хосте; текст ответа даёт `sessions.reportLocal`), `close(id, keep)`;
 //   - `hostsOf` асинхронный: хосты проекта спрашиваются у remote-sessions.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -127,7 +127,7 @@ describe('createSessionTools: удалённая часть', () => {
   it('spawn_agent проверяет хост, затем передаёт вкладку с хостом, веткой и keep', async () => {
     const { backend, calls, requested } = rig('local');
     assert.match(await backend.call(1, 'spawn_agent', { host: 'dev1', repo: '/repo/a', branch: 'b', prompt: 'p', keep: true }), /удалённой сессии 7 на dev1/);
-    assert.deepEqual(calls, [['prepare', DIRS, 'dev1', undefined]]);
+    assert.deepEqual(calls, [['prepare', 1, 'dev1', undefined]]);
     assert.deepEqual(requested, [[1, '/repo/a', 'p', { host: 'dev1', branch: 'b', keep: true }]]);
   });
 

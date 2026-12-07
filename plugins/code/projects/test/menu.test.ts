@@ -64,7 +64,7 @@ describe('меню проекта', () => {
     await t.kernel.waitForJournal({ kind: 'activated', pluginId: 'projects' });
     const commands = t.kernel.manifests.find((m) => m.id === 'projects')?.commands ?? {};
     const open = Object.entries(commands).filter(([, spec]) => (spec as { callers?: string }).callers === 'plugins').map(([name]) => name);
-    assert.deepEqual(open.sort(), ['projects.edit', 'projects.new', 'projects.select']);
+    assert.deepEqual(open.sort(), ['projects.edit', 'projects.new', 'projects.select', 'projects.set-main']);
   });
 
   it('плагин выключен: пункты остаются в меню, но недоступны', async () => {

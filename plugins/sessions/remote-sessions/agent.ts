@@ -267,7 +267,10 @@ export function makeAgent(deps: AgentDeps): Agent {
       const project = await deps.projectOf(cwd);
       if (!project || project.hosts.length === 0) return [];
       const found = await deps.service.historyOf(project, true);
-      return found.entries.map(({ id, cwd: dir, title, updated }) => ({ id, cwd: dir, title, updated }));
+      // «Сессии проекта» спрашивают каждый репозиторий отдельно: сессия принадлежит репозиторию своего запуска, иначе она повторялась бы по числу репозиториев.
+      const own = project.repos.includes(cwd) ? found.entries.filter((e) => e.cwd === cwd) : found.entries;
+      // `host` сверх контракта: вид «Сессии проекта» плагина sessions показывает его и ищет по нему.
+      return own.map(({ id, cwd: dir, title, updated, host }) => ({ id, cwd: dir, title, updated, host }));
     },
   };
 }

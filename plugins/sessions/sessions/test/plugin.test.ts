@@ -36,12 +36,12 @@ describe('плагин sessions', () => {
     const installed = path.join(PLUGIN_DIR, '..', '..', '..', 'node_modules', '@xterm', 'xterm', 'css', 'xterm.css');
     if (existsSync(installed)) assert.equal(await readFile(path.join(PLUGIN_DIR, 'ui', 'xterm.css'), 'utf8'), await readFile(installed, 'utf8'), 'ui/xterm.css разошёлся с @xterm/xterm: обновите копию');
     const pkg = JSON.parse(await readFile(path.join(PLUGIN_DIR, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
-    assert.deepEqual(Object.keys(pkg.dependencies).toSorted(), ['@xterm/addon-fit', '@xterm/xterm']);
+    assert.deepEqual(Object.keys(pkg.dependencies).toSorted(), ['@xterm/addon-fit', '@xterm/xterm', 'dompurify', 'marked']);
   });
 
   it('манифест: версия контракта, потребляемые контракты, закреплённый запуск и запрет всех шести опасных флагов', () => {
     assert.deepEqual(manifest.provides, { 'cyborg.sessions': '1.4' });
-    assert.deepEqual(Object.keys(manifest.consumes).toSorted(), ['cyborg.agent', 'cyborg.agent-tool', 'cyborg.session-prompt']);
+    assert.deepEqual(Object.keys(manifest.consumes).toSorted(), ['cyborg.agent', 'cyborg.agent-tool', 'cyborg.session-bar', 'cyborg.session-prompt']);
     assert.deepEqual(manifest.permissions['fs.read'], ['workspace'], 'рабочий каталог pty проверяется как чтение; сам плагин файлов не читает');
     assert.deepEqual(manifest.permissions['fs.write'], ['workspace'], 'нужен проверке ядра команды агента history.delete (guard fs.write); сам плагин файлов не пишет');
     assert.deepEqual(manifest.permissions.shell, ['any', 'http:', 'https:'], 'открыть путь и ссылку из вывода: исполняемое и чужие схемы ядро не пускает');

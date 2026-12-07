@@ -1,3 +1,5 @@
+import type { LaunchState } from '@cyborg-plugins/contracts';
+import { ownButtons } from './launch.ts';
 import type { TaskRef } from '../refs.ts';
 import type { TaskDetailsResult } from '../tasks-details.ts';
 import type { Task, TasksResult } from '../tasks-list.ts';
@@ -60,7 +62,9 @@ export interface TasksViewHost {
   trackedRefs(): TaskRef[];
   applyStatuses(result: TasksResult): void;
   sessionOf(key: string): OpenTaskSession | undefined;
-  startTask(task: Task, anchor: HTMLElement): void;
+  startTask(task: Task, anchor: HTMLElement, button?: string): void;
+  /** Свои кнопки запуска и подсказки встроенных; нет - только встроенные. */
+  launch?(): LaunchState;
 }
 
 /** Команды главной части, которые зовёт вид. */
@@ -448,6 +452,8 @@ export class TasksView {
     for (const action of this.actions) {
       const button = el('button', '', action.label(task, open)) as HTMLButtonElement;
       button.dataset.action = action.id;
+      const hint = this.host.launch?.().hints['task.start'];
+      if (!open && hint) button.title = hint;
       button.addEventListener('click', (event) => {
         // Меню выбора репозитория закрывается кликом по документу: клик по кнопке не должен закрыть его сразу.
         event.stopPropagation();
@@ -455,6 +461,15 @@ export class TasksView {
         action.run(task, button);
       });
       actions.append(button);
+    }
+    const launch = this.host.launch?.();
+    if (!open && launch) {
+      actions.append(
+        ...ownButtons(launch, 'task', (label, button) => {
+          this.marks.set(task.key);
+          this.host.startTask(task, button, label);
+        }),
+      );
     }
     row.append(main, actions);
     return row;

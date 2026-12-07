@@ -1,7 +1,7 @@
 import type { Disposable, UiContext } from '@cyborg-harness/contracts';
 import { cy, el } from './dom.ts';
 
-// Окно «Вход Claude на хостах» (src/renderer/app.ts ai-cyborg, `menu:claude-token`): токен `claude setup-token`, которым удалённые агенты входят в Claude без `claude auth login` на хосте.
+// Вкладка «Вход Claude» окна «Хосты» (src/renderer/app.ts ai-cyborg, `hosts-login`): токен `claude setup-token`, которым удалённые агенты входят в Claude без `claude auth login` на хосте.
 // Токен хранится в хранилище секретов ядра (главная часть, `remote-sessions.claude-token.*`); вид его не запоминает: поле очищается после сохранения, в `ctx.state` и журнал токен не попадает.
 
 interface Status {
@@ -16,30 +16,27 @@ export function statusText(status: Status): string {
   return status.set ? 'Токен задан и хранится в хранилище секретов Cyborg: в файлах плагина, настройках и журнале его нет.' : 'Токен не задан: агент работает, только если на хосте выполнен claude auth login.';
 }
 
-export function mount(root: HTMLElement, ctx: UiContext): Disposable {
+/** Заполняет панель вкладки; кнопка «Закрыть» и стили - у окна (ui/hosts.ts). */
+export function mountLogin(root: HTMLElement, ctx: UiContext): Disposable {
   let disposed = false;
-  const sheet = el('link', { rel: 'stylesheet', href: new URL('./dialogs.css', import.meta.url).href });
   const intro = el('p', {
     className: 'hint',
     textContent:
       'Удалённые агенты входят в Claude этим токеном, и claude auth login на хосте не нужен. Токен выдаёт claude setup-token на этой машине. Cyborg передаёт его агенту в окружении процесса при запуске и пробуждении сессии; на диск хоста токен не пишется.',
   });
-  const status = el('p', { id: 'status', className: 'hint' });
+  const status = el('p', { id: 'token-status', className: 'hint' });
   const value = cy('cy-field', { id: 'token', value: '' });
   value.setAttribute('label', 'Новый токен');
   value.setAttribute('type', 'password');
   value.setAttribute('autocomplete', 'off');
-  const problem = el('p', { id: 'error', className: 'problem', hidden: true });
+  const problem = el('p', { id: 'token-error', className: 'problem', hidden: true });
   problem.setAttribute('role', 'alert');
   const clear = cy('cy-button', { id: 'clear', textContent: 'Удалить токен' });
-  const close = cy('cy-button', { id: 'close', textContent: 'Закрыть' });
   const save = cy('cy-button', { id: 'save', textContent: 'Сохранить' });
   save.setAttribute('variant', 'primary');
   const actions = el('div', { className: 'row' });
-  actions.append(clear, el('span', { className: 'spacer' }), close, save);
-  const page = el('div', { className: 'dialog' });
-  page.append(intro, status, value, problem, actions);
-  root.append(sheet, page);
+  actions.append(clear, el('span', { className: 'spacer' }), save);
+  root.append(intro, status, value, problem, actions);
 
   const showError = (text: string): void => {
     problem.textContent = text;
@@ -57,7 +54,6 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
         value.value = '';
         showError('');
         show(state);
-        await ctx.modal?.close(state).catch(() => undefined);
       } catch (e) {
         showError(messageOf(e));
       }
@@ -73,7 +69,6 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       }
     })();
   });
-  close.addEventListener('click', () => void ctx.modal?.close().catch(() => undefined));
 
   void (async () => {
     try {

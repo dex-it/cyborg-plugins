@@ -10,6 +10,14 @@ declare module '@cyborg-harness/contracts' {
     'cyborg.projects': { 1: Projects };
     'cyborg.project-settings': { 1: ProjectSettings };
     'cyborg.editor': { 1: Editor };
+    'cyborg.session-bar': { 1: SessionBar };
+    'cyborg.prompts': { 1: Prompts };
+    'cyborg.pr-lookup': { 1: PrLookup };
+    'cyborg.project-badge': { 1: ProjectBadges };
+    'cyborg.terminal': { 1: Terminal };
+    'cyborg.tree-actions': { 1: TreeActions };
+    'cyborg.launch-buttons': { 1: LaunchButtons };
+    'cyborg.env': { 1: ManagedEnvironment };
   }
 }
 
@@ -100,6 +108,75 @@ export interface ProjectSettings {
   onChange(listener: (projectId: string) => void): Subscription;
 }
 
+// ---------- cyborg.projects 1.1 и cyborg.project-settings 1.1: файл проекта ----------
+
+/**
+ * Что лежит в `<главный репозиторий>/.cyborg/project.json`. Владелец файла - `projects`: только он читает и пишет его.
+ * Формат разделов `commands` и `actions` - дело их плагина, `trackers` и `jira` - поставщика секции; `projects` их не разбирает.
+ */
+export interface ProjectFile {
+  /** Путь файла проекта главного репозитория (самого файла может не быть); у проекта нет репозитория - `null`. */
+  readonly file: string | null;
+  /** Главный репозиторий делят несколько проектов: `trackers` и `jira` из файла не берутся и в него не пишутся. */
+  readonly shared: boolean;
+  readonly trackers?: unknown;
+  readonly jira?: unknown;
+  readonly commands?: unknown;
+  readonly actions?: unknown;
+  /** Файл есть, но негоден или это символьная ссылка: разделов нет, запись откажет. */
+  readonly problem?: string;
+}
+
+/** Что записать в файл проекта: названный раздел заменяется (`null` убирает его), не названный остаётся. */
+export interface ProjectFilePatch {
+  readonly commands?: unknown;
+  readonly actions?: unknown;
+}
+
+/** `cyborg.projects` 1.1: главный репозиторий и файл проекта. Потребитель берёт поставщика как `Remote<ProjectsV11>` и проверяет, что член есть. */
+export interface ProjectsV11 extends Projects {
+  /** Главный репозиторий проекта: отметка человека, иначе первый; репозиториев или проекта нет - `null`. Отметку меняет команда `projects.set-main`. */
+  mainRepo(projectId: string): Promise<string | null>;
+  /** Только отметка человека, без запасного «первого»: нет отметки или она вне репозиториев - `null`. Паспорт проекта из нескольких репозиториев без отметки главным никого не считает. */
+  markedRepo(projectId: string): Promise<string | null>;
+  /** Разделы файла проекта; читается с диска при каждом вызове. */
+  projectFile(projectId: string): Promise<ProjectFile>;
+  /**
+   * Пишет разделы `commands` и `actions`; звать только по действию человека (это файл репозитория, коммитит его человек). Файла не было - в него идут и общие поля проекта.
+   * Отказ - исключение с причиной: репозитория нет, файл негоден или символьная ссылка.
+   */
+  writeProjectFile(projectId: string, patch: ProjectFilePatch): Promise<void>;
+}
+
+/** `cyborg.project-settings` 1.1: поставщик называет, что из значений его секции общее для команды и живёт в файле проекта. */
+export interface ProjectSettingsV11 extends ProjectSettings {
+  /** Значения секции в ключах файла проекта (`trackers`, `jira`); `null` - ключ из файла убрать. `load` такого поставщика отдаёт значения файла проекта поверх своих. */
+  fileFields(values: SettingsValues): Promise<Readonly<Record<string, unknown>>>;
+}
+
+// ---------- cyborg.project-badge ----------
+
+/** Значок проекта: короткий текст (точка паспорта - число пробелов, «✓», «–», «…»), пояснение и тон. */
+export interface ProjectBadge {
+  readonly text: string;
+  /** Что значок означает: подсказка и подпись для вспомогательных средств. */
+  readonly title: string;
+  readonly tone?: 'ok' | 'warn' | 'busy' | 'muted';
+}
+
+/**
+ * `cyborg.project-badge` 1, кратность many: поставщик (`project-passport`) отдаёт значок проекта, `projects` рисует его у выбранного проекта.
+ * Поставщиков нет - список проектов прежний.
+ */
+export interface ProjectBadges {
+  /** Значок проекта сейчас; нечего показать - `null`. Долгий расчёт отвечает «идёт» и сообщает итог через `onChange`. */
+  badge(projectId: string): Promise<ProjectBadge | null>;
+  /** Человек нажал значок: поставщик открывает своё окно и не ждёт его закрытия. */
+  open(projectId: string): Promise<void>;
+  /** Значок проекта изменился; слушатель получает `projectId`. */
+  onChange(listener: (projectId: string) => void): Subscription;
+}
+
 // ---------- cyborg.editor ----------
 
 /** Что открыть в редакторе. */
@@ -122,6 +199,58 @@ export interface Editor {
    * Функция проверки через границу плагинов не проходит, поэтому проверка - данные, а не обратный вызов.
    */
   openWithValidation(request: EditRequest & { readonly schema: Readonly<Record<string, unknown>> }): Promise<EditResult>;
+}
+
+// ---------- cyborg.session-bar ----------
+
+/** Кнопка полосы под терминалом сессии. */
+export interface SessionBarItem {
+  readonly id: string;
+  readonly label: string;
+  /** Подсказка кнопки, строки через `\n`. */
+  readonly title: string;
+  /** false - текст вставляется без Enter: полоса отмечает такую кнопку. */
+  readonly submit: boolean;
+  /** Перед кнопкой разделитель: дальше кнопки другого набора. */
+  readonly separated?: boolean;
+  /** Кнопка не пишет в сессию и доступна и после её завершения (настройка набора). */
+  readonly always?: boolean;
+}
+
+export interface SessionBarState {
+  readonly items: readonly SessionBarItem[];
+  /** Сообщение у полосы: ход подстановки, отказ или замечания к настройкам. */
+  readonly notice?: { readonly text: string; readonly title?: string; readonly warn?: boolean };
+}
+
+/** `cyborg.session-bar` 1, кратность many, опрашивает `sessions`: кнопки под терминалом активной сессии. Рисует `sessions`, поставляет другой плагин. */
+export interface SessionBar {
+  state(sessionId: string): Promise<SessionBarState>;
+  press(sessionId: string, itemId: string): Promise<void>;
+  /** Какая сессия сейчас на экране; `null` - ни одной (вид скрыт или вкладок нет). Сочетания клавиш кнопок действуют только при сессии на экране. */
+  shown(sessionId: string | null): Promise<void>;
+  /** Полоса изменилась: вид перечитает `state`. */
+  onChange(listener: () => void): Subscription;
+}
+
+// ---------- cyborg.prompts ----------
+
+export type PromptId = 'mr.review' | 'mr.rework' | 'mr.ci' | 'task.start' | 'jira.start';
+
+/** `cyborg.prompts` 1, кратность one, поставщик `command-buttons`: первое сообщение сессий, начатых кнопками трекеров. */
+export interface Prompts {
+  /** Действующий шаблон; негодная запись или нечитаемый файл - отказ с причиной, а не молчаливая замена встроенным. */
+  template(id: PromptId): Promise<string>;
+}
+
+// ---------- cyborg.pr-lookup ----------
+
+export type PrLookupResult = { readonly url: string } | { readonly reason: string };
+
+/** `cyborg.pr-lookup` 1, кратность many, поставщик `trackers`: открытый PR/MR ветки для подстановки `{pr}`. */
+export interface PrLookup {
+  /** `repo` - каталог, в котором начата сессия. */
+  find(request: { readonly repo: string; readonly branch: string }): Promise<PrLookupResult>;
 }
 
 // ---------- cyborg.sessions 1.2 ----------
@@ -325,4 +454,146 @@ export interface GitV12 extends GitV11 {
   grep(root: string, request: GitGrepRequest, signal?: AbortSignal): Promise<GitGrepReply>;
   /** Строки `+` и `-` рабочего дерева и индекса против HEAD (clean-фильтры, внешний diff и textconv репозитория не запускаются) и список новых файлов. */
   changes(root: string, signal?: AbortSignal): Promise<GitChanges>;
+}
+
+// ---------- cyborg.terminal ----------
+
+/** Что выполнить в окне системного терминала: argv поэлементно, текстом команды слова не склеиваются. */
+export interface TerminalCommand {
+  /** Программа и её аргументы. */
+  readonly argv: readonly string[];
+  /** Абсолютный каталог запуска. */
+  readonly cwd: string;
+}
+
+export type TerminalReply = { readonly ok: true } | { readonly error: string };
+
+/**
+ * `cyborg.terminal` 1, кратность one, поставщик `viewer`: команда в окне системного терминала с кодом выхода и «Нажмите Enter».
+ * Перед каждым запуском поставщик сам спрашивает человека и показывает программу, аргументы, каталог и имена переменных: нет окна или отказ - `{ error }`.
+ * Вопрос потребителя (одобрение действия) этого не заменяет и не отменяет. Отказы окружения потребитель узнаёт заранее через `unavailable`. Команда, не помещающаяся в окно (4000 знаков), не запускается.
+ * `run` объявлен с `guard` `fs.read` на `cwd`.
+ */
+export interface Terminal {
+  /** Почему окно терминала не открыть (платформа, логин-оболочка не семейства sh, нет эмулятора); `null` - открыть можно. */
+  unavailable(): Promise<string | null>;
+  run(command: TerminalCommand): Promise<TerminalReply>;
+  /** Запускается ли файл (бит исполнения, shebang, расширение): пункт «Запустить в терминале» (фича 18). */
+  runnable(file: string): Promise<boolean>;
+  /** Запуск файла: тот же вопрос, что у `run`, каждый раз (запомненные одобрения кнопки не действуют) и окно «Файл не запущен» - у поставщика. */
+  runFile(file: string): Promise<void>;
+}
+
+// ---------- cyborg.tree-actions ----------
+
+export type TreeRowKind = 'file' | 'dir' | 'root';
+
+/** Чьё дерево показано. */
+export interface TreeScope {
+  /** Сессия дерева; у дерева проекта нет. */
+  readonly sessionId?: string;
+  readonly projectId?: string;
+  /** Дерево клонов удалённой сессии: пути строк - пути хоста. */
+  readonly remote?: boolean;
+}
+
+/** Строка дерева: `root` - абсолютный корень, `rel` - путь от него (`.` у самого корня). */
+export interface TreeRowRequest extends TreeScope {
+  readonly root: string;
+  readonly rel: string;
+  readonly kind: TreeRowKind;
+}
+
+/** Действующая запись действия дерева после наложения слоёв. */
+export interface TreeActionItem {
+  readonly label: string;
+  /** `builtin` исполняет `files` по подписи, остальные - поставщик (`run`). */
+  readonly kind: 'agent' | 'console' | 'builtin';
+  readonly applies: TreeRowKind | 'any';
+  /** Шаблоны имени через запятую (`*`, `?`, регистр не важен); нет - любое имя. */
+  readonly mask?: string;
+  /** `middle`, `shift+left`, ... , `alt+right`; `ctrl` на macOS означает Cmd. */
+  readonly gesture?: string;
+  /** Сочетание, которым владеет эта запись дерева: занятое кнопкой полосы сюда не попадает. */
+  readonly hotkey?: string;
+}
+
+/** Чем кончился запуск своей записи. */
+export type TreeActionOutcome =
+  /** Текст агенту: доставляет `files` (в сессию дерева либо новой сессией с этим первым сообщением). */
+  | { readonly agent: { readonly text: string; readonly submit: boolean } }
+  /** Команда запущена или человек отменил вопрос. */
+  | { readonly done: true }
+  | { readonly refuse: string };
+
+/**
+ * `cyborg.tree-actions` 1, кратность one, поставщик `command-buttons`, потребитель `files`.
+ * `reasons` и `run` объявляются с `guard` `fs.read` на `0.root`. Без поставщика у `files` остаётся встроенный набор.
+ */
+export interface TreeActions {
+  /** Набор в порядке меню: встроенные и свои; выключенных записей в нём нет. */
+  items(scope: TreeScope): Promise<TreeActionItem[]>;
+  /** Подпись своей записи - причина, по которой её не выполнить для этой строки. Встроенные записи причин не получают. */
+  reasons(row: TreeRowRequest): Promise<Readonly<Record<string, string>>>;
+  /** Запускает свою запись (не `builtin`): одобрение и исполнение команды, сборка текста агенту - у поставщика. */
+  run(row: TreeRowRequest, label: string): Promise<TreeActionOutcome>;
+  onChange(listener: () => void): Subscription;
+}
+
+// ---------- cyborg.launch-buttons ----------
+
+/** Вид карточки: MR/PR, задача GitHub или GitLab, задача Jira. */
+export type LaunchPlace = 'mr' | 'task' | 'jira';
+
+/** Своя кнопка запуска сессии на карточке. */
+export interface LaunchButtonItem {
+  readonly label: string;
+  /** Подсказка: описание и промпт; у негодной - причина. */
+  readonly title: string;
+  /** Негодная кнопка видна, но не нажимается. */
+  readonly bad?: boolean;
+}
+
+export interface LaunchState {
+  /** Свои включённые кнопки по местам в порядке набора, негодные в конце. */
+  readonly buttons: Readonly<Record<LaunchPlace, readonly LaunchButtonItem[]>>;
+  /** Подсказки встроенных кнопок по id промпта (`mr.review`, `mr.rework`, `mr.ci`, `task.start`, `jira.start`). */
+  readonly hints: Readonly<Record<string, string>>;
+}
+
+/**
+ * `cyborg.launch-buttons` 1, кратность one, поставщик `command-buttons`, потребитель `trackers`.
+ * Подстановки своего места (`{mr_url}`; `{task_url}`, `{status_command}`; `{jira_key}`) заполняет потребитель, как у встроенных промптов.
+ */
+export interface LaunchButtons {
+  state(): Promise<LaunchState>;
+  /** Шаблон первого сообщения своей кнопки; выключенная, негодная и исчезнувшая - отказ с причиной. */
+  template(place: LaunchPlace, label: string): Promise<string>;
+  onChange(listener: () => void): Subscription;
+}
+
+// ---------- cyborg.env ----------
+
+/** Слой управляемого окружения: что процессам поставить и что снять. Значения секретны: потребитель держит их только в памяти и не пишет в журнал, config, state и аргументы. */
+export interface EnvSnapshot {
+  readonly set: Readonly<Record<string, string>>;
+  readonly unset: readonly string[];
+  /** Идёт вычисление выражений при старте: `set` ещё неполон, запуск стоит отложить до `false`. */
+  readonly starting: boolean;
+}
+
+/** Отметка окружения сессии при запуске: свёртки значений, самих значений в ней нет. */
+export interface EnvStampValue {
+  readonly digests: Readonly<Record<string, string>>;
+  /** Сессия на хосте: имена, которые ставит демон, не сравниваются. */
+  readonly remote: boolean;
+}
+
+/** `cyborg.env` 1, кратность one, поставщик `managed-env`. */
+export interface ManagedEnvironment {
+  snapshot(): Promise<EnvSnapshot>;
+  stamp(remote: boolean): Promise<EnvStampValue>;
+  /** Имена, значение которых для процесса стало другим, чем при запуске сессии с этой отметкой. */
+  stale(stamp: EnvStampValue): Promise<string[]>;
+  onChange(listener: () => void): Subscription;
 }

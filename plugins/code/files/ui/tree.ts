@@ -2,6 +2,8 @@ import type { Disposable, UiContext, UiModule } from '@cyborg-harness/contracts'
 import type { BranchList, RootView, ViewEntry, ViewReply } from '../protocol.ts';
 import { cy, el } from './dom.ts';
 import { asMenuItem, bindList, rove } from './list-keys.ts';
+import { rowMenu } from './row-menu.ts';
+import { bindTreeActions } from './tree-actions.ts';
 import { bindTree, markItem, replaceTree } from './tree-dom.ts';
 import { rowKey } from './tree-keys.ts';
 
@@ -49,7 +51,8 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   const menu = el('div', { id: 'branch-menu' });
   menu.setAttribute('role', 'menu');
   menu.hidden = true;
-  root.append(sheet, bar, hint, error, tree, menu);
+  const actionMenu = rowMenu();
+  root.append(sheet, bar, hint, error, tree, menu, actionMenu.element);
   /** Кнопка, с которой открыто меню ветки: Escape возвращает фокус на неё. */
   let menuAnchor: HTMLElement | null = null;
   bindList(menu, '.menu-item');
@@ -116,6 +119,43 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     // Отказ (каталог исчез, область сменилась) - вид перечитывает, а не остаётся на устаревшем.
     else void reload();
   }
+
+  // ---------- действия строки (фича 22) ----------
+
+  const scopeContext = (): { sessionId?: string; remote?: boolean } => {
+    const scope = reply?.scope ?? '';
+    const at = scope.indexOf(':');
+    return at < 0 ? {} : { sessionId: scope.slice(at + 1), remote: scope.startsWith('remote:') };
+  };
+  /** Команда действия; отказ показывается строкой ошибки с названием действия у вызывающего. */
+  const send = async (command: string, ...args: unknown[]): Promise<void> => {
+    ok();
+    await ctx.commands.run(command, ...args);
+  };
+  bindTreeActions(tree, {
+    get mac() {
+      return reply?.mac === true;
+    },
+    items: () => reply?.actions ?? [],
+    ctx: scopeContext,
+    inspect: async (row) => (await ctx.commands.run('files.inspect', row)) as { reasons: Record<string, string>; runnable: boolean },
+    menu: (entries, row) => actionMenu.open(entries, row),
+    run: async (label, row) => {
+      ok();
+      return (await ctx.commands.run('files.action', row, label)) as string | null;
+    },
+    runnable: async (path) => (await ctx.commands.run('files.runnable', path)) === true,
+    copy: (text) => send('files.copy', text),
+    paste: (path) => send('files.paste', path),
+    openPath: (path) => send('files.open-system', path),
+    runFile: (path) => send('files.run-file', path),
+    trash: async (path) => {
+      await send('files.trash', path);
+      await reload(true);
+    },
+    say: (text) => fail(new Error(text)),
+    rowAlive: (key) => [...tree.querySelectorAll<HTMLElement>('[role="treeitem"]')].some((row) => row.dataset.key === key),
+  });
 
   // ---------- рисование ----------
 
@@ -192,6 +232,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       makeDraggable(row, abs, ctx);
       const label = el('span', { className: 'name', textContent: name });
       row.append(twisty(isDir ? (expanded ? '▾' : '▸') : ''), label);
+      if (mark === 'deleted') row.dataset.deleted = '1';
       if (mark !== null) {
         label.classList.add(`st-${mark}`);
         const badge = el('span', { className: `badge st-${mark}`, textContent: LETTER[mark] ?? '' });
