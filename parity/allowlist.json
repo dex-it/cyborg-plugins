@@ -31,9 +31,12 @@
   {
     "scenario": "S03",
     "field": "notifications",
-    "got": [],
-    "reason": "cyborg.sessions не сообщает, какая вкладка активна, поэтому session-notifications молчит, пока окно в фокусе; ai-cyborg уведомлял о неактивной вкладке и гасил уведомление при переходе к ней",
-    "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/plugins/sessions/session-notifications/README.md#ограничения"
+    "got": [
+      "show «Claude Code 1» «Просит разрешение»",
+      "close"
+    ],
+    "reason": "Поведение как в ai-cyborg (о соседней вкладке уведомление приходит и гаснет при переходе к ней); отличается только заголовок: подпись вкладки без репозитория и проекта (в ai-cyborg «CC1 · repo · Smoke»), решения владельца о замене нет",
+    "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
   },
   {
     "scenario": "S03",
