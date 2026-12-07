@@ -1,0 +1,62 @@
+/* Панель фоновых команд: из src/renderer/styles.css ai-cyborg, цвета - из темы окна ядра (--cy-*). */
+.action-jobs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--cy-fg);
+}
+
+.action-jobs-empty {
+  margin: 0;
+  color: var(--cy-muted);
+}
+
+.action-job {
+  padding: 6px 8px;
+  border: 1px solid var(--cy-border);
+  border-radius: var(--cy-radius);
+  background: var(--cy-surface);
+  font-size: 12px;
+}
+
+.action-job.running {
+  border-left: 3px solid var(--cy-accent, #3b82f6);
+}
+
+.action-job.done {
+  border-left: 3px solid var(--cy-muted);
+}
+
+.action-job.flash {
+  border-color: var(--cy-accent, #3b82f6);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cy-accent, #3b82f6) 18%, transparent);
+}
+
+.action-job-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.action-job-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action-job-button {
+  flex: none;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.action-job-lines {
+  max-height: 16em;
+  margin: 6px 0 0;
+  overflow: auto;
+  font-family: var(--cy-font-mono, monospace);
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
