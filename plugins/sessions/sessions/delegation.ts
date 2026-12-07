@@ -157,8 +157,8 @@ export class Delegation {
   exited(sessionId: string, code: number): void {
     const meta = this.metas.get(sessionId);
     if (!meta || this.remotes.has(sessionId) || !this.deps.registry.get(sessionId)) return this.forget(sessionId);
+    // Кнопки модели не снимаются: вид держит их неактивными у вышедшей вкладки (FR-12008), нажатие не уходит.
     this.stop(meta);
-    this.setActions(meta, []);
     meta.state = 'exited';
     meta.exitCode = code;
     meta.reason = undefined;
