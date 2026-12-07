@@ -20,7 +20,8 @@
     "16-markdown-view": {"tests": ["md-links.test.ts", "write-file.test.ts"], "scenarios": ["S20"]},
     "17-ssh-remote-agents": {"tests": ["remote-args.test.ts", "remote-auth.test.ts", "remote-config.test.ts", "remote-link.test.ts", "remote-tools.test.ts", "agentd.test.ts", "host-disk.test.ts", "mic.test.ts"], "scenarios": ["S21"]},
     "18-run-file": {"tests": ["run-file.test.ts"], "scenarios": ["S22"]},
-    "21-managed-env": {"tests": ["env-vars.test.ts", "env-eval.test.ts", "env-dialog.test.ts", "managed-env.test.ts", "child-env.test.ts", "env-spawn.test.ts", "env-expr-secret-leak.test.ts"], "scenarios": []}
+    "21-managed-env": {"tests": ["env-vars.test.ts", "env-eval.test.ts", "env-dialog.test.ts", "managed-env.test.ts", "child-env.test.ts", "env-spawn.test.ts", "env-expr-secret-leak.test.ts"], "scenarios": []},
+    "22-actions": {"tests": ["tree-actions.test.ts", "action-menu.test.ts", "action-terminal.test.ts"], "scenarios": []}
   },
   "rows": [
     {"id": "FR-1002", "kind": "requirement", "feature": "01-tasks-panel", "title": "Источники задач по remote проекта", "owner": "trackers", "task": "M-13", "status": "ported"},
@@ -376,6 +377,15 @@
     {"id": "FR-21017", "kind": "requirement", "feature": "21-managed-env", "title": "Пометки, где значение переменной не действует", "owner": "managed-env", "task": "T-16", "status": "ported", "since": "0406ec7"},
     {"id": "NFR-21001", "kind": "requirement", "feature": "21-managed-env", "title": "Пределы переменных, кандидатов, выражений и файла", "owner": "managed-env", "task": "T-16", "status": "ported", "since": "0406ec7"},
     {"id": "NFR-21002", "kind": "requirement", "feature": "21-managed-env", "title": "Значения переменных: классификация и доступ", "owner": "managed-env", "task": "T-16", "status": "ported", "since": "0406ec7"},
-    {"id": "userData/env-vars.json", "kind": "data", "owner": "managed-env", "task": "T-16", "probe": "env-vars.json", "status": "ported", "since": "0406ec7"}
+    {"id": "userData/env-vars.json", "kind": "data", "owner": "managed-env", "task": "T-16", "probe": "env-vars.json", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-12013", "kind": "requirement", "feature": "12-command-buttons", "title": "Свои кнопки запуска на карточках и подсказки кнопок запуска", "owner": "trackers", "task": "T-12", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-21005", "kind": "requirement", "feature": "21-managed-env", "title": "Терминал «Запустить» получает окружение файлом, значения не попадают в аргументы", "owner": "viewer", "task": "T-15", "status": "allowlist", "reason": "Файл окружения лежит во временном каталоге плагина, а не в каталоге данных приложения; остаток убирают срок 60 с, выгрузка плагина и следующий подъём по возрасту, а не по номеру процесса. Карточка: https://github.com/dex-it/cyborg-plugins/blob/master/plugins/code/viewer/README.md", "since": "0406ec7"},
+    {"id": "FR-22003", "kind": "requirement", "feature": "22-actions", "title": "Встроенные действия дерева", "owner": "files", "task": "T-14", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-22004", "kind": "requirement", "feature": "22-actions", "title": "Применимость пункта дерева и маска имени", "owner": "files", "task": "T-14", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-22005", "kind": "requirement", "feature": "22-actions", "title": "Меню строки дерева", "owner": "files", "task": "T-14", "status": "allowlist", "reason": "Меню рисует вид дерева, а не система: системного контекстного меню ядро плагинам не даёт (https://github.com/dex-it/cyborg-harness/issues/289). Карточка: https://github.com/dex-it/cyborg-plugins/blob/master/plugins/code/files/README.md", "since": "0406ec7"},
+    {"id": "FR-22006", "kind": "requirement", "feature": "22-actions", "title": "Жесты мыши на строке дерева", "owner": "files", "task": "T-14", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-22007", "kind": "requirement", "feature": "22-actions", "title": "Сочетания клавиш строки дерева", "owner": "files", "task": "T-14", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-22010", "kind": "requirement", "feature": "22-actions", "title": "Текст агенту из дерева проекта без сессии", "owner": "files", "task": "T-14", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-22012", "kind": "requirement", "feature": "22-actions", "title": "Режим терминала", "owner": "viewer", "task": "T-15", "status": "ported", "since": "0406ec7"}
   ]
 }
