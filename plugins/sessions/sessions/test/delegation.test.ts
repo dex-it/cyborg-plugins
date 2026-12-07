@@ -31,11 +31,11 @@ function rig(quietMs = 0) {
     quietMs,
   });
   const writes = new Map<string, string[]>();
-  const open = (sessionId: string, title: string, dirs: string[] = ['/a'], lineage = {}): Tab => {
+  const open = (sessionId: string, title: string, dirs: string[] = ['/a'], lineage = {}, project?: string): Tab => {
     const log: string[] = [];
     writes.set(sessionId, log);
     const handle = { id: 1, pid: 1, write: async (d: string) => void log.push(d), resize: async () => undefined, kill: async () => undefined, onExit: () => ({ dispose() {} }), share: async () => 't' } as unknown as PtyHandle;
-    const tab: Tab = { sessionId, doc: `d-${sessionId}`, title, agent: 'agent-claude-code', dirs, handle };
+    const tab: Tab = { sessionId, doc: `d-${sessionId}`, title, agent: 'agent-claude-code', dirs, ...(project !== undefined && { project }), handle };
     registry.add(tab);
     delegation.attach(tab, lineage);
     return tab;
@@ -128,7 +128,7 @@ test('say: ждущей сессии - вставкой и Enter отдельн�
   assert.equal(r.writes.get('s1')?.length, 2);
 });
 
-test('say: работающей сессии - в очередь, по сообщению после конца хода; Stop с фоновыми задачами ход не кончает', async () => {
+test('say: работающей сессии - в очередь, по сообщению после конца хода; ход с фоновыми задачами тоже кончен', async () => {
   const quiet = 200;
   const r = rig(quiet);
   const tab = r.open('s1', 'Claude Code 1');
@@ -137,10 +137,11 @@ test('say: работающей сессии - в очередь, по сооб�
   assert.equal(await r.delegation.say(1, 'первое'), 'queued');
   assert.equal(await r.delegation.say(1, 'второе'), 'queued');
   assert.equal(peerOf(r, 1, 1)?.queued, 2);
-  r.feed(tab, { type: 'turnEnd', background: true });
+  // Инструмент идёт: ход не кончен, очередь молчит.
+  r.feed(tab, { type: 'activity', tool: 'Bash' });
   await sleep(quiet + SUBMIT_DELAY_MS + 50);
   assert.deepEqual(writes, []);
-  r.feed(tab, { type: 'turnEnd', background: false });
+  r.feed(tab, { type: 'turnEnd', background: true });
   await sleep(quiet + SUBMIT_DELAY_MS + 50);
   assert.deepEqual(writes, ['\x1b[200~первое\x1b[201~', '\r']);
   assert.equal(peerOf(r, 1, 1)?.queued, 1);
@@ -242,4 +243,75 @@ test('кнопки инструмента поставщика: хранятся
 
 test('по умолчанию сессия должна помолчать 2 с, как в ai-cyborg', () => {
   assert.equal(OUTBOX_QUIET_MS, 2000);
+});
+
+test('проект сессии - id проекта: правка репозиториев соседей не разделяет, чужой проект с теми же каталогами не виден', () => {
+  const r = rig();
+  r.open('s1', 'Claude Code 1', ['/a'], {}, 'p');
+  r.open('s2', 'Claude Code 2', ['/a', '/b'], r.delegation.lineageOf('s1'), 'p');
+  r.open('s3', 'Claude Code 3', ['/a'], {}, 'q');
+  assert.deepEqual(r.delegation.peers(1)?.map((p) => p.id), [1, 2]);
+  assert.deepEqual(r.delegation.peers(3)?.map((p) => p.id), [3]);
+  assert.deepEqual([r.delegation.projectOf(1), r.delegation.projectOf(3), r.delegation.projectOf(9)], ['p', 'q', undefined]);
+});
+
+test('пауза после хода с фоновыми задачами принимает ввод: сообщение уходит, состояние остаётся working', async () => {
+  const r = rig(20);
+  const tab = r.open('s1', 'Claude Code 1');
+  r.feed(tab, { type: 'prompt' });
+  assert.equal(await r.delegation.say(1, 'до паузы'), 'queued');
+  r.feed(tab, { type: 'turnEnd', background: true });
+  assert.deepEqual(r.writes.get('s1'), [], 'тишина ещё не выдержана');
+  await sleep(20 + SUBMIT_DELAY_MS + 60);
+  assert.deepEqual(r.writes.get('s1'), ['\x1b[200~до паузы\x1b[201~', '\r']);
+  assert.equal(peerOf(r, 1, 1)?.state, 'working');
+  await sleep(30);
+  assert.equal(await r.delegation.say(1, 'в паузе'), 'sent');
+  r.feed(tab, { type: 'activity' });
+  assert.equal(await r.delegation.say(1, 'в ходе'), 'queued', 'ход продолжился: пауза кончилась');
+  r.delegation.dispose();
+});
+
+test('вышедшая сама сессия остаётся в перечне с кодом выхода, очередь снята, открывшая получает сообщение', async () => {
+  const r = rig();
+  const own = r.open('s1', 'Claude Code 1');
+  const child = r.open('s2', 'Claude Code 2', ['/a'], r.delegation.lineageOf('s1'));
+  r.feed(own, { type: 'session', resumeId: A });
+  r.feed(child, { type: 'prompt' });
+  assert.equal(await r.delegation.say(2, 'не дойдёт'), 'queued');
+  r.registry.ended('s2');
+  r.delegation.exited('s2', 3);
+  assert.deepEqual([peerOf(r, 1, 2)?.state, peerOf(r, 1, 2)?.exitCode, peerOf(r, 1, 2)?.queued], ['exited', 3, 0]);
+  assert.deepEqual(r.revoked, ['s2']);
+  assert.equal(r.delegation.peers(2), null, 'вышедшая сама инструментов не зовёт');
+  r.feed(child, { type: 'activity' });
+  assert.equal(peerOf(r, 1, 2)?.state, 'exited', 'дочитанное событие не оживляет');
+  await assert.rejects(r.delegation.say(2, 'x'), /завершилась/);
+  await sleep(SUBMIT_DELAY_MS + 50);
+  assert.deepEqual(r.writes.get('s1'), ['\x1b[200~Сессия CC2 завершилась (код 3): её вкладка открыта, закрыть - close_session.\x1b[201~', '\r']);
+  r.registry.remove('s2');
+  assert.equal(peerOf(r, 1, 2), undefined);
+  assert.equal(r.delegation.numberOf('s2'), undefined, 'номер освобождён');
+});
+
+test('сообщение о закрытой вкладке дочерней: человек, другая сессия, она сама; открывшей, закрывшей её, - молчание', async () => {
+  const cases: [number | undefined, string | null][] = [
+    [undefined, 'Вкладку сессии CC2 закрыл человек.'],
+    [3, 'Вкладку сессии CC2 закрыла сессия CC3.'],
+    [2, 'Сессия CC2 закрыла свою вкладку.'],
+    [1, null],
+  ];
+  for (const [closedBy, text] of cases) {
+    const r = rig();
+    const own = r.open('s1', 'Claude Code 1');
+    r.open('s2', 'Claude Code 2', ['/a'], r.delegation.lineageOf('s1'));
+    r.feed(own, { type: 'prompt' });
+    if (closedBy !== undefined) r.delegation.noteClosing(2, closedBy);
+    await r.delegation.close(2);
+    r.delegation.forget('s2');
+    assert.equal(peerOf(r, 1, 1)?.queued, text === null ? 0 : 1, String(closedBy));
+    r.feed(own, { type: 'turnEnd', background: false });
+    await sleep(SUBMIT_DELAY_MS + 50);
+    assert.deepEqual(r.writes.get('s1'), text === null ? [] : [`\x1b[200~${text}\x1b[201~`, '\r'], String(closedBy));
+  }
 });

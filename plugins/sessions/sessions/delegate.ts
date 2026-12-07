@@ -83,13 +83,17 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
   });
 
   // Удалённая часть - команды плагина remote-sessions (callers: plugins). Нет плагина или проекта - хостов нет, spawn_agent и close_agent не отдаются.
-  const projectIdOf = async (dirs: readonly string[]): Promise<string | undefined> => {
+  /** Проект вызывающей: id, с которым открыта её вкладка; вкладка из документа прежней версии - по набору каталогов запуска. */
+  const projectOf = async (number: number): Promise<{ id: string; repos: readonly string[] } | undefined> => {
     const projects = ctx.contracts.get('cyborg.projects', 1);
-    return (await projects?.list())?.find((p) => sameDirs(p.repos, dirs))?.id;
+    const all = (await projects?.list()) ?? [];
+    const id = delegation.projectOf(number);
+    const dirs = delegation.dirsOf(number);
+    return id !== undefined ? all.find((p) => p.id === id) : all.find((p) => dirs !== null && sameDirs(p.repos, dirs));
   };
   const remoteTools: RemoteToolsPort = {
-    async prepare(dirs, host, limits?: Limits) {
-      const project = await projectIdOf(dirs);
+    async prepare(caller, host, limits?: Limits) {
+      const project = (await projectOf(caller))?.id;
       if (project === undefined) throw new Error('проект сессии не найден');
       await ctx.commands.run('remote-sessions.prepare', project, host, limits ?? {});
     },
@@ -122,16 +126,17 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       const parent = delegation.sessionOf(request.from);
       const dirs = delegation.dirsOf(request.from);
       if (!launcher || parent === undefined || !dirs) throw new Error('сессия, поручившая работу, завершилась');
-      const addDirs = dirs.filter((d) => d !== request.repo);
+      // Дочерняя открывается в проекте поручившей с его нынешними репозиториями.
+      const project = await projectOf(request.from);
+      const addDirs = (project?.repos ?? dirs).filter((d) => d !== request.repo);
       let opened;
       if (entry.remote) {
         // spawn_agent: клоны и демон на хосте готовит remote-sessions, вкладка подхватывает созданную сессию по её идентификатору (resumeId).
-        const project = await projectIdOf(dirs);
         if (project === undefined) throw new Error('проект сессии не найден');
         const { host, branch, keep, limits } = entry.remote;
-        const created = (await ctx.commands.run('remote-sessions.create-task', project, { host, repo: request.repo, branch, prompt: entry.prompt, keep, spawnedBy: request.from, ...(limits && { limits }) })) as { resumeId: string };
-        opened = await launcher.open({ cwd: request.repo, addDirs, agent: REMOTE_AGENT, resumeId: created.resumeId }, { parent });
-      } else opened = await launcher.open({ cwd: request.repo, addDirs, prompt: entry.prompt }, { parent });
+        const created = (await ctx.commands.run('remote-sessions.create-task', project.id, { host, repo: request.repo, branch, prompt: entry.prompt, keep, spawnedBy: request.from, ...(limits && { limits }) })) as { resumeId: string };
+        opened = await launcher.open({ cwd: request.repo, addDirs, agent: REMOTE_AGENT, resumeId: created.resumeId }, { parent, ...(project && { project: project.id }) });
+      } else opened = await launcher.open({ cwd: request.repo, addDirs, prompt: entry.prompt }, { parent, ...(project && { project: project.id }) });
       const number = delegation.numberOf(opened.sessionId);
       if (number === undefined) throw new Error('вкладка открыта, но уже закрыта');
       announce({ type: 'session:handoff', from: request.from, sessionId: opened.sessionId, number });
@@ -159,8 +164,9 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       isChild: (id) => delegation.isChild(id),
       reportLocal: (id, report) => delegation.reportLocal(id, report),
       kindOf: (id) => delegation.kindOf(id),
-      hostsOf: async (dirs) => {
-        const project = await projectIdOf(dirs);
+      noteClosing: (id, caller) => delegation.noteClosing(id, caller),
+      hostsOf: async (caller) => {
+        const project = (await projectOf(caller))?.id;
         if (project === undefined) return [];
         const hosts = await ctx.commands.run('remote-sessions.hosts', project);
         return Array.isArray(hosts) ? hosts.filter((h): h is string => typeof h === 'string') : [];
@@ -245,6 +251,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     attach: (tab, lineage: Lineage, adopted) => void delegation.attach(tab, lineage, adopted),
     event: (tab: Tab, e: AgentEvent) => delegation.event(tab, e),
     ended: (sessionId) => delegation.forget(sessionId),
+    exited: (sessionId, code) => delegation.exited(sessionId, code),
     // Крестик вкладки (FR-17012): удалённая сессия завершается на хосте, клоны убираются; обрыв ssh сюда не приходит - вкладка остаётся в реестре.
     closed: (sessionId) => {
       const remote = delegation.remoteOf(sessionId);

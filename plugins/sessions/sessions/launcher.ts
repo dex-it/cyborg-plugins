@@ -36,6 +36,7 @@ interface Saved {
   readonly cwd: string;
   readonly addDirs: readonly string[];
   readonly resumeId?: string;
+  readonly project?: string;
   /** Кто открыл сессию и к какой семье она относится: метка и цвет вкладки (рисует вид). */
   readonly lineage: Lineage;
 }
@@ -49,8 +50,10 @@ export interface LauncherHooks {
   attach(tab: Tab, lineage: Lineage, adopted: boolean): void;
   /** Событие агента сессии. */
   event(tab: Tab, e: AgentEvent): void;
-  /** Процесс вышел либо запуск не удался: токен отозван, очередь снята. */
+  /** Запуск не удался: токен отозван, очередь снята. */
   ended(sessionId: string): void;
+  /** Процесс вышел: вкладка остаётся (или уже убрана), токен отозван. */
+  exited?(sessionId: string, code: number): void;
   /** Вкладку закрыл человек или инструмент: процесс завершён после того, как вкладку убрали из реестра (до `ended`). */
   closed?(sessionId: string): void;
 }
@@ -72,6 +75,7 @@ const dataOf = (saved: Saved) => ({
   cwd: saved.cwd,
   addDirs: [...saved.addDirs],
   ...(saved.resumeId !== undefined && { resumeId: saved.resumeId }),
+  ...(saved.project !== undefined && { project: saved.project }),
   ...(saved.lineage.parent !== undefined && { parent: saved.lineage.parent }),
   ...(saved.lineage.parentNumber !== undefined && { parentNumber: saved.lineage.parentNumber }),
   ...(saved.lineage.family !== undefined && { family: saved.lineage.family }),
@@ -85,10 +89,17 @@ const lineageIn = (data: unknown): Lineage => {
 };
 const byId = (a: { pluginId: string }, b: { pluginId: string }): number => (a.pluginId < b.pluginId ? -1 : a.pluginId > b.pluginId ? 1 : 0);
 
+export interface OpenOptions {
+  readonly labels?: SessionLabelsPatch;
+  readonly parent?: string;
+  /** Проект открывшей сессии: каталоги дочерней проверяются по нему. */
+  readonly project?: string;
+}
+
 export interface Launcher {
   /** Поставщики `cyborg.agent` по порядку id. */
   agents(): AgentProvider[];
-  open(input: CreateInput, options?: { labels?: SessionLabelsPatch; parent?: string }): Promise<Opened>;
+  open(input: CreateInput, options?: OpenOptions): Promise<Opened>;
   /** Восстановление вышедшей сессии вручную в её вкладке (`sessions.restore`). */
   restore(doc: string): Promise<Opened>;
   /** Новый билет на идущую сессию: вид после перезагрузки окна просит его, прежний одноразовый. */
@@ -142,12 +153,24 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     throw new Error(first ? `${first.title}: программа не найдена` : 'нет ни одного агента (cyborg.agent)');
   }
 
-  /** Сессия стартует только в репозиториях проектов (sessionDirsAllowed в ai-cyborg). */
-  async function checkDirs(input: CreateInput): Promise<void> {
+  /**
+   * Проект сессии (sessionProject в ai-cyborg): все каталоги входят в репозитории одного проекта. Названный (проект открывшей или вкладки) берётся
+   * только он; иначе выбранный в окне, затем проект ровно с этими репозиториями, затем первый подходящий.
+   */
+  async function projectFor(input: CreateInput, wanted: string | undefined): Promise<string> {
     const projects = ctx.contracts.get('cyborg.projects', 1);
     if (!projects) throw new Error('cyborg.projects недоступен: проекты не загружены');
-    const repos = new Set((await projects.list()).flatMap((p) => p.repos));
-    if (!repos.has(input.cwd) || !input.addDirs.every((d) => repos.has(d))) throw new Error('Каталог не входит в репозитории проектов');
+    const dirs = [input.cwd, ...input.addDirs];
+    const all = await projects.list();
+    const fits = all.filter((p) => dirs.every((d) => p.repos.includes(d)));
+    if (wanted !== undefined) {
+      if (fits.some((p) => p.id === wanted)) return wanted;
+      throw new Error('Каталог не входит в репозитории проектов');
+    }
+    const selected = (await projects.selected().catch(() => null))?.id;
+    const found = fits.find((p) => p.id === selected) ?? fits.find((p) => p.repos.length === dirs.length) ?? fits[0];
+    if (!found) throw new Error('Каталог не входит в репозитории проектов');
+    return found.id;
   }
 
   async function present(sessionId: string): Promise<string> {
@@ -172,7 +195,8 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
       if (!closedByUser) registry.ended(sessionId);
       registry.emit(tab, { type: 'exit', code: exit.code });
       if (closedByUser) hooks?.closed?.(sessionId);
-      hooks?.ended(sessionId);
+      if (hooks?.exited) hooks.exited(sessionId, exit.code);
+      else hooks?.ended(sessionId);
       unwatch?.();
       if (!provider) return;
       void provider.impl.ended(sessionId, exit).then(
@@ -198,8 +222,13 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     };
   }
 
-  async function open(input: CreateInput, options: { labels?: SessionLabelsPatch; parent?: string } = {}, existing?: DocumentInfo): Promise<Opened> {
-    await checkDirs(input);
+  async function open(input: CreateInput, options: OpenOptions = {}, existing?: DocumentInfo): Promise<Opened> {
+    // Восстановленная вкладка остаётся в своём проекте; проекта не стало - подбирается заново.
+    const kept = field(existing?.data, 'project');
+    const project = await projectFor(input, options.project ?? kept).catch((error: unknown) => {
+      if (options.project === undefined && kept !== undefined) return projectFor(input, undefined);
+      throw error;
+    });
     const { provider, facts } = await pick(input.agent);
     if (input.resumeId !== undefined) {
       if (!facts.capabilities.resume) throw new Error(`${facts.title}: продолжение сессий не поддерживается`);
@@ -236,7 +265,7 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
       throw error;
     }
     const title = existing?.title ?? `${facts.title} ${String(++counter)}`;
-    const saved: Saved = { agent: provider.pluginId, sessionId, pty: `${handle.id}:${String(handle.pid)}`, cwd: input.cwd, addDirs: input.addDirs, lineage, ...(input.resumeId !== undefined && { resumeId: input.resumeId }) };
+    const saved: Saved = { agent: provider.pluginId, sessionId, pty: `${handle.id}:${String(handle.pid)}`, cwd: input.cwd, addDirs: input.addDirs, lineage, project, ...(input.resumeId !== undefined && { resumeId: input.resumeId }) };
     let doc: string;
     try {
       if (existing) {
@@ -250,7 +279,7 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     }
     const previous = registry.byDoc(doc);
     if (previous) registry.remove(previous.sessionId);
-    const tab: Tab = { sessionId, doc, title, agent: provider.pluginId, dirs: [input.cwd, ...input.addDirs], handle };
+    const tab: Tab = { sessionId, doc, title, agent: provider.pluginId, dirs: [input.cwd, ...input.addDirs], project, handle };
     registry.add(tab);
     hooks?.attach(tab, lineage, false);
     if (options.labels) registry.setLabels(sessionId, options.labels);
@@ -285,11 +314,12 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
       const provider = agents().find((p) => p.pluginId === agent);
       const addDirs = strings(doc.data, 'addDirs');
       const resumeId = field(doc.data, 'resumeId');
-      const tab: Tab = { sessionId, doc: doc.id, title: doc.title, agent, dirs: [cwd, ...addDirs], handle };
+      const project = field(doc.data, 'project');
+      const tab: Tab = { sessionId, doc: doc.id, title: doc.title, agent, dirs: [cwd, ...addDirs], ...(project !== undefined && { project }), handle };
       registry.add(tab);
       const lineage = lineageIn(doc.data);
       hooks?.attach(tab, lineage, true);
-      const watching = track(tab, handle, provider, { agent, sessionId, pty: `${info.id}:${String(info.pid)}`, cwd, addDirs, lineage, ...(resumeId !== undefined && { resumeId }) });
+      const watching = track(tab, handle, provider, { agent, sessionId, pty: `${info.id}:${String(info.pid)}`, cwd, addDirs, lineage, ...(project !== undefined && { project }), ...(resumeId !== undefined && { resumeId }) });
       ctx.log(`${doc.title}: подхвачена оставленная сессия, pid ${String(handle.pid)}`);
       void provider?.impl.facts().then(watching, (error: unknown) => ctx.log(`${agent}: факты подхваченной сессии - ${String(error)}`, 'warn'));
     }

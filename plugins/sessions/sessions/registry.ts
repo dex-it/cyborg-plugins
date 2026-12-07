@@ -14,6 +14,8 @@ export interface Tab {
   readonly agent: string;
   /** Каталоги запуска: рабочий и подключённые через `--add-dir`. */
   readonly dirs: readonly string[];
+  /** id проекта `cyborg.projects`: соседей, хосты и каталоги дочерних задаёт он, а не каталоги запуска. Нет - вкладка из документа прежней версии. */
+  readonly project?: string;
   /** Терминал, пока процесс идёт. */
   handle: PtyHandle | undefined;
 }
@@ -57,6 +59,14 @@ export class Registry {
     return { dispose: () => void this.activeListeners.delete(listener) };
   }
 
+  private readonly removedListeners = new Set<(sessionId: string) => void>();
+
+  /** Вкладки не стало: человек, инструмент или замена при восстановлении. Зовётся, пока вкладка ещё известна вызывающему. */
+  onRemoved(listener: (sessionId: string) => void): Subscription {
+    this.removedListeners.add(listener);
+    return { dispose: () => void this.removedListeners.delete(listener) };
+  }
+
   add(tab: Tab): void {
     this.tabs.set(tab.sessionId, tab);
   }
@@ -87,7 +97,15 @@ export class Registry {
 
   /** Вкладку закрыл человек: сессии за ней нет, метки уходят вместе с ней. */
   remove(sessionId: string): void {
-    this.tabs.delete(sessionId);
+    if (this.tabs.delete(sessionId)) {
+      for (const listener of [...this.removedListeners]) {
+        try {
+          listener(sessionId);
+        } catch (error) {
+          this.onListenerError(error);
+        }
+      }
+    }
     if (this.activeId === sessionId) this.setActive(null);
     this.labelsOf.delete(sessionId);
   }
