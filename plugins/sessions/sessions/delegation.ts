@@ -4,7 +4,7 @@ import { SUBMIT_DELAY_MS } from './input.ts';
 import type { ChildSessions } from './child-sessions.ts';
 import type { Registry, Tab } from './registry.ts';
 import { childExitText, REPORT_ACCEPTED, REPORTED_ERROR, reportNote, reportText } from './report.ts';
-import type { PeerInfo, ReportArgs, SayResult, SessionKind, SessionState } from './tools.ts';
+import type { PeerInfo, ReportArgs, SayResult, SessionKind, SessionState, DeclaredTask } from './tools.ts';
 
 // Сведения о сессиях, нужные инструментам делегирования: номер `CC<n>`, состояние по событиям агента (FR-15005), очередь сообщений работающей вкладке (FR-15008),
 // родитель и «семья», итог дочерней (FR-15010). Перенос части src/main/sessions.ts и session-state.ts ai-cyborg. Состояние только в памяти плагина;
@@ -30,6 +30,8 @@ interface Meta {
   readonly project: string | undefined;
   /** Только у вышедшей (state exited). */
   exitCode?: number;
+  /** Задача со слов самой сессии (set_task); живёт с вкладкой. */
+  declared?: DeclaredTask;
   /** Ход кончился с фоновыми задачами: состояние остаётся working, но ввод сессия принимает. */
   background?: boolean;
   /** Номер сессии, закрывающей эту вкладку инструментом. */
@@ -285,11 +287,18 @@ export class Delegation {
         state: m.state,
         ...(m.reason !== undefined && { reason: m.reason }),
         ...(m.exitCode !== undefined && { exitCode: m.exitCode }),
+        ...m.declared,
         ...(m.lastAnswer !== undefined && { lastAnswer: m.lastAnswer }),
         queued: m.outbox.length,
         ...(this.remotes.has(m.sessionId) && { host: this.remotes.get(m.sessionId)?.host ?? '', ...(this.offline.has(this.remotes.get(m.sessionId)?.sid ?? '') && { link: 'offline' as const }) }),
         ...(m.lineage.parentNumber !== undefined && { parent: m.lineage.parentNumber }),
       }));
+  }
+
+  setTask(number: number, task: DeclaredTask): void {
+    const meta = this.byNumber(number);
+    if (!meta || !this.deps.registry.live(meta.sessionId)) throw new Error('сессия завершена');
+    meta.declared = task;
   }
 
   /** Событие агента: состояние для list_sessions по тем же правилам, что у хуков в ai-cyborg (session-state.ts, `track`). */

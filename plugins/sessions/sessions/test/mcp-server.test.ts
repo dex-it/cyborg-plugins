@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { access, mkdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { CHILD_PROMPT, EXECUTION_SKILL, PARALLEL_PROMPT } from '../delegate.ts';
+import { CHILD_PROMPT, COORDINATION_PROMPT, COORDINATION_SKILL, EXECUTION_SKILL, PARALLEL_PROMPT } from '../delegate.ts';
 import { claudeArgs, rig, settle, until, type Proc, type Rig } from './kit.ts';
 import { echoTool, mcpOf, textsUnder, type Mcp } from './mcp-kit.ts';
 
@@ -100,7 +100,7 @@ test('инструменты: у сессии, открытой человеко
   await using r = await rig({ extra: [echoTool(calls)] });
   const { mcp, sessionId } = await human(r);
   const tools = await mcp.tools();
-  assert.deepEqual(tools.map((t) => t.name), ['open_session', 'list_sessions', 'send_to_session', 'close_session', 'echo', 'boom'], 'чужое имя, подделка под свой инструмент и плохое имя отброшены');
+  assert.deepEqual(tools.map((t) => t.name), ['open_session', 'list_sessions', 'send_to_session', 'set_task', 'close_session', 'echo', 'boom'], 'чужое имя, подделка под свой инструмент и плохое имя отброшены');
   assert.deepEqual(tools[0].inputSchema.properties.repo.enum, [r.repoA, r.repoB]);
   assert.ok(r.logs.some((m) => m.includes('open_session отброшен') || m.includes('open_session') && m.includes('занято')), 'причина отброса в журнале плагина');
   assert.ok(r.logs.some((m) => m.includes('без пробелов нельзя')));
@@ -121,7 +121,7 @@ test('инструменты: у сессии, открытой человеко
 test('без поставщиков инструментов сессия всё равно получает свои четыре', async () => {
   await using r = await rig();
   const { mcp } = await human(r);
-  assert.deepEqual((await mcp.tools()).map((t) => t.name), ['open_session', 'list_sessions', 'send_to_session', 'close_session']);
+  assert.deepEqual((await mcp.tools()).map((t) => t.name), ['open_session', 'list_sessions', 'send_to_session', 'set_task', 'close_session']);
 });
 
 test('S19, FR-15003, FR-15004: open_session открывает вкладку в фоне, задание - первым сообщением; ключ и промпт интерфейсу не видны', async () => {
@@ -411,7 +411,7 @@ test('повод к делегированию и плагин Claude Code: си
   assert.ok(dir.startsWith(r.kernel.dataDir('sessions')), 'каталог - данные плагина sessions');
   assert.ok(proc.args.indexOf(flag) < proc.args.indexOf('--append-system-prompt'), 'ключ стоит перед аргументами claude');
   const prompt = proc.args[proc.args.indexOf('--append-system-prompt') + 1] ?? '';
-  assert.ok(prompt.endsWith(PARALLEL_PROMPT), 'повод - последним фрагментом');
+  assert.ok(prompt.endsWith(`${PARALLEL_PROMPT}\n\n${COORDINATION_PROMPT}`), 'поводы плагина - последними фрагментами');
   assert.ok(PARALLEL_PROMPT.includes('cyborg:parallel-sessions'));
 
   const manifest = JSON.parse(await readFile(path.join(dir, '.claude-plugin', 'plugin.json'), 'utf8'));
@@ -424,7 +424,7 @@ test('повод к делегированию и плагин Claude Code: си
   assert.ok(await exists(path.join(dir, 'hooks', 'lsp-reap.sh')));
   // Все ресурсы на месте без `.txt` и без бита исполнения: хук зовётся как `bash <файл>`.
   const files = (await textsUnder(dir)).map((f) => path.relative(dir, f.file)).sort();
-  assert.deepEqual(files, ['.claude-plugin/plugin.json', '.installed', 'hooks/hooks.json', 'hooks/lsp-reap.sh', 'skills/parallel-sessions/SKILL.md', 'skills/task-execution/SKILL.md']);
+  assert.deepEqual(files, ['.claude-plugin/plugin.json', '.installed', 'hooks/hooks.json', 'hooks/lsp-reap.sh', 'skills/parallel-sessions/SKILL.md', 'skills/session-coordination/SKILL.md', 'skills/task-execution/SKILL.md']);
   r.clean();
 });
 
@@ -530,4 +530,28 @@ test('model и effort open_session уходят дочерней и пережи
   const previous = (await r.run('sessions.previous')) as { id: string }[];
   await r.run('sessions.restore', previous[0]?.id);
   assert.deepEqual([valueOf(r.last(), '--model'), valueOf(r.last(), '--effort')], ['sonnet', 'medium']);
+});
+
+test('set_task: задача видна соседям в list_sessions, brief отдаёт номер, состояние и ref, full - ещё summary; новый вызов заменяет прежний', async () => {
+  await using r = await rig();
+  const first = await human(r);
+  const second = await human(r);
+  assert.ok(COORDINATION_PROMPT.includes(COORDINATION_SKILL));
+  const list = async (detail?: string): Promise<any[]> => JSON.parse((await first.mcp.tool('list_sessions', detail ? { detail } : {})).text) as any[];
+  const done = await second.mcp.tool('set_task', { ref: ' T-31 ', summary: 'правлю\n  tools.ts' });
+  assert.equal(done.isError, false, done.text);
+  assert.deepEqual((await list()).map((p) => [p.id, p.ref, p.summary]), [[1, undefined, undefined], [2, 'T-31', 'правлю tools.ts']]);
+  const brief = await list('brief');
+  assert.deepEqual(Object.keys(brief[1]).sort(), ['id', 'ref', 'state']);
+  assert.deepEqual(Object.keys(brief[0]).sort(), ['id', 'self', 'state']);
+  await second.mcp.tool('set_task', { summary: 'жду слияния' });
+  assert.deepEqual((await list()).map((p) => [p.id, p.ref, p.summary])[1], [2, undefined, 'жду слияния']);
+  for (const [bad, re] of [[{ summary: '' }, /непустая/], [{ summary: 'я'.repeat(201) }, /длиннее 200/], [{ summary: 'x', ref: 'r'.repeat(81) }, /длиннее 80/]] as const) {
+    const refused = await second.mcp.tool('set_task', bad);
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, re);
+  }
+  const detail = await first.mcp.tool('list_sessions', { detail: 'всё' });
+  assert.equal(detail.isError, true);
+  assert.match(detail.text, /brief или full/);
 });

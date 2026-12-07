@@ -8,6 +8,7 @@ import type { McpBackend, McpTool } from './mcp.ts';
 // Саму работу с хостом ведёт плагин remote-sessions (`RemoteToolsPort`).
 
 export const OPEN_SESSION_TOOL = 'open_session';
+export const SET_TASK_TOOL = 'set_task';
 export const LIST_SESSIONS_TOOL = 'list_sessions';
 export const SEND_TO_SESSION_TOOL = 'send_to_session';
 export const CLOSE_SESSION_TOOL = 'close_session';
@@ -16,7 +17,7 @@ export const SPAWN_AGENT_TOOL = 'spawn_agent';
 export const CLOSE_AGENT_TOOL = 'close_agent';
 
 /** Имена своих инструментов: чужой поставщик `cyborg.agent-tool` их не перекроет. */
-export const OWN_TOOLS: readonly string[] = [OPEN_SESSION_TOOL, LIST_SESSIONS_TOOL, SEND_TO_SESSION_TOOL, CLOSE_SESSION_TOOL, REPORT_DONE_TOOL, SPAWN_AGENT_TOOL, CLOSE_AGENT_TOOL];
+export const OWN_TOOLS: readonly string[] = [OPEN_SESSION_TOOL, LIST_SESSIONS_TOOL, SEND_TO_SESSION_TOOL, CLOSE_SESSION_TOOL, REPORT_DONE_TOOL, SPAWN_AGENT_TOOL, CLOSE_AGENT_TOOL, SET_TASK_TOOL];
 
 export type SessionState = 'starting' | 'working' | 'waiting' | 'asking' | 'exited';
 
@@ -30,6 +31,9 @@ export interface PeerInfo {
   lastAnswer?: string;
   /** Только у вышедшей (state exited). */
   exitCode?: number;
+  /** Из set_task. */
+  ref?: string;
+  summary?: string;
   /** Сообщений в очереди сессии. */
   queued: number;
   /** Только у удалённой вкладки (remote-sessions). */
@@ -124,7 +128,7 @@ export function branchNameProblem(name: unknown): string | null {
 export function sessionTools(dirs: readonly string[], context: ToolContext = {}): McpTool[] {
   const all = localTools(dirs, context.choices);
   const byName = (...names: string[]): McpTool[] => all.filter((t) => names.includes(t.name));
-  if (context.kind === 'remote') return [...byName(LIST_SESSIONS_TOOL, SEND_TO_SESSION_TOOL), reportDoneTool('remote')];
+  if (context.kind === 'remote') return [...byName(LIST_SESSIONS_TOOL, SEND_TO_SESSION_TOOL, SET_TASK_TOOL), reportDoneTool('remote')];
   const local = context.child ? [...all, reportDoneTool('local')] : all;
   return context.hosts?.length ? [...local, spawnAgentTool(dirs, context.hosts, context.choices), closeAgentTool()] : local;
 }
@@ -232,8 +236,14 @@ function localTools(dirs: readonly string[], choices?: ModelChoices): McpTool[] 
         'state: starting - запускается или ждёт подтверждения доверия к каталогу; working - работает, в том числе ждёт своих фоновых задач; ' +
         'waiting - ход завершён, ждёт сообщения; asking - стоит на вопросе, разрешении или лимите и ждёт человека (причина в reason); exited - процесс завершился (код в exit_code), вкладка открыта, закрывает её close_session. ' +
         'queued - сколько сообщений send_to_session ждут конца её хода. У удалённой сессии есть host, а cwd - путь на хосте. ' +
-        'parent - номер сессии, открывшей эту инструментом; child: true - твоя дочерняя, её закрываешь ты.',
-      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        'parent - номер сессии, открывшей эту инструментом; child: true - твоя дочерняя, её закрываешь ты. ' +
+        'ref и summary - номер задачи и что делает, со слов самой сессии (set_task). ' +
+        'detail: brief - только номер, состояние и номер задачи: хватает, чтобы найти нужную сессию; full (по умолчанию) - всё, включая summary, каталоги и хвост ответа.',
+      inputSchema: {
+        type: 'object',
+        properties: { detail: { type: 'string', enum: ['brief', 'full'], description: 'brief - коротко, full - подробно (по умолчанию).' } },
+        additionalProperties: false,
+      },
     },
     {
       name: SEND_TO_SESSION_TOOL,
@@ -250,6 +260,21 @@ function localTools(dirs: readonly string[], choices?: ModelChoices): McpTool[] 
           message: { type: 'string', minLength: 1, description: 'Текст сообщения, может быть многострочным; не начинается с «/», «!» или «#».' },
         },
         required: ['id', 'message'],
+        additionalProperties: false,
+      },
+    },
+    {
+      name: SET_TASK_TOOL,
+      description:
+        'Называет соседним сессиям твою задачу: номер и что ты делаешь; они видят это в list_sessions. ' +
+        'Вызови, когда взял задачу и когда сменился её этап; новый вызов заменяет прежний. Человек этот вызов не подтверждает.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          ref: { type: 'string', description: `Номер задачи: ключ Jira, номер issue или MR, имя цели или ветки; до ${TASK_REF_MAX} знаков. Номера нет - не передавай.` },
+          summary: { type: 'string', minLength: 1, description: `Что делаешь сейчас, одной строкой до ${TASK_SUMMARY_MAX} знаков: задача и этап.` },
+        },
+        required: ['summary'],
         additionalProperties: false,
       },
     },
@@ -289,6 +314,37 @@ export function promptProblem(text: string, name: string, limitHint = ''): strin
   if (head.startsWith('!')) return name === 'prompt' ? SHELL_REFUSAL : `${name} не может начинаться с «!»: Claude Code выполнил бы его как команду оболочки`;
   if (tooLong(text)) return `${name} длиннее ${MAX_TEXT_BYTES} байт${limitHint}`;
   return null;
+}
+
+export const TASK_REF_MAX = 80;
+export const TASK_SUMMARY_MAX = 200;
+
+/** Задача сессии, названная ею самой. */
+export interface DeclaredTask {
+  ref?: string;
+  summary: string;
+}
+
+const oneLine = (text: string): string => cleanMessage(text).replace(/\s+/g, ' ').trim();
+
+export function validateSetTask(value: unknown): DeclaredTask | string {
+  const { ref, summary } = args(value);
+  if (typeof summary !== 'string' || !oneLine(summary)) return 'summary - непустая строка';
+  const text = oneLine(summary);
+  if (text.length > TASK_SUMMARY_MAX) return `summary длиннее ${TASK_SUMMARY_MAX} знаков: оставь задачу и этап`;
+  if (ref === undefined) return { summary: text };
+  if (typeof ref !== 'string' || !oneLine(ref)) return 'ref - непустая строка';
+  const id = oneLine(ref);
+  if (id.length > TASK_REF_MAX) return `ref длиннее ${TASK_REF_MAX} знаков: только номер задачи`;
+  return { ref: id, summary: text };
+}
+
+export type ListDetail = 'brief' | 'full';
+
+export function validateList(value: unknown): { detail: ListDetail } | string {
+  const { detail } = args(value);
+  if (detail === undefined) return { detail: 'full' };
+  return detail === 'brief' || detail === 'full' ? { detail } : 'detail - brief или full';
 }
 
 export interface OpenSessionArgs extends ModelChoice {
@@ -422,7 +478,19 @@ export function validateReport(value: unknown): ReportArgs | string {
 
 const tail = (text: string): string => (text.length > ANSWER_TAIL ? `…${text.slice(-ANSWER_TAIL)}` : text);
 
-export function describePeers(peers: readonly PeerInfo[], caller: number): string {
+export function describePeers(peers: readonly PeerInfo[], caller: number, detail: ListDetail = 'full'): string {
+  if (detail === 'brief') {
+    return JSON.stringify(
+      peers.map((p) => ({
+        id: p.id,
+        ...(p.id === caller ? { self: true } : {}),
+        ...(p.host ? { host: p.host } : {}),
+        ...(p.parent === caller ? { child: true } : {}),
+        state: p.state,
+        ...(p.ref ? { ref: p.ref } : {}),
+      })),
+    );
+  }
   return JSON.stringify(
     peers.map((p) => ({
       id: p.id,
@@ -430,6 +498,8 @@ export function describePeers(peers: readonly PeerInfo[], caller: number): strin
       ...(p.id === caller ? { self: true } : {}),
       ...(p.host ? { host: p.host, ...(p.link ? { link: p.link } : {}) } : {}),
       ...(p.parent !== undefined ? { parent: p.parent, ...(p.parent === caller ? { child: true } : {}) } : {}),
+      ...(p.ref ? { ref: p.ref } : {}),
+      ...(p.summary ? { summary: p.summary } : {}),
       repo: p.dirs[0],
       cwd: p.cwd,
       state: p.state,
@@ -474,6 +544,8 @@ export interface SessionsPort {
   hostsOf?(caller: number): Promise<readonly string[]>;
   /** Вкладку `id` закрывает инструментом сессия `caller`: от этого зависит сообщение открывшей. */
   noteClosing?(id: number, caller: number): void;
+  /** set_task: сессия сама называет свою задачу; новый вызов заменяет прежний. */
+  setTask?(id: number, task: DeclaredTask): void;
   /** Что принимает агент новой сессии. */
   choices?(): Promise<ModelChoices | undefined>;
   /** Перед ответом list_sessions: узнать у remote-sessions, какие удалённые вкладки остались без связи с хостом (`link: offline`). */
@@ -522,8 +594,17 @@ export function createSessionTools(
       // tools/call не обязан следовать tools/list: набор инструментов контекста - и есть право вызова.
       if (!sessionTools(dirs, context).some((t) => t.name === name)) throw new Error(`инструмент ${name} недоступен этой сессии`);
       if (name === LIST_SESSIONS_TOOL) {
+        const list = validateList(value);
+        if (typeof list === 'string') throw new Error(list);
         await sessions.refreshLinks?.().catch(() => undefined);
-        return describePeers(sessions.peers(caller) ?? peers, caller);
+        return describePeers(sessions.peers(caller) ?? peers, caller, list.detail);
+      }
+      if (name === SET_TASK_TOOL) {
+        const valid = validateSetTask(value);
+        if (typeof valid === 'string') throw new Error(valid);
+        if (!sessions.setTask) throw new Error(`инструмент ${name} недоступен этой сессии`);
+        sessions.setTask(caller, valid);
+        return 'Задача объявлена: соседние сессии видят её в list_sessions.';
       }
       if (name === SEND_TO_SESSION_TOOL) {
         const valid = validateSend(value, peers, caller);

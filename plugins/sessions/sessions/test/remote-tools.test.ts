@@ -18,7 +18,7 @@ const peer = (id: number, state: PeerInfo['state'], extra: Partial<PeerInfo> = {
 
 describe('набор инструментов по виду сессии', () => {
   it('локальная без хостов проекта - прежний набор, без spawn_agent и close_agent', () => {
-    assert.deepEqual(names(sessionTools(DIRS)), ['open_session', 'list_sessions', 'send_to_session', 'close_session']);
+    assert.deepEqual(names(sessionTools(DIRS)), ['open_session', 'list_sessions', 'send_to_session', 'set_task', 'close_session']);
   });
 
   it('локальная с хостами - плюс spawn_agent с перечнем хостов и close_agent', () => {
@@ -30,7 +30,7 @@ describe('набор инструментов по виду сессии', () =>
   });
 
   it('удалённая - список, сообщение и report_done; порождать и закрывать агентов нельзя', () => {
-    assert.deepEqual(names(sessionTools(DIRS, { kind: 'remote', hosts: ['dev1'] })), ['list_sessions', 'send_to_session', 'report_done']);
+    assert.deepEqual(names(sessionTools(DIRS, { kind: 'remote', hosts: ['dev1'] })), ['list_sessions', 'send_to_session', 'set_task', 'report_done']);
     // Удалённый агент не открывает и не закрывает сессии на этой машине: у него нет ни open_session, ни close_session.
     assert.ok(!names(sessionTools(DIRS, { kind: 'remote', child: true })).includes('open_session'));
     assert.ok(!names(sessionTools(DIRS, { kind: 'remote', child: true })).includes('close_session'));
@@ -133,7 +133,7 @@ describe('createSessionTools: удалённая часть', () => {
 
   it('без хостов у проекта spawn_agent и close_agent недоступны', async () => {
     const { backend, calls } = rig('local', { hosts: [] });
-    assert.deepEqual(names(await backend.tools(1)), ['open_session', 'list_sessions', 'send_to_session', 'close_session']);
+    assert.deepEqual(names(await backend.tools(1)), ['open_session', 'list_sessions', 'send_to_session', 'set_task', 'close_session']);
     await assert.rejects(backend.call(1, 'spawn_agent', { host: 'dev1', repo: '/repo/a', branch: 'b', prompt: 'p' }), /недоступен этой сессии/);
     assert.deepEqual(calls, []);
   });
