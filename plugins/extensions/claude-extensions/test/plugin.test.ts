@@ -29,8 +29,9 @@ describe('вклад в окно и права', () => {
     for (const command of Object.values(CHANNELS)) assert.ok(command.endsWith('*') || command in manifest.commands, command);
   });
 
-  it('права записи нет вовсе, `-y` и `--accept-command` запрещены правилами, программа одна - claude в оболочке входа', () => {
-    assert.ok(!('fs.write' in manifest.permissions));
+  it('пишет только в свои данные, `-y` и `--accept-command` запрещены правилами, программа одна - claude в оболочке входа', () => {
+    assert.deepEqual(manifest.permissions['fs.write'], ['plugin-data']);
+    assert.deepEqual(manifest.permissions.net, ['api.github.com', 'raw.githubusercontent.com', 'config:hubHosts']);
     for (const rule of manifest.permissions.process) {
       assert.equal(rule.program, '$SHELL');
       assert.deepEqual(rule.args.slice(0, 3), ['-lc', 'exec claude "$@"', 'cyborg']);

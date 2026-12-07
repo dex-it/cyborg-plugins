@@ -22,6 +22,8 @@ export interface Call {
 export interface RigOptions {
   readonly os?: Partial<StartKernelOptions['os'] & object>;
   readonly extra?: readonly InlinePlugin[];
+  /** Хосты своих хабов, разрешённые человеком (слой пользователя `config`). */
+  readonly hubHosts?: readonly string[];
 }
 
 export interface Rig extends AsyncDisposable {
@@ -70,7 +72,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   writeFileSync(path.join(repo, '.mcp.json'), JSON.stringify({ mcpServers: { shared: { command: '/bin/srv', args: ['SECRET'] } } }));
 
   const kernel = await startKernel({
-    config: memoryStore().store,
+    config: memoryStore(options.hubHosts ? { user: { 'claude-extensions': { $version: 1, hubHosts: [...options.hubHosts] } } } : {}).store,
     state: memoryStore().store,
     plugins: [PLUGIN_DIR, PROJECTS_DIR, ...(options.extra ?? [])],
     os: { home, env: { PATH: [path.join(aux, 'bin'), box.bin, process.env.PATH ?? ''].join(path.delimiter), HOME: home, SHELL: path.join(box.bin, 'shell') }, ...options.os },

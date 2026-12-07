@@ -1,4 +1,4 @@
-// Перенос test/extensions-act.test.ts ai-cyborg: утверждения те же; проверка `hubFetch` приезжает с хабами (M-20).
+// Перенос test/extensions-act.test.ts ai-cyborg: утверждения те же.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ClaudeResult, ClaudeRunner } from '../extensions.ts';
@@ -107,6 +107,9 @@ describe('обработчики каналов расширений', () => {
     load: async (dirs) => (calls.push(`load:${dirs.join(',')}`), { claude: {}, marketplaces: [], plugins: [], standalone: [], mcp: [], problems: [] }),
     probe: async (dir) => (calls.push(`probe:${dir}`), { entries: [] }),
     act: async (action) => (calls.push(`act:${action.kind}`), { ok: true, message: '' }),
+    hubs: { list: () => [], apply: () => [], find: (id) => (id === 'anthropic' ? { id: 'anthropic', name: 'b', url: null, enabled: true, builtin: true } : undefined) },
+    fetchHub: async (_hub, force) => ({ entries: [], ...(force ? { skipped: 1 } : {}) }),
+    usage: async () => ({ calls: {}, files: 0 }),
   });
 
   it('читает только разрешённые каталоги, повторы отбрасывает', async () => {
@@ -133,5 +136,12 @@ describe('обработчики каналов расширений', () => {
     assert.deepEqual(calls, []);
     await handlers.act({ kind: 'install', plugin: 'p@m', scope: 'local', dir: '/repo' });
     assert.deepEqual(calls, ['act:install']);
+  });
+
+  it('содержимое хаба - только известного хаба', async () => {
+    assert.deepEqual(await handlers.hubFetch('anthropic'), { entries: [] });
+    assert.deepEqual(await handlers.hubFetch('anthropic', true), { entries: [], skipped: 1 });
+    assert.deepEqual(await handlers.hubFetch('anthropic', 'да'), { entries: [] }, 'force - только булево');
+    await assert.rejects(async () => handlers.hubFetch('нет'), /нет/);
   });
 });
