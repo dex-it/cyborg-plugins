@@ -1,5 +1,4 @@
-// Поставка, на которой играются записи: настоящая `cyborg-plugin delivery` плагинов набора. Бандла `ai-cyborg` ещё нет (#35), поэтому набор повторяет его
-// запланированный состав (`bundles/planned.json`): `task-trackers` и плагины ниже. С появлением бандла `BASE_BUNDLE` - он, а `EXTRA_PLUGINS` пуст.
+// Поставка, на которой играются записи: настоящая `cyborg-plugin delivery` плагинов бандла `ai-cyborg` (`bundles/ai-cyborg.json`).
 
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -10,8 +9,7 @@ import { DECLARATION_FLAGS, findCyborgPlugin } from '../../scripts/lib/harness.t
 import { REPO_ROOT } from '../../scripts/lib/util.ts';
 import type { Problem } from '../../scripts/lib/util.ts';
 
-export const BASE_BUNDLE = 'task-trackers';
-export const EXTRA_PLUGINS = ['remote-sessions', 'project-passport', 'next-actions', 'claude-extensions', 'command-buttons'];
+export const BUNDLE = 'ai-cyborg';
 
 export interface Delivery {
   readonly root: string;
@@ -22,7 +20,7 @@ export interface Delivery {
 export function buildDelivery(out: string): Delivery {
   const { catalog, bundles } = checkRepo(REPO_ROOT);
   const problems: Problem[] = [];
-  const ids = [...resolveBundle(BASE_BUNDLE, bundles.bundles, problems), ...EXTRA_PLUGINS];
+  const ids = resolveBundle(BUNDLE, bundles.bundles, problems);
   if (problems.length > 0) throw new Error(problems.map((p) => `${p.where}: ${p.message}`).join('\n'));
   const dirs = ids.map((id) => {
     const plugin = catalog.plugins.find((p) => p.id === id);
