@@ -29,6 +29,7 @@
     "sessions.history.list": { "args": ["string"] },
     "sessions.history.delete": { "args": ["string", "string", "array", "string"] },
     "sessions.family": {},
+    "sessions.side-ask": { "args": ["string", "string"] },
     "sessions.children": {},
     "sessions.actions": { "args": ["string"] }
   },

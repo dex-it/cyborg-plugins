@@ -1,4 +1,5 @@
 import type { ServeRequest, ServeResponse } from '@cyborg-harness/contracts';
+import { parseSideAnswer, type SideQuestions } from './side-questions.ts';
 
 // Сервер MCP сессий: JSON-RPC в POST /mcp без потока SSE (FR-15002). Перенос src/main/mcp.ts ai-cyborg на право `serve` ядра:
 // сокет, чужой Host и Origin страницы браузера (403) ядро отсекает само, здесь остаются путь, токен сессии (401), метод (405), размер и разбор тела.
@@ -19,6 +20,9 @@ export interface McpBackend {
 
 export const SERVER_NAME = 'cyborg';
 export const MCP_PATH = '/mcp';
+/** Маршруты мода cyborg-ask: долгий опрос вопроса и ответ на него. Тот же токен сессии, что у MCP. */
+const SIDE_NEXT = '/side/next';
+const SIDE_ANSWER = '/side/answer';
 
 // Клиенту отвечаем его же версией, если она известна: клиент SDK отвергает версию вне своего списка.
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -65,18 +69,43 @@ export async function handleRpc(message: unknown, caller: number, backend: McpBa
 
 const json = (status: number, body: unknown): ServeResponse => ({ status, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
+async function serveSide(side: NonNullable<McpHandlerOptions['side']>, poll: boolean, request: ServeRequest, token: string | undefined): Promise<ServeResponse> {
+  const session = token === undefined ? undefined : side.sessionOf(token);
+  if (session === undefined) return { status: 401 };
+  if (request.method !== 'POST') return { status: 405, headers: { allow: 'POST' } };
+  if (request.body.length > MAX_BODY_BYTES) return { status: 413 };
+  if (poll) {
+    const ask = await side.questions.next(session);
+    return ask ? json(200, ask) : { status: 204 };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(request.body);
+  } catch {
+    return { status: 400 };
+  }
+  const reply = parseSideAnswer(parsed);
+  if (!reply) return { status: 400 };
+  return { status: side.questions.answer(session, reply.id, reply.answer) ? 204 : 404 };
+}
+
 export interface McpHandlerOptions {
   /** Сессия по токену из `Authorization: Bearer`; токен неизвестен или отозван - `undefined`. */
   callerOf(token: string): number | undefined;
   backend: McpBackend;
   version: string;
+  /** Вопросы по выделенному: без них маршрутов /side нет. */
+  side?: { questions: SideQuestions; sessionOf(token: string): string | undefined };
 }
 
 /** Обработчик `ctx.os.serve.http`: один запрос - один ответ JSON, потока SSE нет. */
 export function mcpHandler(options: McpHandlerOptions): (request: ServeRequest) => Promise<ServeResponse> {
   return async (request) => {
-    if (request.path.split('?')[0] !== MCP_PATH) return { status: 404 };
+    const route = request.path.split('?')[0];
+    const side = route === SIDE_NEXT || route === SIDE_ANSWER ? options.side : undefined;
+    if (route !== MCP_PATH && !side) return { status: 404 };
     const token = /^Bearer (\S+)$/.exec(request.headers.authorization ?? '')?.[1];
+    if (side) return serveSide(side, route === SIDE_NEXT, request, token);
     const caller = token === undefined ? undefined : options.callerOf(token);
     if (caller === undefined) return { status: 401 };
     // Потока SSE сервер не держит: запросов клиенту он не шлёт, и GET по спецификации получает 405.

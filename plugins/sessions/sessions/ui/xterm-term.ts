@@ -41,7 +41,10 @@ export const xtermFactory: TermFactory = (hooks, init) => {
   term.parser.registerOscHandler(52, (data) => {
     const focused = document.hasFocus() && term.textarea !== undefined && document.activeElement === term.textarea;
     const text = osc52Allowed(focused, performance.now(), lastUserAt) ? osc52Text(data) : undefined;
-    if (text !== undefined) hooks.copy(text);
+    if (text !== undefined) {
+      hooks.programCopied?.(text);
+      hooks.copy(text);
+    }
     return true;
   });
   term.onData((data) => hooks.input(data));
@@ -63,6 +66,7 @@ export const xtermFactory: TermFactory = (hooks, init) => {
     paste: (text) => term.paste(text),
     reset: () => term.reset(),
     focus: () => term.focus(),
+    selection: () => term.getSelection(),
     fit: () => fit.fit(),
     setFontSize: (size) => void (term.options.fontSize = size),
     setTheme: (tokens) => void (term.options.theme = palette(tokens)),

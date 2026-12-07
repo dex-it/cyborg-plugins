@@ -36,7 +36,7 @@ describe('плагин sessions', () => {
     const installed = path.join(PLUGIN_DIR, '..', '..', '..', 'node_modules', '@xterm', 'xterm', 'css', 'xterm.css');
     if (existsSync(installed)) assert.equal(await readFile(path.join(PLUGIN_DIR, 'ui', 'xterm.css'), 'utf8'), await readFile(installed, 'utf8'), 'ui/xterm.css разошёлся с @xterm/xterm: обновите копию');
     const pkg = JSON.parse(await readFile(path.join(PLUGIN_DIR, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
-    assert.deepEqual(Object.keys(pkg.dependencies).toSorted(), ['@xterm/addon-fit', '@xterm/xterm']);
+    assert.deepEqual(Object.keys(pkg.dependencies).toSorted(), ['@xterm/addon-fit', '@xterm/xterm', 'dompurify', 'marked']);
   });
 
   it('манифест: версия контракта, потребляемые контракты, закреплённый запуск и запрет всех шести опасных флагов', () => {

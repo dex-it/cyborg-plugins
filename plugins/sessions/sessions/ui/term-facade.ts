@@ -14,6 +14,8 @@ export interface TermHooks {
   copy(text: string): void;
   /** Вставка из буфера обмена (Ctrl+Shift+V вне macOS). */
   pasteFromClipboard(): void;
+  /** Программа сама записала выделенное в буфер (OSC 52): так видно выделение, которое xterm не знает. */
+  programCopied?(text: string): void;
 }
 
 export interface TermFacade {
@@ -25,6 +27,8 @@ export interface TermFacade {
   /** Сбросить экран и историю. */
   reset(): void;
   focus(): void;
+  /** Выделенный в терминале текст; пусто - выделения нет. */
+  selection(): string;
   /** Подогнать число столбцов и строк под узел. */
   fit(): void;
   setFontSize(size: number): void;

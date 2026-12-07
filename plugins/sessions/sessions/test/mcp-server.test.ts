@@ -420,7 +420,7 @@ test('повод к делегированию и плагин Claude Code: си
   assert.ok(await exists(path.join(dir, 'hooks', 'lsp-reap.sh')));
   // Все ресурсы на месте без `.txt` и без бита исполнения: хук зовётся как `bash <файл>`.
   const files = (await textsUnder(dir)).map((f) => path.relative(dir, f.file)).sort();
-  assert.deepEqual(files, ['.claude-plugin/plugin.json', '.installed', 'hooks/hooks.json', 'hooks/lsp-reap.sh', 'skills/parallel-sessions/SKILL.md']);
+  assert.deepEqual(files, ['.claude-plugin/plugin.json', '.installed', 'hooks/hooks.json', 'hooks/lsp-reap.sh', 'mods/cyborg-ask/.claude-plugin/plugin.json', 'mods/cyborg-ask/hooks/ask.ts', 'mods/cyborg-ask/hooks/hooks.json', 'skills/parallel-sessions/SKILL.md']);
   r.clean();
 });
 
