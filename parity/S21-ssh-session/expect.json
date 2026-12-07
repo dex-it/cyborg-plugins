@@ -7,9 +7,14 @@
     ]
   },
   "инструменты на хосте": [
+    "add_button",
+    "disable_button",
+    "list_buttons",
     "list_sessions",
     "report_done",
-    "send_to_session"
+    "send_to_session",
+    "suggest_actions",
+    "update_button"
   ],
   "токен сессии вне mcp.json": false,
   "обрыв": {

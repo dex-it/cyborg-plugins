@@ -331,3 +331,14 @@ test('запрос разрешения между вставкой и Enter с�
   await assert.rejects(pending, /Enter не отправлен/);
   assert.deepEqual(r.writes.get('s1'), ['\x1b[200~x\x1b[201~']);
 });
+
+test('SessionManager: у удалённой вкладки spawn_agent есть parent, но разговоры в onChild не идут - их ведёт удалённая часть', async () => {
+  const r = rig();
+  r.open('s1', 'Claude Code 1');
+  r.delegation.setRemote('s2', { host: 'dev1', sid: A });
+  const agent = r.open('s2', 'Claude Code на SSH-хосте 2', ['/a'], r.delegation.lineageOf('s1'));
+  r.feed(agent, { type: 'session', resumeId: B });
+  await sleep(10);
+  assert.equal(peerOf(r, 1, 2)?.parent, 1);
+  assert.deepEqual([...(await r.children.all())], []);
+});

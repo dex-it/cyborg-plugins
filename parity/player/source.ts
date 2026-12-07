@@ -20,14 +20,19 @@ export interface FromSource {
   claude: Record<string, ClaudeLaunch>;
   input: Record<string, string>;
   events: Record<string, Record<string, string[]>>;
-  cli: { gh: string[]; jira: string[] };
+  cli: { gh: string[]; jira: string[]; plugin?: string[] };
   opened: string[];
   notifications: string[];
+  /** Каналы окна расширений и кнопок модели: аргументы и ответы по порядку; поля нет, если их не было. */
+  channels?: Record<string, unknown[]>;
   /** Пробы окна, кроме обрезанных записью (длинная строка - начало и сумма). */
   views: Record<string, unknown>;
 }
 
 const SUGGEST_END = 'В тексте ответа комментарий не упоминай.';
+/** Каналы, у которых сверяются сами данные: вызовы окна (аргументы и ответ) и толчки окну (первый аргумент). */
+export const INVOKED = ['extensions:load', 'extensions:usage', 'extensions:act', 'hubs:list', 'hubs:change', 'hubs:fetch'];
+const PUSHED = ['menu:extensions', 'session:suggest'];
 const truncated = (value: unknown): boolean => JSON.stringify(value).includes('…[');
 // Невидимые метки направления письма из окна ai-cyborg (подпись дерева с путём) строкой вида не являются.
 const visible = (value: unknown): unknown => (typeof value === 'string' ? value.replaceAll('\u200e', '') : value);
@@ -70,5 +75,10 @@ export function fromSource(source: Source): FromSource {
   for (const _ of calls('os Notification.close')) out.notifications.push('close');
 
   for (const [name, value] of Object.entries(source.expect?.probes ?? {})) if (!truncated(value)) out.views[name] = visible(value);
+  if (programs.plugin) out.cli.plugin = programs.plugin;
+  const channels: Record<string, unknown[]> = {};
+  for (const channel of INVOKED) if (contracts[`invoke ${channel}`]) channels[channel] = calls(`invoke ${channel}`).map((c) => ({ args: c.args, result: c.result }));
+  for (const channel of PUSHED) if (contracts[`event ${channel}`]) channels[channel] = calls(`event ${channel}`).map((c) => c.args?.[0]);
+  if (Object.keys(channels).length > 0) out.channels = channels;
   return out;
 }
