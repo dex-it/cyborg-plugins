@@ -178,7 +178,7 @@ describe('launch спящей сессии', () => {
 describe('facts и history', () => {
   it('facts: ssh найден - версия из OpenSSH_x.y; не найден - found: false; возможности: resume, history, events', async () => {
     const f = fakeFile();
-    assert.deepEqual(await agentWith(f.ssh).facts(), { id: 'claude-code-ssh', title: 'Claude Code на SSH-хосте', found: true, version: '9.6', capabilities: { resume: true, history: true, events: true } });
+    assert.deepEqual(await agentWith(f.ssh).facts(), { id: 'claude-code-ssh', title: 'Claude Code на SSH-хосте', found: true, version: '9.6', capabilities: { resume: true, history: true, events: true, input: true } });
     const missing = await agentWith(f.ssh, { sshVersion: async () => undefined }).facts();
     assert.equal(missing.found, false);
     assert.equal('version' in missing, false);
@@ -258,5 +258,74 @@ describe('launch: длинный домашний каталог на хосте
     assert.deepEqual(r.adopted, []);
     assert.equal(r.warnings.length, 2);
     assert.match(r.warnings.join('\n'), /без MCP[\s\S]*без голоса/);
+  });
+});
+
+// Перенос «SessionManager.say: удалённой - только после конца хода и тишины outboxDelayMs» ai-cyborg 0406ec7: правило удалённой держит признак ввода поставщика.
+describe('acceptsInput: удалённой пишут только между ходами и после тишины хуков', () => {
+  const QUIET = 120;
+  const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+  async function listening() {
+    const f = fakeFile();
+    const agent = agentWith(f.ssh, { host: sleepingHost, quietMs: QUIET });
+    await agent.launch({ sessionId: 'tab', cwd: '/l', resumeId: SID });
+    const seen: boolean[] = [];
+    const input = agent.onInput?.('tab', (accepts) => seen.push(accepts));
+    const sub = agent.watch('tab', () => undefined);
+    const push = (event: object): void => f.append(line(event));
+    const accepts = (): Promise<boolean> => agent.acceptsInput?.('tab') as Promise<boolean>;
+    const opens = (): Promise<void> => until('ввод принимается', () => seen.at(-1) === true);
+    return { f, agent, push, accepts, opens, seen, dispose: () => (input?.dispose(), sub.dispose()) };
+  }
+
+  it('ход не кончен - нет, и без вызовов инструментов; конец хода с фоновыми задачами - да после тишины, события фонового субагента её переносят', async () => {
+    const t = await listening();
+    assert.equal(await t.accepts(), false, 'сессия ещё не дала ни одного хука');
+    t.push({ hook_event_name: 'SessionStart' });
+    t.push({ hook_event_name: 'UserPromptSubmit' });
+    t.push({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 't1' });
+    t.push({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 't1' });
+    await pause(QUIET * 2);
+    assert.equal(await t.accepts(), false, 'ход не кончен');
+    t.push({ hook_event_name: 'Stop', background_tasks: [{ id: 'b1' }] });
+    for (let i = 0; i < 4; i++) {
+      await pause(QUIET / 2);
+      t.push({ hook_event_name: 'PostToolUse', tool_name: 'Bash', agent_id: 'a1' });
+      assert.equal(await t.accepts(), false, 'фоновый субагент шлёт события');
+    }
+    assert.deepEqual(t.seen, [false]);
+    await t.opens();
+    assert.equal(await t.accepts(), true, 'пауза до фоновой задачи');
+    t.push({ hook_event_name: 'PostToolUse', tool_name: 'Read' });
+    assert.equal(await t.accepts(), false, 'модель проснулась - снова ход; ответ по только что прочитанному');
+    t.push({ hook_event_name: 'Stop', session_crons: [{ id: 'c' }] });
+    await t.opens();
+    t.dispose();
+  });
+
+  it('открытый вызов фонового субагента и запрос разрешения держат ввод и после тишины; без связи с хостом - нет', async () => {
+    const t = await listening();
+    t.push({ hook_event_name: 'SessionStart' });
+    await t.opens();
+    t.push({ hook_event_name: 'Stop', background_tasks: [{ id: 'b1' }] });
+    t.push({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'bg', agent_id: 'a1' });
+    await pause(QUIET * 3);
+    assert.equal(await t.accepts(), false, 'диалог разрешения субагента мог открыться, а уведомление - не дойти');
+    t.push({ hook_event_name: 'SubagentStop', agent_id: 'a1' });
+    await t.opens();
+    t.push({ hook_event_name: 'Notification', notification_type: 'permission_prompt' });
+    await pause(QUIET * 3);
+    assert.equal(await t.accepts(), false);
+    t.push({ hook_event_name: 'Stop' });
+    await t.opens();
+    t.f.fail.on = true;
+    assert.equal(await t.accepts(), false);
+    t.f.fail.on = false;
+    await t.opens();
+    await t.agent.ended('tab', { code: 0 });
+    assert.equal(t.seen.at(-1), false);
+    assert.equal(await t.accepts(), false);
+    t.dispose();
   });
 });

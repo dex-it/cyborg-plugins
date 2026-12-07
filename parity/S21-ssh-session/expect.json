@@ -9,7 +9,8 @@
   "инструменты на хосте": [
     "list_sessions",
     "report_done",
-    "send_to_session"
+    "send_to_session",
+    "set_task"
   ],
   "токен сессии вне mcp.json": false,
   "обрыв": {
