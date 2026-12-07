@@ -1,0 +1,55 @@
+{
+  "claude": {
+    "CC1": {
+      "resume": null,
+      "start": null,
+      "addDirs": [],
+      "isolation": true,
+      "suggest": true
+    }
+  },
+  "input": {
+    "CC1": "suggest\rотправь это\rвставь это"
+  },
+  "events": {},
+  "opened": [],
+  "notifications": [],
+  "views": {
+    "кнопки": [
+      "Сливай",
+      "Сделай PR",
+      "Мердж",
+      "Приберись",
+      "✦ Отправь",
+      "✦ Вставь"
+    ],
+    "кнопки после": [
+      "Сливай",
+      "Сделай PR",
+      "Мердж",
+      "Приберись",
+      "✦ Отправь",
+      "✦ Вставь"
+    ]
+  },
+  "channels": {
+    "session:suggest": [
+      {
+        "id": 1,
+        "buttons": [
+          {
+            "label": "Отправь",
+            "text": "отправь это",
+            "submit": true
+          },
+          {
+            "label": "Вставь",
+            "text": "вставь это",
+            "submit": false
+          }
+        ]
+      }
+    ]
+  },
+  "journal": []
+}
