@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "properties": {
+    "idleSeconds": { "type": "integer", "minimum": 0, "maximum": 86400 },
+    "onScreenLock": { "type": "boolean" },
+    "onResume": { "type": "boolean" }
+  },
+  "additionalProperties": false
+}

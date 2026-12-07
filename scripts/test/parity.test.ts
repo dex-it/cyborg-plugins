@@ -186,7 +186,7 @@ describe('матрица паритета самого репозитория', 
     const m = loadMatrix(REPO_ROOT, []);
     assert.ok(m);
     const owners = new Set(m.rows.map((r) => r.owner));
-    const standalone = new Set(['agent-shell', 'pin-lock', 'trackers-http']);
+    const standalone = new Set(['trackers-http']);
     for (const id of catalog.categories.flatMap((c) => c.planned.map((p) => p.id))) {
       if (!standalone.has(id)) assert.ok(owners.has(id), `у плагина ${id} нет ни одной строки матрицы`);
     }
