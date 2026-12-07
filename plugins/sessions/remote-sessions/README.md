@@ -47,13 +47,14 @@ needs: [ssh, git, claude]
 
 ## Контракты и команды
 
-Плагин отдаёт `cyborg.agent` 1.0 (`capabilities`: `resume`, `history`, `events`) и `cyborg.project-settings` 1.0 (секция `ssh`, поле `hosts`); `cyborg.projects`, `cyborg.sessions` 1.3 (`adoptRemote`) и `cyborg.env` (управляемое окружение, плагин `managed-env`) берёт, если они есть (`optional`).
+Плагин отдаёт `cyborg.agent` 1.2 (`capabilities`: `resume`, `history`, `events`, `input`) и `cyborg.project-settings` 1.0 (секция `ssh`, поле `hosts`); `cyborg.projects`, `cyborg.sessions` 1.3 (`adoptRemote`) и `cyborg.env` (управляемое окружение, плагин `managed-env`) берёт, если они есть (`optional`).
 
 | Член `cyborg.agent` | Что делает |
 |---|---|
 | `facts` | Находит `ssh` (`ssh -V`), отдаёт версию |
 | `launch` | С `resumeId` - идентификатором сессии на хосте (UUID: он проходит проверку `sessions`): находит хост сессии (запомненный в `state` или опросом хостов проектов), проверяет его, будит спящую сессию, отдаёт запуск `ssh -tt ... attach`. Без `resumeId` или с чужой формой - запуск, который печатает причину и выходит кодом 2 (сессию создаёт команда `remote-sessions.create`, терминал открывается по её `resumeId`) |
 | `watch` | События хуков claude с хоста опросом: `cwd`, `session` (его `resumeId` - тот же идентификатор: демон запускает claude с `--session-id`), `activity`, `prompt`, `turnEnd`, `waiting`. Подхваченная живая сессия читается с конца файла: прошлое уже показано |
+| `acceptsInput`, `onInput` | Ввод - только между ходами (в том числе в паузе до фоновой задачи), без вопроса и открытого вызова инструмента и после 2 секунд тишины хуков: события идут по `ssh` с задержкой. Считается по строкам, которые читает `watch`; без подписки на события, без связи и у подхваченной сессии до первого хука - `false` |
 | `ended` | Код 127 - `notFound`; обрыв `ssh` (255) сбоем агента не считается: сессия на хосте жива |
 | `history` | Спящие и живые (не занятые другим окном) сессии проекта каталога на его хостах: `sessions` продолжает сессию только из `history`, подхват живой - тоже продолжение; живые помечены «работает:». Недоступный хост не держит ответ дольше 8 секунд. Команда `history:remote` отдаёт только спящих, как в ai-cyborg |
 
@@ -62,7 +63,7 @@ needs: [ssh, git, claude]
 | Канал | Команда | Кому открыта |
 |---|---|---|
 | `remote:create` | `remote-sessions.create <проект> {host, repo, branch}` | плагинам |
-| (spawn_agent) | `remote-sessions.create-task <проект> {host, repo, branch, prompt, keep?, limits?, spawnedBy?}` | плагинам |
+| (spawn_agent) | `remote-sessions.create-task <проект> {host, repo, branch, prompt, keep?, limits?, spawnedBy?, model?, effort?}` | плагинам |
 | (spawn_agent, хосты проекта) | `remote-sessions.hosts <проект>`, `remote-sessions.prepare <проект> <хост> <limits>` (хост в порядке и под пределом числа сессий) | плагинам |
 | (report_done) | `remote-sessions.report <resumeId>` - итог круга отмечен на хосте | плагинам |
 | `remote:discover` | `remote-sessions.discover <проект>` | плагинам |

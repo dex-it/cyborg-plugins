@@ -6,7 +6,7 @@
     "cyborg": "^1"
   },
   "provides": {
-    "cyborg.agent": "1.0",
+    "cyborg.agent": "1.2",
     "cyborg.project-settings": "1.0"
   },
   "optional": {

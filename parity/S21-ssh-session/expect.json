@@ -13,6 +13,7 @@
     "list_sessions",
     "report_done",
     "send_to_session",
+    "set_task",
     "suggest_actions",
     "update_button"
   ],

@@ -73,6 +73,7 @@ export function nodeFs(log: string[] = []): OsFs {
       return { text: part.toString('utf8'), bytes: part.length, size: buf.length };
     },
     readDataUrl: unsupported('readDataUrl'),
+    trash: unsupported('trash'),
     watch: unsupported('watch'),
     writeText: unsupported('writeText'),
     mkdir: unsupported('mkdir'),

@@ -274,7 +274,7 @@ const plugin: PluginModule = {
       },
       log: (message, level) => ctx.log(message, level),
     });
-    ctx.subscriptions.add(ctx.contracts.provide('cyborg.agent', '1.0', agent));
+    ctx.subscriptions.add(ctx.contracts.provide('cyborg.agent', '1.2', agent));
 
     // cyborg.project-settings: секция «Удалённые хосты (SSH)» формы свойств проекта.
     const listeners = new Set<(projectId: string) => void>();
