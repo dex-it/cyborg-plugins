@@ -101,9 +101,9 @@ describe('удаление истории (FR-8003, FR-8005): запись то�
     ]);
   });
 
-  it('право записи плагина - только ~/.claude/projects; другой плагин без права записи в каталог проекта команду не вызовет', async () => {
-    assert.deepEqual(manifest.permissions['fs.write'], ['~/.claude/projects']);
-    assert.deepEqual(manifest.permissions['fs.read'], ['~/.claude/projects', 'workspace']);
+  it('право записи плагина - только ~/.claude/projects и глобальный CLAUDE.md; другой плагин без права записи в каталог проекта команду не вызовет', async () => {
+    assert.deepEqual(manifest.permissions['fs.write'], ['~/.claude/projects', '~/.claude/CLAUDE.md']);
+    assert.deepEqual(manifest.permissions['fs.read'], ['~/.claude/projects', '~/.claude/CLAUDE.md', 'workspace']);
     await using r = await rig();
     const cwd = '/w/repo';
     const file = r.journal(cwd, ID_A, session());

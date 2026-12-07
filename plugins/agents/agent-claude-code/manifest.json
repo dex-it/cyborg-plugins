@@ -4,11 +4,20 @@
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
   "provides": { "cyborg.agent": "1.0" },
+  "optional": { "cyborg.editor": "^1" },
   "commands": {
     "agent-claude-code.history.list": { "args": ["string"], "callers": "plugins", "guard": { "fs.read": 0 } },
     "agent-claude-code.history.delete": { "args": ["string", "array"], "callers": "plugins", "guard": { "fs.write": 0 } },
     "agent-claude-code.builtins.list": { "callers": "plugins" },
-    "agent-claude-code.builtins.set": { "args": ["string", "boolean"], "callers": "plugins" }
+    "agent-claude-code.builtins.set": { "args": ["string", "boolean"], "callers": "plugins" },
+    "agent-claude-code.claude-md.edit": {},
+    "agent-claude-code.claude-md.open": {}
+  },
+  "contributes": {
+    "menus": [
+      { "id": "claude-md", "menu": "workspace", "title": "Глобальный CLAUDE.md…", "command": "agent-claude-code.claude-md.edit", "order": 130 },
+      { "id": "claude-md-system", "menu": "workspace", "title": "Открыть CLAUDE.md в системе", "command": "agent-claude-code.claude-md.open", "order": 131 }
+    ]
   },
   "permissions": {
     "process": [
@@ -18,8 +27,10 @@
         "deny": ["--dangerously-skip-permissions"]
       }
     ],
-    "fs.read": ["~/.claude/projects", "workspace"],
-    "fs.write": ["~/.claude/projects"],
+    "fs.read": ["~/.claude/projects", "~/.claude/CLAUDE.md", "workspace"],
+    "fs.write": ["~/.claude/projects", "~/.claude/CLAUDE.md"],
+    "shell": ["~/.claude/CLAUDE.md"],
+    "env": ["CLAUDE_CONFIG_DIR"],
     "launch": [
       {
         "program": "$SHELL",

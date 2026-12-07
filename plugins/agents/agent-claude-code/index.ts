@@ -1,6 +1,7 @@
 import type { Agent, Disposable, PluginModule } from '@cyborg-harness/contracts';
 import { claudeArgs, LAUNCH_SCRIPT, mcpConfig, SESSION_ID } from './args.ts';
 import { builtinPlugins } from './builtin.ts';
+import { registerClaudeMd } from './claude-md.ts';
 import { deleteSessions, listHistory, resumeCwd } from './history.ts';
 import { hookSettings, STOP_QUIET_MS, translate, waitAfterStop, type HookEvent } from './hooks.ts';
 
@@ -225,6 +226,7 @@ const plugin: PluginModule = {
     // Встроенные моды сессий: окно «Расширения» (T-39) показывает и переключает их этими командами, файлы плагина не читая.
     ctx.commands.register('agent-claude-code.builtins.list', () => builtins.list());
     ctx.commands.register('agent-claude-code.builtins.set', (name, enabled) => builtins.set(name, enabled));
+    registerClaudeMd(ctx);
     return undefined;
   },
 };
