@@ -41,7 +41,8 @@ describe('вопрос по выделенному в терминале', () =>
   it('сессия получает мод cyborg-ask отдельным плагином Claude Code', async () => {
     await using r = await rig();
     await r.run('sessions.create', { cwd: r.repoA, addDirs: [] });
-    const dirs = r.last().args.filter((a) => a.startsWith('--plugin-dir=')).map((a) => a.slice('--plugin-dir='.length));
+    // Свои каталоги `sessions`, а не мод агента `cyborg-limits`.
+    const dirs = r.last().args.filter((a) => a.startsWith('--plugin-dir=') && !a.includes('/agent-claude-code/')).map((a) => a.slice('--plugin-dir='.length));
     assert.equal(dirs.length, 2);
     assert.equal(dirs[1], `${dirs[0] ?? ''}/mods/cyborg-ask`);
     const manifest = JSON.parse(await readFile(path.join(dirs[1] ?? '', '.claude-plugin', 'plugin.json'), 'utf8')) as { name: string };
