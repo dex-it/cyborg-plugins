@@ -201,11 +201,15 @@ async function editors(variant: Variant, seed: string, shot: string | undefined)
     await settled(app);
     const viewer = await app.frame('кадр просмотра', app.viewUrl('viewer'));
     await sleep(1000);
-    const shown = "(() => { const e = document.querySelector('.monaco-editor'); return e !== null && e.textContent.includes('changed') && getComputedStyle(e.querySelector('.view-lines')).position === 'absolute'; })()";
+    // Изменённый файл показан сравнением: редакторов в нём два, рабочий текст - в одном из них.
+    const shown = "[...document.querySelectorAll('.monaco-editor')].some((e) => e.textContent.includes('changed') && getComputedStyle(e.querySelector('.view-lines')).position === 'absolute')";
     const out: Run = {};
     let t0 = Date.now();
     await until('щелчок по файлу', () => tree.evaluate<boolean>("(() => { const row = [...document.querySelectorAll('[role=treeitem]')].find((r) => r.textContent.includes('a.txt')); if (!row) return false; row.click(); return true; })()"));
-    await until('файл в редакторе', () => viewer.evaluate<boolean>(shown));
+    await until('файл в редакторе', () => viewer.evaluate<boolean>(shown), 20_000).catch(async (error: unknown) => {
+      console.error(await viewer.evaluate<string>("document.body.innerHTML.slice(0, 3000)"));
+      throw error;
+    });
     out['open.first-file'] = Date.now() - t0;
     await sleep(500);
     if (shot !== undefined) {

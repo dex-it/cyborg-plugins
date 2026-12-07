@@ -10,8 +10,8 @@ permissions:
 
 env:
   # имя=ревизия; HEAD - то, что запушено. `@groups` в VARIANTS - тот же dist с одной группой рендера.
-  REFS: before=f88495a27da264c8cf964d8f3ff9a38b7f518deb viewer=a508fb7
-  VARIANTS: before=before viewer=viewer viewer-groups=viewer@groups
+  REFS: before=f88495a27da264c8cf964d8f3ff9a38b7f518deb viewer=a508fb7 ext=c64cc0a
+  VARIANTS: before=before viewer=viewer ext=ext ext-groups=ext@groups
 
 jobs:
   probe:
@@ -56,6 +56,7 @@ jobs:
             mv .harness-app/harness-app/dist variants/$name/dist
           done
       - name: замер
+        shell: bash
         run: |
           args=()
           for v in $VARIANTS; do
