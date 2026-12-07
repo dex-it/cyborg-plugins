@@ -1,0 +1,10 @@
+{
+  "$schema": "../../../node_modules/@cyborg-harness/contracts/manifest.schema.json",
+  "id": "agent-shell",
+  "version": "1.0.0",
+  "engines": { "cyborg": "^1" },
+  "provides": { "cyborg.agent": "1.0" },
+  "permissions": {
+    "launch": [{ "program": "$SHELL", "args": ["-i", "-l"] }]
+  }
+}

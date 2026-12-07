@@ -54,7 +54,7 @@ const cli = ((): string | undefined => {
 })();
 const skip = (!core || !delivery || !testing || !cli) && 'нет ядра: npm run harness:link';
 
-const OWN = ['remote-sessions', 'project-passport', 'next-actions', 'claude-extensions', 'command-buttons'];
+const OWN = ['remote-sessions', 'project-passport', 'next-actions', 'claude-extensions', 'command-buttons', 'managed-env'];
 const BASE = ['projects', 'agent-claude-code', 'sessions', 'session-isolation', 'session-notifications', 'files', 'viewer', 'git', 'search', 'trackers'];
 const MEMBERS = [...BASE, ...OWN];
 // Записи, с которыми плагин не работает или работает не так, как заявлен; тот же список у дымовой проверки окна приложения.
@@ -64,7 +64,7 @@ describe('бандл ai-cyborg: состав, полнота и однознач
   const { catalog, bundles } = checkRepo(REPO_ROOT);
   const bundle = bundles.bundles.find((b) => b.id === 'ai-cyborg');
 
-  it('бандл есть, версия 1.0.0, расширяет task-trackers, всего пятнадцать плагинов', () => {
+  it('бандл есть, версия 1.0.0, расширяет task-trackers, всего шестнадцать плагинов', () => {
     assert.ok(bundle, 'нет bundles/ai-cyborg.json');
     assert.equal(bundle.version, '1.0.0');
     assert.deepEqual(bundle.extends, ['task-trackers']);
@@ -72,7 +72,7 @@ describe('бандл ai-cyborg: состав, полнота и однознач
     const resolved: Problem[] = [];
     const ids = resolveBundle('ai-cyborg', bundles.bundles, resolved);
     assert.deepEqual(resolved, []);
-    assert.equal(ids.length, 15);
+    assert.equal(ids.length, 16);
     assert.deepEqual([...ids].sort(), [...MEMBERS].sort());
   });
 
@@ -96,7 +96,7 @@ describe('бандл ai-cyborg: состав, полнота и однознач
 });
 
 describe('бандл ai-cyborg: сборка и поставка на настоящем ядре', { skip }, () => {
-  it('собирается с архивом, ядро поднимает все пятнадцать плагинов без отказов, общие контракты собраны у всех поставщиков', { timeout: 240_000 }, async () => {
+  it('собирается с архивом, ядро поднимает все шестнадцать плагинов без отказов, общие контракты собраны у всех поставщиков', { timeout: 240_000 }, async () => {
     using box = toolbox();
     using repo = fixtureRepo({ files: { 'README.md': '# Фикстура\n' } });
     const dir0 = realpathSync(repo.dir);

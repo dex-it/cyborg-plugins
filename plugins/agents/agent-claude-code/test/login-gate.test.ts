@@ -68,6 +68,9 @@ describe('проверка входа в запуске плагина', () => {
     const consumer = read(path.join(PLUGIN_DIR, '..', '..', 'sessions', 'sessions', 'manifest.json')).permissions.pty.filter((rule) => rule.program === '$SHELL');
     const [provider] = manifest.permissions.launch as { args: string[] }[];
     assert.deepEqual(provider?.args, ['-lc', LAUNCH_SCRIPT, 'cyborg']);
-    assert.deepEqual(consumer.map((rule) => rule.args), [['-lc', LAUNCH_SCRIPT, 'cyborg']]);
+    // Второе правило с `$SHELL` - вкладка обычной оболочки: оно ровно то, что объявил `agent-shell`, других нет.
+    const [shell] = (JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, '..', 'agent-shell', 'manifest.json'), 'utf8')) as { permissions: { launch: { args: string[] }[] } }).permissions.launch;
+    assert.deepEqual(shell?.args, ['-i', '-l']);
+    assert.deepEqual(consumer.map((rule) => rule.args), [['-lc', LAUNCH_SCRIPT, 'cyborg'], shell?.args]);
   });
 });

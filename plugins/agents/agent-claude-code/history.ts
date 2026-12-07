@@ -5,6 +5,8 @@ const SESSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const EDGE_BYTES = 64 * 1024;
 const LIMIT = 50;
 const TITLE_MAX = 120;
+// Потребитель обрезает запрос сам: сюда идёт столько же, сколько в событие `prompt`.
+const PROMPT_BYTES = 2000;
 // Сессия, ушедшая в worktree (`EnterWorktree`: <repo>/.claude/worktrees/<имя>), пишет журнал в каталог проекта worktree: его имя -
 // projectDirName пути worktree, то есть каталог репозитория плюс `--claude-worktrees-<имя>`. Так изолируется каждая параллельная
 // сессия, и без этих каталогов история не видела бы именно такие сессии. Возобновляет их `claude --resume <id>` из каталога
@@ -161,6 +163,19 @@ export async function resumeCwd(fs: OsFs, root: string, repo: string, id: string
   } catch {
     return undefined;
   }
+}
+
+/** Название разговора (custom-title или ai-title) и первый набранный запрос одной сессии (команда `history.facts`, `list_sessions` плагина `sessions`). */
+export async function sessionFacts(fs: OsFs, root: string, cwd: unknown, id: unknown): Promise<{ title?: string; task?: string } | null> {
+  if (typeof cwd !== 'string' || cwd === '' || !isSessionId(id)) return null;
+  const dir = await journalDirOf(fs, root, cwd, id);
+  if (dir === undefined) return null;
+  const file = `${root}/${dir}/${id}.jsonl`;
+  const { size } = await fs.stat(file);
+  const head = await fs.readSlice(file, 0, EDGE_BYTES);
+  const tail = size > EDGE_BYTES ? await fs.readSlice(file, size - EDGE_BYTES, EDGE_BYTES) : { text: '' };
+  const { named, firstPrompt } = journalFacts(head.text, tail.text);
+  return { ...(named && { title: named }), ...(firstPrompt && { task: firstPrompt.slice(0, PROMPT_BYTES) }) };
 }
 
 export async function historyExists(fs: OsFs, root: string, cwd: string, id: string): Promise<boolean> {

@@ -6,7 +6,7 @@ import type { Launcher } from './launcher.ts';
 import { openablePath, webUrl } from './open-link.ts';
 import type { Registry } from './registry.ts';
 import { SessionFavorites } from './session-favorites.ts';
-import { composeTitle, returnTarget, type TabInfo, type TabState } from './tab-info.ts';
+import { composeTitle, returnTarget, type EnvMark, type TabInfo, type TabState } from './tab-info.ts';
 
 // Связь главной части с видами `main` («Сессии») и `history` («Сессии проекта»): команды, которые зовёт вид, и толчки по каналу.
 // Вид ничего не хранит: вкладки, состояние и метки у главной части, вид перечитывает их командой `sessions.tabs`, когда пришёл толчок.
@@ -65,7 +65,7 @@ export interface Bridge {
   closeTab(doc: string): Promise<void>;
 }
 
-export function createBridge(ctx: PluginContext, registry: Registry, launcher: Launcher): Bridge {
+export function createBridge(ctx: PluginContext, registry: Registry, launcher: Launcher, envMark: (sessionId: string) => EnvMark | undefined = () => undefined): Bridge {
   const channel = ctx.views.channel('main');
   const post = (message: MainMessage): void => void channel.post(message).catch(() => undefined);
   const runtime = new Map<string, Runtime>();
@@ -121,6 +121,7 @@ export function createBridge(ctx: PluginContext, registry: Registry, launcher: L
       const r = stateOf(tab.sessionId);
       const state: TabState = tab.handle ? r.state : 'exited';
       const parent = typeof data.parent === 'string' ? registry.get(data.parent)?.doc : undefined;
+      const env = envMark(tab.sessionId);
       return {
         doc: doc.id,
         sessionId: tab.sessionId,
@@ -133,6 +134,7 @@ export function createBridge(ctx: PluginContext, registry: Registry, launcher: L
         ...(state === 'waiting' && r.reason !== undefined && { reason: r.reason }),
         labels,
         previous: false,
+        ...(env && { env }),
       };
     });
   }

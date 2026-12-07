@@ -12,9 +12,5 @@
     "cyborg.tree-decoration": {"members": ["marks", "onChange"]}
   },
   "plugins": {
-    "managed-env": {"provides": {"cyborg.env": "1.0"}},
-    "agent-shell": {"provides": {"cyborg.agent": "1.0"}},
-    "trackers-http": {"provides": {"cyborg.project-settings": "1.0"}, "requires": {"cyborg.projects": "^1", "cyborg.sessions": "^1"}},
-    "pin-lock": {}
   }
 }
