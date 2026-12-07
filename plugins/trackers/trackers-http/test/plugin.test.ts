@@ -19,11 +19,11 @@ function consumer(seen: { ctx?: PluginContext }): InlinePlugin {
 }
 
 /** Ядро с подставным GitLab; хаб назван человеком в слое пользователя. */
-async function setup(hubs: (port: number) => unknown[], layer: 'user' | 'workspace' = 'user') {
+async function setup(hubs: (port: number) => unknown[]) {
   const fake = await fakeGitlab();
   const secrets = memorySecrets();
   const seen: { ctx?: PluginContext } = {};
-  const { store } = memoryStore({ [layer]: { 'trackers-http': { $version: 1, hubs: hubs(fake.port) } } });
+  const { store } = memoryStore({ user: { 'trackers-http': { $version: 1, hubs: hubs(fake.port) } } });
   const kernel = await startKernel({ plugins: [home, consumer(seen)], config: store, os: { secrets } });
   await kernel.waitForJournal({ kind: 'activated', pluginId: 'consumer' });
   const provider = seen.ctx?.contracts.get('trackers-http.provider', 1);
@@ -63,7 +63,7 @@ describe('плагин trackers-http', () => {
     assert.ok(!JSON.stringify([hubs, listing]).includes(TOKEN));
   });
 
-  it('токен, заданный для https, не уходит открытым текстом: ни по просьбе плагина, ни по адресу из файла воркспейса', async () => {
+  it('токен, заданный для https, не уходит открытым текстом: запрос плагина-потребителя по http отвергается до сети', async () => {
     await using r = await setup((port) => [`127.0.0.1:${String(port)}`]);
     const host = `127.0.0.1:${String(r.fake.port)}`;
     await r.kernel.run('trackers-http.set-token', `https://${host}`, TOKEN);
