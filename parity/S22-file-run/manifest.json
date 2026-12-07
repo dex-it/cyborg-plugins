@@ -3,11 +3,8 @@
   "id": "S22",
   "title": "Запуск файла",
   "about": "Предупреждение при первом запуске, запоминание одобрения, подмена файла",
-  "status": "deferred",
+  "status": "played",
   "baseline": "new",
   "claudeCode": "2.1.314",
-  "requirements": "FR-18001..FR-18007",
-  "waits": [
-    "вторую порцию V-03"
-  ]
+  "requirements": "FR-18001..FR-18007"
 }

@@ -3,15 +3,12 @@
   "id": "S17",
   "title": "Перезагрузка окна",
   "about": "У Cyborg базы нет (поведение не снято): запись - ожидаемое поведение ядра по SAD (строка «Перезагрузка окна - не закрытие») и 5.3. Проигрывается пилотом на ядре, не на e4beb72.",
-  "status": "deferred",
+  "status": "played",
   "baseline": "new",
   "claudeCode": "2.1.314",
   "source": {
     "commit": "6fd308f",
     "file": "test/parity/S17-window-reload.json",
     "recordedOn": "нет"
-  },
-  "waits": [
-    "вторую порцию V-03"
-  ]
+  }
 }

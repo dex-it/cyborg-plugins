@@ -14,7 +14,9 @@ export interface Spawned {
   readonly writes: string[];
   output: string;
   exitCode: number | undefined;
-  /** Оборвать процесс со всей его группой, как обрыв связи или смерть программы. */
+  /** Подтолкнуть программу мимо окна: что она выведет, пока вида нет. В `writes` не попадает. */
+  feed(data: string): void;
+  /** Оборвать связь: процесс со всей группой убит, код выхода 255, как у `ssh` без связи. */
   cut(): void;
 }
 
@@ -43,7 +45,8 @@ export function pipePty(): PipePty {
       const exits = new Set<(e: { exitCode: number }) => void>();
       // Вывод до подписки ядра не теряется.
       let early = '';
-      const entry: Spawned = { file, args, cwd: options.cwd, env: options.env, pid, writes: [], output: '', exitCode: undefined, cut: () => signal(pid, 'SIGKILL') };
+      let lost = false;
+      const entry: Spawned = { file, args, cwd: options.cwd, env: options.env, pid, writes: [], output: '', exitCode: undefined, cut: () => ((lost = true), signal(pid, 'SIGKILL')), feed: (data_) => void child.stdin.write(data_) };
       procs.push(entry);
       const take = (chunk: string): void => {
         entry.output += chunk;
@@ -58,7 +61,7 @@ export function pipePty(): PipePty {
       closing.push(
         new Promise<void>((resolve) =>
           child.on('close', (code) => {
-            entry.exitCode = code ?? 129;
+            entry.exitCode = lost ? 255 : (code ?? 129);
             for (const l of exits) l({ exitCode: entry.exitCode });
             resolve();
           }),

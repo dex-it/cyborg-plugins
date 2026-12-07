@@ -66,6 +66,12 @@ export class Term implements TermFacade {
 // eslint-disable-next-line no-control-regex
 export const plain = (text: string): string => text.replace(/\r/g, '').replace(/\x1b\[[0-9;?]*[A-Za-z~]/g, '');
 
+export interface ProjectsSeed {
+  projects: { id: string; name: string; description: string; repos: string[] }[];
+  lastProjectId: string;
+  settings?: Record<string, unknown>;
+}
+
 export interface Mounted {
   readonly root: HTMLElement;
   readonly ctx: UiContext;
@@ -139,14 +145,16 @@ export class World {
   pty: PipePty = pipePty();
   kernel!: Kernel;
   focused = true;
-  /** Вызовы программ до запуска сценария в наблюдение не входят. */
-  private logged = { gh: 0, jira: 0 };
+  /** Вызовы программ, сделанные подготовкой проектов, в наблюдение не входят: номера строк журнала. */
+  private readonly prepared = { gh: new Set<number>(), jira: new Set<number>() };
 
   private readonly delivery: Delivery;
   private readonly options: WorldOptions;
   private readonly bin: string;
-  private readonly config: MemoryStore;
-  private readonly state: MemoryStore;
+  /** Связка ключей ОС переживает перезапуск приложения. */
+  private readonly secrets = memorySecrets();
+  private config: MemoryStore;
+  private state: MemoryStore;
   private readonly listeners = new Set<{ plugin: string; view: string; fn: (message: unknown) => void }>();
   private readonly mounted = new Set<Mounted>();
   private loaded = false;
@@ -174,14 +182,7 @@ export class World {
     try {
       world.makeRepo();
       world.makePrograms();
-      // Проекты заданы до запуска приложения, как в мире записей: первый запуск их сохраняет, сценарий идёт на втором.
-      await world.start();
-      await world.kernel.run('projects.pick-dir');
-      await world.saveProjects();
-      await world.settle(0);
-      await world.stop();
-      world.logged = { gh: world.box.log('gh').length, jira: world.box.log('jira').length };
-      await world.start();
+      await world.seed(world.defaultProjects(), world.options.workspace ?? 'workspace');
       return world;
     } catch (error) {
       await world.dispose();
@@ -265,7 +266,7 @@ export class World {
         home: this.home,
         env: { PATH: `${this.bin}${path.delimiter}${this.box.env.PATH ?? ''}`, HOME: this.home, SHELL: path.join(this.box.bin, 'shell'), DISPLAY: ':0' },
         pty: this.pty,
-        secrets: memorySecrets(),
+        secrets: this.secrets,
         notify: (title, body) => {
           this.notifications.push(`show «${title}» «${body ?? ''}»`);
           return { close: () => void this.notifications.push('close') };
@@ -284,15 +285,52 @@ export class World {
   }
 
   /** Проекты мира записей: Smoke с GitHub и Jira, Bare без источников. */
-  private async saveProjects(): Promise<void> {
-    await this.kernel.run('projects.save', {
+  private defaultProjects(): ProjectsSeed {
+    return {
       projects: [
         { id: 'p1', name: 'Smoke', description: '', repos: [this.repo] },
         { id: 'p2', name: 'Bare', description: '', repos: [this.repo] },
       ],
       lastProjectId: 'p1',
       settings: { p1: { trackers: { github: true, gitlab: false, jira: true, jiraProjects: [] } }, p2: { trackers: { github: false, gitlab: false } } },
-    });
+    };
+  }
+
+  /** Проекты заданы до запуска приложения, как в мире записей: первый запуск их сохраняет, сценарий идёт на втором. */
+  private async seed(projects: ProjectsSeed, workspace: string): Promise<void> {
+    const from = { gh: this.box.log('gh').length, jira: this.box.log('jira').length };
+    await this.start(workspace);
+    await this.kernel.run('projects.pick-dir');
+    await this.kernel.run('projects.save', projects);
+    await this.settle(0);
+    await this.stop();
+    for (const program of ['gh', 'jira'] as const) for (let i = from[program]; i < this.box.log(program).length; i++) this.prepared[program].add(i);
+    await this.start(workspace);
+  }
+
+  /** Другой воркспейс в том же приложении: свои настройки, состояние и проекты. */
+  async openWorkspace(workspace: string, projects: ProjectsSeed): Promise<void> {
+    await this.stop();
+    this.config = memoryStore();
+    this.state = memoryStore();
+    await this.seed(projects, workspace);
+  }
+
+  /** Убивает процесс-хост плагина, как его падение. */
+  crashHost(pluginId: string): void {
+    const host = this.kernel.hostOf(pluginId);
+    assert.ok(host, `у ${pluginId} нет хоста`);
+    const line = execFileSync('ps', ['-ax', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' })
+      .split('\n')
+      .map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l))
+      .find((m) => m && Number(m[2]) === process.pid && m[3]?.split(' ').includes(host));
+    assert.ok(line, `не нашли процесс хоста ${host}`);
+    process.kill(Number(line[1]), 'SIGKILL');
+  }
+
+  /** Пункт меню по названию. */
+  menu(pluginId: string, item: string): Promise<unknown> {
+    return this.kernel.runMenuItem(pluginId, item);
   }
 
   /** Выход из приложения: виды сняты, плагины выгружены; «хост» SSH и файлы мира остаются. */
@@ -539,7 +577,8 @@ export class World {
       ((observed.events[id] ??= {})[change.type] ??= []).push(line);
     }
     // Вызовы программ идут пулом: порядок между ними не значим, сверяется набор.
-    observed.cli = { gh: this.box.log('gh').slice(this.logged.gh).sort(), jira: this.box.log('jira').slice(this.logged.jira).sort() };
+    const calls = (program: 'gh' | 'jira'): string[] => this.box.log(program).filter((_, i) => !this.prepared[program].has(i)).sort();
+    observed.cli = { gh: calls('gh'), jira: calls('jira') };
     observed.journal = this.kernel.journal
       .filter((e) => ['failed', 'invalid', 'rejected', 'denied', 'unhandled-rejection'].includes(e.kind))
       // `projects` спрашивает физический путь репозитория до того, как объявил его корнем: отказ шлюза здесь часть его работы (projects/index.ts, `canonical`).

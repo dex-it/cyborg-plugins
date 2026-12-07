@@ -6,7 +6,8 @@
       "S05",
       "S06",
       "S07",
-      "S08"
+      "S08",
+      "S13"
     ],
     "field": "claude.CC1.suggest",
     "got": false,
@@ -62,5 +63,38 @@
     ],
     "reason": "Тот же дефект: отказы шлюза по каталогу worktree вне проекта",
     "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
+  },
+  {
+    "scenario": "S16",
+    "field": "вкладки после новой сессии",
+    "got": [
+      "Claude Code 1",
+      "Claude Code 1"
+    ],
+    "reason": "ДЕФЕКТ, а не принятое расхождение: после перезапуска хоста нумерация вкладок начинается заново, новая сессия получает имя уже открытой",
+    "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
+  },
+  {
+    "scenario": "S21",
+    "field": "запуск.вкладки",
+    "got": [
+      "Claude Code на SSH-хосте 1"
+    ],
+    "reason": "Нет значка «⇄» и плашки с именем хоста (FR-17004): вкладка подписана названием агента; решения владельца о замене нет",
+    "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
+  },
+  {
+    "scenario": "S21",
+    "field": "обрыв.пометка вкладки",
+    "got": "Сессия завершена (код 255)",
+    "reason": "Обрыв ssh вкладки выглядит завершением с кнопкой «Восстановить», а не пометкой «нет связи» с самостоятельным переподключением терминала (FR-17005); канал событий плагин переподключает сам",
+    "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/plugins/sessions/remote-sessions/README.md#ограничения-и-отложенное"
+  },
+  {
+    "scenario": "S21",
+    "field": "подхват.вкладок",
+    "got": 2,
+    "reason": "Рядом с подхваченной сессией остаётся мёртвая вкладка прошлого запуска: sessions не знает, чья она (cyborg-harness#268)",
+    "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/plugins/sessions/remote-sessions/README.md#решения-m-05b"
   }
 ]

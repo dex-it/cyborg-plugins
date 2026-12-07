@@ -103,7 +103,8 @@ test('в каталоге записи S01..S22, по одной на номер
     if (manifest.status === 'withdrawn') assert.match(manifest.decision ?? '', /^https:/, name);
     if (manifest.status !== 'played') continue;
     assert.ok(manifest.claudeCode, `${name}: версия Claude Code записи`);
-    for (const file of ['scenario.ts', 'expect.json', 'cli.json', 'events.jsonl', 'output.txt']) assert.ok(existsSync(path.join(dir, file)), `${name}/${file}`);
+    const files = manifest.baseline === 'ai-cyborg' ? ['scenario.ts', 'expect.json', 'cli.json', 'events.jsonl', 'output.txt'] : ['scenario.ts', 'expect.json'];
+    for (const file of files) assert.ok(existsSync(path.join(dir, file)), `${name}/${file}`);
   }
 });
 
@@ -114,7 +115,7 @@ test('версия Claude Code записи - та, которой отвеча�
 });
 
 // Поля эталона, которых у записи ai-cyborg не было: названы поимённо, чтобы новое не появлялось молча.
-const ADDED: Record<string, string[]> = { S02: ['файлы worktree видны'], S03: ['без фокуса'], S05: ['файл журнала'] };
+const ADDED: Record<string, string[]> = { S02: ['файлы worktree видны'], S03: ['без фокуса'], S05: ['файл журнала'], S09: ['подсветка', 'открыт a.txt'], S12: ['ветка репозитория'] };
 
 test('эталон перенесённой записи равен переводу записи ai-cyborg', () => {
   for (const record of records) {
