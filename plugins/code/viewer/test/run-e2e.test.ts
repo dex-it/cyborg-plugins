@@ -7,7 +7,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import type { PluginContext, Remote } from '@cyborg-harness/contracts';
 import type { ShownDialog } from '@cyborg-harness/core';
+import type { Terminal as TerminalContract } from '@cyborg-plugins/contracts';
 import { mounted, repo, rig, until, type Mounted, type Rig } from './kit.ts';
 import { until as untilDom } from './dom.ts';
 import type { RunReply } from '../run-file.ts';
@@ -327,5 +329,35 @@ describe('запуск файла: кнопка в шапке просмотра
       await m.open(text);
       await untilDom(() => m.root.find('run').hidden, 'кнопка спрятана');
     });
+  });
+});
+
+describe('cyborg.terminal на ядре', { skip: !supported }, () => {
+  const terminalOf = (ctx: PluginContext): Remote<TerminalContract> => ctx.contracts.get('cyborg.terminal', 1) ?? assert.fail('нет поставщика cyborg.terminal');
+
+  it('соседний плагин открывает команду в окне терминала: настоящие sh и запись файла запуска проходят шлюз, имя файла не становится текстом команды', async () => {
+    using r = repo();
+    using term = terminal();
+    await using t = await rig({ os: { env: term.env() } });
+    await t.setProject([r.dir]);
+    const file = r.write("a'$(touch PWNED).txt", 'x');
+    const contract = terminalOf(t.reader.ctx());
+    assert.equal(await contract.unavailable(), null);
+    assert.deepEqual(await contract.run({ argv: ['/bin/sh', '-c', 'printf "<%s>\\n" "$1"; pwd', 'cyborg-action', file], cwd: r.dir }), { ok: true });
+    await until('терминал отработал', () => term.done());
+    assert.ok(term.out().includes(`<${file}>`), term.out());
+    assert.match(term.out(), /\[Код выхода 0\] Нажмите Enter, чтобы закрыть окно/);
+    assert.equal(existsSync(path.join(r.dir, 'PWNED')), false);
+    assert.equal(await contract.runnable(file), false);
+    t.clean();
+  });
+
+  it('вызывающему без права читать каталог ядро отказывает до плагина', async () => {
+    using r = repo();
+    using term = terminal();
+    await using t = await rig({ os: { env: term.env() } });
+    await t.setProject([r.dir]);
+    await assert.rejects(Promise.resolve(terminalOf(t.blind.ctx()).run({ argv: ['true'], cwd: r.dir })));
+    assert.equal(term.launched(), false);
   });
 });
