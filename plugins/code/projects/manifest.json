@@ -3,12 +3,13 @@
   "id": "projects",
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
-  "provides": { "cyborg.projects": "1.0" },
+  "provides": { "cyborg.projects": "1.1" },
   "consumes": { "cyborg.project-settings": "^1" },
   "commands": {
     "projects.new": { "callers": "plugins" },
     "projects.edit": { "args": ["string?"], "callers": "plugins" },
     "projects.select": { "args": ["string"], "callers": "plugins" },
+    "projects.set-main": { "args": ["string", "string"], "callers": "plugins" },
     "projects.remove": { "args": ["string"] },
     "projects.pick-dir": {},
     "projects.load": {},
@@ -23,7 +24,8 @@
     ]
   },
   "permissions": {
-    "fs.read": ["granted"],
+    "fs.read": ["granted", "workspace"],
+    "fs.write": ["workspace"],
     "security.roots": true
   },
   "config": { "version": 1, "schema": "./config.schema.json" },

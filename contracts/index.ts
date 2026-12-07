@@ -103,6 +103,52 @@ export interface ProjectSettings {
   onChange(listener: (projectId: string) => void): Subscription;
 }
 
+// ---------- cyborg.projects 1.1 и cyborg.project-settings 1.1: файл проекта ----------
+
+/**
+ * Что лежит в `<главный репозиторий>/.cyborg/project.json`. Владелец файла - `projects`: только он читает и пишет его.
+ * Формат разделов `commands` и `actions` - дело их плагина, `trackers` и `jira` - поставщика секции; `projects` их не разбирает.
+ */
+export interface ProjectFile {
+  /** Путь файла проекта главного репозитория (самого файла может не быть); у проекта нет репозитория - `null`. */
+  readonly file: string | null;
+  /** Главный репозиторий делят несколько проектов: `trackers` и `jira` из файла не берутся и в него не пишутся. */
+  readonly shared: boolean;
+  readonly trackers?: unknown;
+  readonly jira?: unknown;
+  readonly commands?: unknown;
+  readonly actions?: unknown;
+  /** Файл есть, но негоден или это символьная ссылка: разделов нет, запись откажет. */
+  readonly problem?: string;
+}
+
+/** Что записать в файл проекта: названный раздел заменяется (`null` убирает его), не названный остаётся. */
+export interface ProjectFilePatch {
+  readonly commands?: unknown;
+  readonly actions?: unknown;
+}
+
+/** `cyborg.projects` 1.1: главный репозиторий и файл проекта. Потребитель берёт поставщика как `Remote<ProjectsV11>` и проверяет, что член есть. */
+export interface ProjectsV11 extends Projects {
+  /** Главный репозиторий проекта: отметка человека, иначе первый; репозиториев или проекта нет - `null`. Отметку меняет команда `projects.set-main`. */
+  mainRepo(projectId: string): Promise<string | null>;
+  /** Только отметка человека, без запасного «первого»: нет отметки или она вне репозиториев - `null`. Паспорт проекта из нескольких репозиториев без отметки главным никого не считает. */
+  markedRepo(projectId: string): Promise<string | null>;
+  /** Разделы файла проекта; читается с диска при каждом вызове. */
+  projectFile(projectId: string): Promise<ProjectFile>;
+  /**
+   * Пишет разделы `commands` и `actions`; звать только по действию человека (это файл репозитория, коммитит его человек). Файла не было - в него идут и общие поля проекта.
+   * Отказ - исключение с причиной: репозитория нет, файл негоден или символьная ссылка.
+   */
+  writeProjectFile(projectId: string, patch: ProjectFilePatch): Promise<void>;
+}
+
+/** `cyborg.project-settings` 1.1: поставщик называет, что из значений его секции общее для команды и живёт в файле проекта. */
+export interface ProjectSettingsV11 extends ProjectSettings {
+  /** Значения секции в ключах файла проекта (`trackers`, `jira`); `null` - ключ из файла убрать. `load` такого поставщика отдаёт значения файла проекта поверх своих. */
+  fileFields(values: SettingsValues): Promise<Readonly<Record<string, unknown>>>;
+}
+
 // ---------- cyborg.editor ----------
 
 /** Что открыть в редакторе. */

@@ -27,7 +27,7 @@ describe('FR-11001 / FR-11012: Jira в записи проекта', () => {
     const t = memory();
     await t.settings.save('p', { ...form, jira: true, jiraProjects: ['dex', 'SUP', 'DEX'], token: 'секрет' });
     assert.deepEqual(t.data(), { p: { github: false, gitlab: false, jira: { enabled: true, projects: ['DEX', 'SUP'] } } });
-    assert.deepEqual(t.settings.jiraOf('p'), { enabled: true, projects: ['DEX', 'SUP'] });
+    assert.deepEqual(await t.settings.jiraOf('p'), { enabled: true, projects: ['DEX', 'SUP'] });
     assert.ok(!JSON.stringify(t.data()).includes('секрет'));
   });
 
@@ -53,7 +53,7 @@ describe('FR-11001 / FR-11012: Jira в записи проекта', () => {
     const t = memory();
     await t.settings.save('p', { ...form, jira: true, jiraProjects: [] });
     assert.deepEqual(t.data(), { p: { github: false, gitlab: false, jira: { enabled: true, projects: [] } } });
-    assert.deepEqual(t.settings.of('p'), OFF);
+    assert.deepEqual(await t.settings.of('p'), OFF);
     assert.deepEqual(t.events, ['save'], 'вход gh и glab от Jira не зависит');
     await t.settings.save('p', { ...form, jira: false, jiraProjects: [] });
     assert.deepEqual(t.data(), {});
