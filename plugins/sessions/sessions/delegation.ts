@@ -4,14 +4,31 @@ import { SUBMIT_DELAY_MS } from './input.ts';
 import type { ChildSessions } from './child-sessions.ts';
 import type { Registry, Tab } from './registry.ts';
 import { childExitText, REPORT_ACCEPTED, REPORTED_ERROR, reportNote, reportText } from './report.ts';
-import type { PeerInfo, ReportArgs, SayResult, SessionKind, SessionState } from './tools.ts';
+import type { PeerInfo, ReportArgs, SayResult, SessionKind, SessionState, DeclaredTask } from './tools.ts';
 
 // Сведения о сессиях, нужные инструментам делегирования: номер `CC<n>`, состояние по событиям агента (FR-15005), очередь сообщений работающей вкладке (FR-15008),
 // родитель и «семья», итог дочерней (FR-15010). Перенос части src/main/sessions.ts и session-state.ts ai-cyborg. Состояние только в памяти плагина;
 // в документ вкладки уходят лишь родитель и семья (метка и цвет вкладки: рисует вид).
 
-/** Тишина, которую сессия должна выдержать после события, прежде чем ей отдадут сообщение из очереди: чужой Stop-хук мог продолжить ход. */
+/**
+ * Тишина, которую сессия должна выдержать после события, прежде чем ей отдадут сообщение из очереди: чужой Stop-хук мог продолжить ход.
+ * Только у поставщика без признака ввода (cyborg.agent 1.2): с признаком о тишине решает он сам.
+ */
 export const OUTBOX_QUIET_MS = 2000;
+/** Запрос сессии в list_sessions обрезается до этой длины (`PROMPT_MAX` ai-cyborg). */
+const PROMPT_MAX = 300;
+
+export function clipPrompt(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > PROMPT_MAX ? `${line.slice(0, PROMPT_MAX - 1)}…` : line;
+}
+
+/** О чём сессия: название разговора из журнала агента, первый запрос (обычно постановка задачи) и последний. Только в памяти (cyborg.agent 1.2). */
+export interface SessionContext {
+  title?: string;
+  first?: string;
+  last?: string;
+}
 /** Причина `waiting`, которой агенты (agent-claude-code, remote-sessions) объявляют затихший конец хода: это не вопрос человеку. Тест сверяет строку с их кодом. */
 export const TURN_OVER_REASON = 'Ход завершён, ждёт ответа';
 
@@ -32,14 +49,28 @@ interface Meta {
   readonly project: string | undefined;
   /** Только у вышедшей (state exited). */
   exitCode?: number;
+  /** Задача со слов самой сессии (set_task); живёт с вкладкой. */
+  declared?: DeclaredTask;
   /** Номер сессии, закрывающей эту вкладку инструментом. */
   closedBy?: number;
   cwd: string;
   state: SessionState;
   reason?: string | undefined;
   lastAnswer?: string;
-  /** Сообщения других сессий, ждущие конца хода: в работающую сессию не пишем, Enter мог бы попасть в её запрос разрешения. */
+  /** Сообщения других сессий, ждущие, когда сессия примет ввод: Enter не должен попасть в её запрос разрешения. */
   outbox: string[];
+  /** Поставщик с признаком ввода (cyborg.agent 1.2): спросить его сейчас. Нет - пишем только между ходами. */
+  ask?: () => Promise<boolean>;
+  /** Последнее значение `onInput`: повод отдать очередь, а не разрешение писать. */
+  accepts: boolean;
+  /** Сколько раз было повода попробовать ещё: отказавшая запись повторяется только по новому поводу, а не по таймеру. */
+  signals: number;
+  /** Ход кончен, а сессия ждёт фоновую задачу или пробуждения. */
+  background: boolean;
+  /** Текст вставлен, а вызов инструмента начался раньше Enter: Enter уйдёт, когда ввод снова принимается. */
+  submitPending: boolean;
+  submitting: boolean;
+  context: SessionContext;
   outboxTimer?: ReturnType<typeof setTimeout>;
   lastEventAt: number;
   delivering: boolean;
@@ -70,6 +101,8 @@ export interface DelegationDeps {
   notify(title: string, body: string): void;
   /** Токен сессии больше не нужен. */
   revoke(sessionId: string): void;
+  /** Название разговора и первый запрос из журнала агента; нет журнала (удалённая, другой агент) - `undefined`. */
+  journal?(agent: string, cwd: string, resumeId: string): Promise<{ title?: string; task?: string } | undefined>;
   quietMs?: number;
 }
 
@@ -126,6 +159,12 @@ export class Delegation {
       outbox: [],
       lastEventAt: Date.now(),
       delivering: false,
+      accepts: false,
+      signals: 0,
+      background: false,
+      submitPending: false,
+      submitting: false,
+      context: {},
       lineage: lineage.family === undefined ? { ...lineage, family: lineage.parent === undefined ? tab.sessionId : (this.metas.get(lineage.parent)?.lineage.family ?? lineage.parent) } : lineage,
       reported: false,
       turnOver: false,
@@ -148,6 +187,23 @@ export class Delegation {
   private stop(meta: Meta): void {
     clearTimeout(meta.outboxTimer);
     meta.outbox.length = 0;
+    meta.submitPending = false;
+    meta.delivering = false;
+  }
+
+  /** Поставщик сессии отвечает `acceptsInput`: с этого момента очередь идёт по его признаку. */
+  useInput(sessionId: string, ask: () => Promise<boolean>): void {
+    const meta = this.metas.get(sessionId);
+    if (meta) meta.ask = ask;
+  }
+
+  /** `onInput` поставщика. */
+  input(sessionId: string, accepts: boolean): void {
+    const meta = this.metas.get(sessionId);
+    if (!meta || meta.state === 'exited') return;
+    meta.accepts = accepts;
+    if (accepts) meta.signals++;
+    this.schedule(meta);
   }
 
   /**
@@ -182,6 +238,30 @@ export class Delegation {
     // Открывшей, закрывшей свою дочернюю, сообщение не нужно.
     if (this.disposed || parent === undefined || (meta.closedBy !== undefined && meta.closedBy === this.numberOf(parent))) return;
     this.enqueue(parent, childExitText(meta.number, { ...exit, closedBy: meta.closedBy }));
+  }
+
+  /** Сессию открыла другая сессия. */
+  openedBySession(sessionId: string): boolean {
+    return this.metas.get(sessionId)?.lineage.parent !== undefined;
+  }
+
+  /**
+   * Перезапуск вкладки (FR-21016): открывшей не сообщают о выходе прежнего процесса - вкладка вернётся под ней же. `exited` - новый не открылся,
+   * сообщение всё-таки уходит; `keep` - прежний не завершался.
+   */
+  hush(sessionId: string): { exited(): void; keep(): void } {
+    const meta = this.metas.get(sessionId);
+    const parent = meta?.lineage.parent;
+    const number = parent === undefined ? undefined : this.numberOf(parent);
+    if (!meta || number === undefined) return { exited: () => undefined, keep: () => undefined };
+    meta.closedBy = number;
+    return {
+      exited: () => {
+        delete meta.closedBy;
+        this.tellParent(meta, { code: meta.exitCode ?? 0, released: false });
+      },
+      keep: () => void delete meta.closedBy,
+    };
   }
 
   /** Вкладку закрывает сессия инструментом. */
@@ -291,11 +371,21 @@ export class Delegation {
         state: m.state,
         ...(m.reason !== undefined && { reason: m.reason }),
         ...(m.exitCode !== undefined && { exitCode: m.exitCode }),
+        ...m.declared,
+        ...(m.context.title !== undefined && { title: m.context.title }),
+        ...(m.context.first !== undefined && { task: m.context.first }),
+        ...(m.context.last !== undefined && { lastPrompt: m.context.last }),
         ...(m.lastAnswer !== undefined && { lastAnswer: m.lastAnswer }),
-        queued: m.outbox.length,
+        queued: m.outbox.length + (m.submitPending ? 1 : 0),
         ...(this.remotes.has(m.sessionId) && { host: this.remotes.get(m.sessionId)?.host ?? '', ...(this.offline.has(this.remotes.get(m.sessionId)?.sid ?? '') && { link: 'offline' as const }) }),
         ...(m.lineage.parentNumber !== undefined && { parent: m.lineage.parentNumber }),
       }));
+  }
+
+  setTask(number: number, task: DeclaredTask): void {
+    const meta = this.byNumber(number);
+    if (!meta || !this.deps.registry.live(meta.sessionId)) throw new Error('сессия завершена');
+    meta.declared = task;
   }
 
   /** Событие агента: состояние для list_sessions по тем же правилам, что у хуков в ai-cyborg (session-state.ts, `track`). */
@@ -304,6 +394,7 @@ export class Delegation {
     // Событие агента, дочитанное после выхода процесса, вышедшую не оживляет.
     if (!meta || meta.state === 'exited') return;
     meta.lastEventAt = Date.now();
+    meta.signals++;
     const turnOver = meta.turnOver;
     meta.turnOver = false;
     this.offer(meta, e);
@@ -314,23 +405,36 @@ export class Delegation {
       case 'session':
         if (meta.state === 'starting') meta.state = 'waiting';
         // Разговор дочерней: первый и новый после /clear. Журнал Claude Code не знает, кто её открыл, «История» узнаёт из этого перечня.
-        if (meta.lineage.parent !== undefined && e.resumeId !== meta.resumeId) void this.deps.children.add(e.resumeId, (error) => this.deps.log(`перечень дочерних сессий: ${String(error)}`, 'warn'));
+        // Разговор удалённой лежит в журнале на хосте: в здешней «Истории» его нет, и помечать там нечего.
+        if (meta.lineage.parent !== undefined && !this.remotes.has(tab.sessionId) && e.resumeId !== meta.resumeId) void this.deps.children.add(e.resumeId, (error) => this.deps.log(`перечень дочерних сессий: ${String(error)}`, 'warn'));
         meta.resumeId = e.resumeId;
+        this.readJournal(tab, meta);
         break;
-      case 'prompt':
+      case 'prompt': {
         meta.state = 'working';
         meta.reason = undefined;
         meta.reported = false;
+        meta.background = false;
+        // Служебная разметка (`<task-notification>` фоновой задачи) запросом не считается, как и в истории.
+        const text = clipPrompt(e.text ?? '');
+        if (text && !text.startsWith('<')) {
+          meta.context.first ??= text;
+          meta.context.last = text;
+        }
         break;
+      }
       case 'activity':
         meta.state = 'working';
         meta.reason = undefined;
+        meta.background = false;
         break;
       case 'turnEnd':
         meta.state = e.background ? 'working' : 'waiting';
         meta.reason = undefined;
         meta.turnOver = !e.background;
+        meta.background = e.background;
         if (typeof e.text === 'string') meta.lastAnswer = e.text;
+        this.readJournal(tab, meta);
         break;
       case 'waiting':
         // Тот же конец хода, объявленный после тишины (agent-claude-code): человека никто не ждёт с вопросом. Только он: запрос разрешения,
@@ -342,9 +446,22 @@ export class Delegation {
         }
         meta.state = 'asking';
         meta.reason = e.reason;
+        meta.background = false;
         break;
     }
     this.schedule(meta);
+  }
+
+  /** Название и постановка берутся из журнала: у продолженной сессии задача была в прошлом запуске. */
+  private readJournal(tab: Tab, meta: Meta): void {
+    if (!this.deps.journal || meta.resumeId === undefined || this.remotes.has(meta.sessionId)) return;
+    void this.deps.journal(tab.agent, meta.dirs[0] ?? '', meta.resumeId).then(
+      (found) => {
+        if (found?.title) meta.context.title = found.title;
+        if (found?.task) meta.context.first = clipPrompt(found.task);
+      },
+      () => undefined,
+    );
   }
 
   /** Кнопки инструмента поставщика: хранятся у плагина и уходят виду. Вызов инструмента - работа агента, Enter за человека до конца хода не уходит. */
@@ -404,60 +521,136 @@ export class Delegation {
     } else if (meta.ready !== ready && meta.actions.length > 0) this.announceActions(meta);
   }
 
-  /** Очередь отдаёт по сообщению, когда сессия ждёт и молчит `quietMs`: чужой Stop-хук мог продолжить ход. */
+  /**
+   * Примет ли сессия ввод сейчас. Без признака поставщика - только между ходами, ответ сразу; с ним спрашивается он (все следы, записанные к этому
+   * моменту), и вопрос человеку, о котором уже пришло событие, сильнее ответа поставщика.
+   */
+  private open(meta: Meta): boolean | Promise<boolean> {
+    const held = (): boolean => meta.state === 'asking' || meta.state === 'starting' || meta.state === 'exited';
+    if (held()) return false;
+    if (!meta.ask) return meta.state === 'waiting';
+    return meta.ask().then(
+      (accepts) => accepts && !held(),
+      () => false,
+    );
+  }
+
+  /**
+   * Очередь отдаёт по сообщению: поставщику с признаком ввода - как только он принимает, остальным - когда сессия ждёт и молчит `quietMs`
+   * (чужой Stop-хук мог продолжить ход).
+   */
   private schedule(meta: Meta): void {
     clearTimeout(meta.outboxTimer);
-    if (meta.state !== 'waiting' || meta.outbox.length === 0 || meta.delivering) return;
+    if (meta.ask) {
+      if (!meta.accepts || meta.state === 'asking' || meta.state === 'starting' || meta.state === 'exited') return;
+      if (meta.submitPending) {
+        meta.outboxTimer = setTimeout(() => void this.submit(meta), 0);
+        return;
+      }
+    } else if (meta.state !== 'waiting') return;
+    if (meta.outbox.length === 0 || meta.delivering) return;
     meta.outboxTimer = setTimeout(
       () => {
         const text = meta.outbox.shift();
         if (text !== undefined) this.deliver(meta, text).catch(() => undefined);
       },
-      Math.max(0, meta.lastEventAt + this.quietMs - Date.now()),
+      meta.ask ? 0 : Math.max(0, meta.lastEventAt + this.quietMs - Date.now()),
     );
   }
 
-  /** Сообщение от другой сессии: ждущей - сразу, работающей - в очередь до конца её хода; на вопросе и при запуске - отказ. */
+  /** Сообщение от другой сессии: принимающей ввод - сразу, иначе в очередь; на вопросе и при запуске - отказ. */
   async say(number: number, text: string): Promise<SayResult> {
     const meta = this.byNumber(number);
-    if (!meta || !this.deps.registry.live(meta.sessionId)) throw new Error(`сессия ${String(number)} завершилась`);
-    const quiet = Date.now() - meta.lastEventAt >= this.quietMs;
-    if (meta.state === 'working' || (meta.state === 'waiting' && (!quiet || meta.outbox.length > 0 || meta.delivering))) {
+    const check = (): void => {
+      if (!meta || this.metas.get(meta.sessionId) !== meta || !this.deps.registry.live(meta.sessionId)) throw new Error(`сессия ${String(number)} завершилась`);
+      if (meta.state === 'asking') throw new Error(`сессия ${String(number)} ждёт человека (${meta.reason ?? 'вопрос'})`);
+      if (meta.state === 'starting') throw new Error(`сессия ${String(number)} ещё запускается`);
+    };
+    check();
+    if (!meta) throw new Error(`сессия ${String(number)} завершилась`);
+    let open: boolean;
+    if (meta.ask) {
+      open = await this.open(meta);
+      check();
+    } else open = meta.state === 'waiting' && Date.now() - meta.lastEventAt >= this.quietMs;
+    if (!open || meta.outbox.length > 0 || meta.delivering) {
       meta.outbox.push(text);
       this.schedule(meta);
       return 'queued';
     }
-    if (meta.state !== 'waiting') throw new Error(`сессия ${String(number)} ${meta.state === 'asking' ? `ждёт человека (${meta.reason ?? 'вопрос'})` : 'ещё запускается'}`);
-    await this.deliver(meta, text);
-    return 'sent';
+    const working = meta.state === 'working' && !meta.background;
+    const result = await this.deliver(meta, text);
+    return result === 'sent' && working ? 'sent-working' : result;
   }
 
-  private async deliver(meta: Meta, text: string): Promise<void> {
-    const registry = this.deps.registry;
-    // Перед каждой записью: открытый запрос разрешения принял бы Enter за «Да».
-    const write = async (data: string): Promise<void> => {
-      const handle = registry.live(meta.sessionId)?.handle;
-      if (!handle || this.metas.get(meta.sessionId) !== meta) throw new Error(`сессия ${String(meta.number)} завершилась`);
-      if (meta.state !== 'waiting') throw new Error(`сессия ${String(meta.number)} начала ход: текст вставлен в её ввод, Enter не отправлен`);
-      try {
-        await handle.write(data);
-      } catch {
-        throw new Error(`сессия ${String(meta.number)} завершилась`);
-      }
+  /** Перед каждой записью правило проверяется заново: открытый запрос разрешения принял бы Enter за «Да». false - сейчас писать нельзя. */
+  private async put(meta: Meta, data: string): Promise<boolean> {
+    const alive = () => {
+      const handle = this.metas.get(meta.sessionId) === meta && meta.state !== 'exited' ? this.deps.registry.live(meta.sessionId)?.handle : undefined;
+      if (!handle) throw new Error(`сессия ${String(meta.number)} завершилась`);
+      return handle;
     };
+    alive();
+    // Без признака поставщика ответ и запись идут в одном шаге цикла: событие между ними не вклинится.
+    const open = this.open(meta);
+    if (!(typeof open === 'boolean' ? open : await open)) return false;
+    const handle = alive();
+    try {
+      await handle.write(data);
+    } catch {
+      throw new Error(`сессия ${String(meta.number)} завершилась`);
+    }
+    return true;
+  }
+
+  private async deliver(meta: Meta, text: string): Promise<'sent' | 'queued'> {
     meta.delivering = true;
+    const signals = meta.signals;
+    let refused = false;
     try {
       // Вставкой: перевод строки в тексте TUI мог бы принять за Enter и отправить сообщение по кускам.
       // Чистка у записи: в очередь попадает и текст итога, минуя validateSend.
-      await write(`\x1b[200~${cleanMessage(text)}\x1b[201~`);
+      if (!(await this.put(meta, `\x1b[200~${cleanMessage(text)}\x1b[201~`))) {
+        refused = true;
+        meta.outbox.unshift(text);
+        return 'queued';
+      }
       await new Promise((resolve) => setTimeout(resolve, SUBMIT_DELAY_MS));
-      await write('\r');
+      if (await this.put(meta, '\r')) return 'sent';
+      // Удалённой Enter не откладывают: что она делает, известно с задержкой, и позже он мог бы попасть в её диалог.
+      if (!meta.ask || this.remotes.has(meta.sessionId)) throw new Error(`сессия ${String(meta.number)} начала ход: текст вставлен в её ввод, Enter не отправлен`);
+      refused = true;
+      meta.submitPending = true;
+      return 'queued';
     } finally {
-      meta.delivering = false;
+      if (!meta.submitPending) meta.delivering = false;
       // Хук UserPromptSubmit приходит позже Enter: тишина отсчитывается заново.
       meta.lastEventAt = Date.now();
-      if (this.metas.get(meta.sessionId) === meta) this.schedule(meta);
+      // Повод, пришедший во время отказа, не теряется; без него повторять нечего.
+      if (this.metas.get(meta.sessionId) === meta && (!meta.ask || !refused || meta.signals !== signals)) this.schedule(meta);
     }
+  }
+
+  /** Отложенный Enter к уже вставленному тексту. */
+  private async submit(meta: Meta): Promise<void> {
+    if (!meta.submitPending || meta.submitting) return;
+    meta.submitting = true;
+    const signals = meta.signals;
+    try {
+      if (!(await this.put(meta, '\r'))) {
+        meta.submitting = false;
+        if (meta.signals !== signals) this.schedule(meta);
+        return;
+      }
+    } catch {
+      // Сессия завершилась: отправлять некуда.
+    } finally {
+      meta.submitting = false;
+    }
+    meta.submitPending = false;
+    meta.delivering = false;
+    meta.lastEventAt = Date.now();
+    if (this.metas.get(meta.sessionId) === meta) this.schedule(meta);
   }
 
   /** Сообщение в очередь сессии без отказа: уйдёт, когда она будет ждать. false - сессии нет. */

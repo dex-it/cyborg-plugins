@@ -382,14 +382,14 @@ export interface Mounted {
   dispose(): void;
 }
 
-export async function mounted(t: Rig, body: (m: Mounted) => Promise<void>, options: Parameters<typeof uiRig>[1] = {}): Promise<void> {
+export async function mounted(t: Rig, body: (m: Mounted) => Promise<void>, options: Parameters<typeof uiRig>[1] & { ready?: () => Promise<void> } = {}): Promise<void> {
   await withDocument(async () => {
     const root = new FakeElement('div');
     root.mounted = true;
     const ui = uiRig(t, options);
     const code = codeRig();
     const md = mdRig();
-    const view: Sub | undefined = mountViewer(root as unknown as HTMLElement, ui.ctx, code.factory, md.kit);
+    const view: Sub | undefined = mountViewer(root as unknown as HTMLElement, ui.ctx, code.factory, md.kit, options.ready);
     const m: Mounted = {
       root,
       code,

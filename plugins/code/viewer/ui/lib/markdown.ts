@@ -28,7 +28,8 @@ export function markdownRenderer(purify: Pick<Purifier, 'sanitize'>, doc: Docume
   /** Документ Markdown в разметку окна: вычищенный, картинки из сети и файлов не грузятся, заголовкам даны якоря. */
   function fragmentOf(source: string, file: string, root: string, load: ((path: string) => Promise<string>) | undefined, alive: () => boolean): DocumentFragment {
     const html = marked.parse(source, { async: false });
-    const fragment = purify.sanitize(html, PURIFY);
+    // С dompurify 3.5.1 тип допускает `null`: тогда документ пуст, невычищенная разметка в окно не попадает.
+    const fragment = purify.sanitize(html, PURIFY) ?? doc.createDocumentFragment();
     const slug = slugger();
     for (const heading of fragment.querySelectorAll('h1, h2, h3, h4, h5, h6')) heading.id = anchorId(slug(heading.textContent ?? ''));
     for (const img of fragment.querySelectorAll('img')) {

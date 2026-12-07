@@ -75,3 +75,10 @@ export class PromptStore extends JsonFile {
     return this.write(prompts);
   }
 }
+
+/** Общий файл действий (дерево и консольные команды): `{ "version": 1, "entries": [...] }`. */
+export class ActionFile extends JsonFile {
+  constructor(fs: OsFs, file: string) {
+    super(fs, file, 'Файл действий');
+  }
+}

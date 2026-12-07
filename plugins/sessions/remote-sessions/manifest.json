@@ -6,7 +6,7 @@
     "cyborg": "^1"
   },
   "provides": {
-    "cyborg.agent": "1.0",
+    "cyborg.agent": "1.2",
     "cyborg.project-settings": "1.0"
   },
   "optional": {
@@ -81,6 +81,12 @@
       "args": [
         "string",
         "boolean?"
+      ],
+      "callers": "plugins"
+    },
+    "remote-sessions.sleep": {
+      "args": [
+        "string"
       ],
       "callers": "plugins"
     },

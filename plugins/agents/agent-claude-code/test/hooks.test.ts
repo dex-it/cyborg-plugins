@@ -125,13 +125,13 @@ describe('hookSettings', () => {
     }
   });
 
-  it('хуки на шесть событий, инструменты с matcher *, команда дописывает JSON в файл сессии; без вопроса - только два инструмента поимённо', () => {
+  it('хуки на восемь событий, инструменты с matcher *, команда дописывает JSON в файл сессии; без вопроса - только два инструмента поимённо', () => {
     const settings = hookSettings();
-    assert.deepEqual(Object.keys(settings.hooks), ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'Notification']);
+    assert.deepEqual(Object.keys(settings.hooks), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStop', 'Stop', 'Notification']);
     for (const [name, entries] of Object.entries(settings.hooks)) {
       const [entry] = entries as { matcher?: string; hooks: { type: string; command: string }[] }[];
       assert.deepEqual(entry?.hooks, [{ type: 'command', command: '{ cat; echo; } >> "$CYBORG_EVENTS" || true' }], name);
-      assert.equal(entry?.matcher, name.startsWith('PostToolUse') ? '*' : undefined, name);
+      assert.equal(entry?.matcher, name.includes('ToolUse') ? '*' : undefined, name);
     }
     assert.deepEqual(settings.permissions, { allow: ['mcp__cyborg__set_task', 'mcp__cyborg__suggest_actions'], ask: ['mcp__cyborg__close_passport_item', 'mcp__cyborg__add_button', 'mcp__cyborg__update_button', 'mcp__cyborg__disable_button'] });
   });

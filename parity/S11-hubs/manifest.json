@@ -3,15 +3,12 @@
   "id": "S11",
   "title": "Хаб: отключение и подключение магазина",
   "about": "Вкладка «Хабы»: встроенные хабы (Anthropic, DEX, GitHub...), отключение и включение хаба (hubs:change), подключение магазина хаба зовёт claude plugin marketplace add dex-it/ai-kit --scope local --json.",
-  "status": "deferred",
+  "status": "played",
   "baseline": "ai-cyborg",
   "claudeCode": "2.1.314",
   "source": {
     "commit": "6fd308f",
     "file": "test/parity/S11-hubs.json",
     "recordedOn": "e4beb72"
-  },
-  "waits": [
-    "claude-extensions"
-  ]
+  }
 }

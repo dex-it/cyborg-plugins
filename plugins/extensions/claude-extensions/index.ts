@@ -10,7 +10,7 @@ import { gatewayFetch } from './net.ts';
 import type { ExtContext, ExtTab } from './extensions-model.ts';
 import { claudePaths, createClaudeRunner, loadExtensions, probeMcp, type ClaudeRunner, type ExtensionsEnv } from './extensions.ts';
 import { isInside, join } from './paths.ts';
-import { DEFAULT_HEIGHT, MAX_HEIGHT, MENU_TABS, MIN_HEIGHT, WINDOW_WIDTH, type OpenData } from './protocol.ts';
+import { DEFAULT_HEIGHT, MAX_HEIGHT, MIN_HEIGHT, TABS, WINDOW_WIDTH, type OpenData } from './protocol.ts';
 
 // Расширения Claude Code (фича 14 ai-cyborg): магазины, плагины, скиллы и серверы MCP. Список магазинов и плагинов даёт сам Claude Code, остальное читается из его файлов;
 // плагин ничего в них не пишет: установка и удаление - вызов `claude plugin ...` по команде человека. Команды открыты только виду и человеку, не другим плагинам.
@@ -148,6 +148,7 @@ const plugin: PluginModule = {
     });
 
     ctx.commands.register('claude-extensions.load', (request) => handlers.load(request));
+    ctx.commands.register('claude-extensions.last', (request) => handlers.last(request));
     ctx.commands.register('claude-extensions.probe', (dir) => handlers.probe(dir));
     ctx.commands.register('claude-extensions.act', (value) => handlers.act(value));
     const builtins = createBuiltins((command, ...args) => Promise.resolve(ctx.commands.run(command, ...args)), (message) => ctx.log(message, 'warn'));
@@ -201,7 +202,7 @@ const plugin: PluginModule = {
         opening = false;
       }
     }
-    for (const tab of MENU_TABS) ctx.commands.register(`claude-extensions.open-${tab}`, () => open(tab));
+    for (const tab of TABS) ctx.commands.register(`claude-extensions.open-${tab}`, () => open(tab));
     return undefined;
   },
 };

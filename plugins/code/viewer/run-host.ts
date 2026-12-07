@@ -1,6 +1,7 @@
 import type { AskDialog, PluginContext } from '@cyborg-harness/contracts';
+import type {} from '@cyborg-plugins/contracts';
 import type { RunHost, TempFile } from './run-file.ts';
-import { commandText, terminalOrder, warningText, type CommandWarning, type RunWarning } from './run-text.ts';
+import { commandText, NO_OVERLAY, terminalOrder, warningText, type CommandWarning, type EnvOverlay, type RunWarning } from './run-text.ts';
 import { cleanPath } from './text.ts';
 
 // Привязка запуска файла к шлюзу ядра. Программы, которые плагин вправе запускать, названы в манифесте; здесь - постоянные тексты их скриптов (тест сверяет их с манифестом).
@@ -42,6 +43,21 @@ export async function sweepTemp(ctx: PluginContext, now: number = Date.now()): P
     const stat = await ctx.os.fs.stat(dir).catch(() => undefined);
     if (stat !== undefined && now - stat.mtimeMs > TEMP_TTL_MS) await ctx.os.fs.remove(dir).catch(() => undefined);
   }
+}
+
+/** Сколько ждать стартового вычисления управляемого окружения: как у ядра (rc.11). */
+const ENV_WAIT_MS = 5 * 60_000;
+
+/** Снимок `cyborg.env` для файла окружения запуска (FR-21005): неполный при старте не берётся; поставщика нет - пусто. */
+export async function managedOverlay(ctx: PluginContext, step = 250): Promise<EnvOverlay> {
+  const provider = ctx.contracts.get('cyborg.env', 1);
+  if (provider === undefined) return NO_OVERLAY;
+  let snapshot = await provider.snapshot();
+  for (let waited = 0; snapshot.starting && waited < ENV_WAIT_MS; waited += step) {
+    await new Promise((resolve) => setTimeout(resolve, step));
+    snapshot = await provider.snapshot();
+  }
+  return { set: snapshot.set, unset: [...snapshot.unset] };
 }
 
 export function hostOf(ctx: PluginContext, platform: string = process.platform): RunHost {
@@ -86,6 +102,9 @@ export function hostOf(ctx: PluginContext, platform: string = process.platform):
       const hex = /^\\?([0-9a-f]{64})\b/.exec(r.stdout.trim());
       if (r.code !== 0 || hex === null) throw new Error(firstLine(r.stderr) || `не удалось посчитать хэш (код ${String(r.code)})`);
       return hex[1] as string;
+    },
+    async overlay() {
+      return managedOverlay(ctx);
     },
     async terminalVar() {
       return (await env?.get('TERMINAL')) || undefined;

@@ -14,7 +14,13 @@
     "claude-extensions.open-marketplaces": {},
     "claude-extensions.open-installed": {},
     "claude-extensions.open-mcp": {},
+    "claude-extensions.open-hubs": {},
     "claude-extensions.load": {
+      "args": [
+        "record"
+      ]
+    },
+    "claude-extensions.last": {
       "args": [
         "record"
       ]
@@ -93,6 +99,18 @@
         "title": "Серверы MCP Claude Code…",
         "command": "claude-extensions.open-mcp",
         "order": 320,
+        "enabled": {
+          "contract": "cyborg.projects",
+          "major": 1,
+          "member": "hasSelected"
+        }
+      },
+      {
+        "id": "hubs",
+        "menu": "tools",
+        "title": "Хабы магазинов Claude Code…",
+        "command": "claude-extensions.open-hubs",
+        "order": 330,
         "enabled": {
           "contract": "cyborg.projects",
           "major": 1,
