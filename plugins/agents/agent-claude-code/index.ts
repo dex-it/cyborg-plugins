@@ -1,5 +1,5 @@
 import type { Agent, Disposable, PluginModule } from '@cyborg-harness/contracts';
-import { claudeArgs, LAUNCH_SCRIPT, mcpConfig, SESSION_ID } from './args.ts';
+import { claudeArgs, EFFORTS, LAUNCH_SCRIPT, mcpConfig, MODELS, SESSION_ID } from './args.ts';
 import { deleteSessions, listHistory } from './history.ts';
 import { hookSettings, STOP_QUIET_MS, translate, waitAfterStop, type HookEvent } from './hooks.ts';
 
@@ -65,7 +65,7 @@ const plugin: PluginModule = {
           title: 'Claude Code',
           found: result?.code === 0,
           ...(version !== undefined && { version }),
-          capabilities: { resume: true, history: true, events: true },
+          capabilities: { resume: true, history: true, events: true, models: MODELS, efforts: EFFORTS },
         };
       },
       async launch(request) {
@@ -177,7 +177,7 @@ const plugin: PluginModule = {
       },
       history: (cwd) => listHistory(fs, projects, cwd),
     };
-    ctx.contracts.provide('cyborg.agent', '1.0', agent);
+    ctx.contracts.provide('cyborg.agent', '1.1', agent);
 
     // Список и удаление по каталогу: вид «Сессии проекта» (history:list, history:delete) строится на них, когда появится cyborg.projects.
     ctx.commands.register('agent-claude-code.history.list', (cwd) => (typeof cwd === 'string' ? listHistory(fs, projects, cwd) : []));

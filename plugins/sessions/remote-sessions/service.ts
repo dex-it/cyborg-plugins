@@ -255,7 +255,10 @@ export class RemoteService {
     if (extra.keep !== undefined && typeof extra.keep !== 'boolean') throw new Error('keep - true или false');
     const spawnedBy = extra.spawnedBy;
     if (spawnedBy !== undefined && (typeof spawnedBy !== 'number' || !Number.isInteger(spawnedBy) || spawnedBy < 1)) throw new Error('spawnedBy - номер вкладки');
-    return this.spawn(project as ProjectView, args, { origin: 'tool', keep: extra.keep === true, limits: readToolLimits(extra.limits), ...(typeof spawnedBy === 'number' && { spawnedBy }) });
+    const { model, effort } = extra;
+    // Список значений проверяет демон: он же собирает argv claude на хосте.
+    if ((model !== undefined && typeof model !== 'string') || (effort !== undefined && typeof effort !== 'string')) throw new Error('model и effort - строки');
+    return this.spawn(project as ProjectView, args, { origin: 'tool', keep: extra.keep === true, limits: readToolLimits(extra.limits), ...(typeof spawnedBy === 'number' && { spawnedBy }), ...(typeof model === 'string' && { model }), ...(typeof effort === 'string' && { effort }) });
   }
 
   /** Хосты проекта: их спрашивает `sessions`, чтобы отдать агенту spawn_agent и close_agent. */
@@ -285,7 +288,7 @@ export class RemoteService {
     return this.deps.secret();
   }
 
-  private async spawn(project: ProjectView, args: RemoteCreateArgs, extra: { origin: 'human' | 'tool'; keep: boolean; limits: ToolLimits; spawnedBy?: number } = { origin: 'human', keep: false, limits: {} }): Promise<RemoteInfo> {
+  private async spawn(project: ProjectView, args: RemoteCreateArgs, extra: { origin: 'human' | 'tool'; keep: boolean; limits: ToolLimits; spawnedBy?: number; model?: string; effort?: string } = { origin: 'human', keep: false, limits: {} }): Promise<RemoteInfo> {
     const repos: RepoSpec[] = [];
     const withCredentials: string[] = [];
     for (const dir of project.repos) {
@@ -314,6 +317,8 @@ export class RemoteService {
       origin: extra.origin,
       keep: extra.keep,
       ...(extra.spawnedBy !== undefined && { spawnedBy: extra.spawnedBy }),
+      ...(extra.model !== undefined && { model: extra.model }),
+      ...(extra.effort !== undefined && { effort: extra.effort }),
       limits: daemonLimits(extra.limits),
       ...START_SIZE,
       auth,

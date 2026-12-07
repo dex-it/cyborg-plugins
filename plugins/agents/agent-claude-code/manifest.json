@@ -3,7 +3,7 @@
   "id": "agent-claude-code",
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
-  "provides": { "cyborg.agent": "1.0" },
+  "provides": { "cyborg.agent": "1.1" },
   "commands": {
     "agent-claude-code.history.list": { "args": ["string"], "callers": "plugins", "guard": { "fs.read": 0 } },
     "agent-claude-code.history.delete": { "args": ["string", "array"], "callers": "plugins", "guard": { "fs.write": 0 } }

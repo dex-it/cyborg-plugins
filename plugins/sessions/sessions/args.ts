@@ -56,6 +56,9 @@ export interface CreateInput {
   readonly prompt?: string;
   readonly agent?: string;
   readonly resumeId?: string;
+  /** Модель и effort дочерней (open_session): из запроса снаружи не читаются, только от делегирования и из документа вкладки. */
+  readonly model?: string;
+  readonly effort?: string;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

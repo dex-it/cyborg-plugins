@@ -121,6 +121,17 @@ describe('remote:create: что уходит демону', () => {
     await assert.rejects(dash.create('p1', { host: 'dev1', repo: '/r/a', branch: 'b' }), /начинается с «-»/);
   });
 
+  it('createWithPrompt передаёт демону model и effort, без них полей нет; не строка - отказ до демона', async () => {
+    const log: Record<string, unknown>[] = [];
+    const dev1 = stubHost('dev1', () => ({ type: 'spawn', sid: SID_A, cwd: '/c', clones: [] }), log);
+    const svc = service({ dev1 });
+    await svc.createWithPrompt('p1', { host: 'dev1', repo: '/r/a', branch: 'b', prompt: 'p', model: 'sonnet', effort: 'low' });
+    assert.deepEqual([log[0]?.model, log[0]?.effort], ['sonnet', 'low']);
+    await svc.createWithPrompt('p1', { host: 'dev1', repo: '/r/a', branch: 'b', prompt: 'p' });
+    assert.equal('model' in (log.at(-1) ?? {}), false);
+    await assert.rejects(svc.createWithPrompt('p1', { host: 'dev1', repo: '/r/a', branch: 'b', prompt: 'p', model: 1 }), /model и effort - строки/);
+  });
+
   it('отказ демона (предел сессий на хосте) доходит до человека текстом демона', async () => {
     const dev1 = stubHost('dev1', () => Promise.reject(new Error('на хосте уже 4 удалённых сессий (предел 4)')));
     await assert.rejects(service({ dev1 }).create('p1', { host: 'dev1', repo: '/r/a', branch: 'b' }), /предел 4/);

@@ -19,6 +19,9 @@ export const SERVER_VERSION = '1.0.0';
 
 /** Повод для делегирования в системном промпте: порядок работы лежит в скилле, а его описание в длинном списке скиллов сессии обрезается. */
 export const PARALLEL_SKILL = 'cyborg:parallel-sessions';
+export const EXECUTION_SKILL = 'cyborg:task-execution';
+/** Скиллы в длинном списке сами не срабатывают: дочерние без повода делали поручение в лоб, без скиллов и субагентов. */
+export const CHILD_PROMPT = `Задачу тебе поручила другая сессия: доведи её до результата сама. До первой правки оцени жанр и размер, загрузи подходящие скиллы и реши, что делать самой, а что - субагентам с явными model и effort; как именно - скилл ${EXECUTION_SKILL}.`;
 export const PARALLEL_PROMPT = `Cyborg ведёт работу в параллельных сессиях - локальных и удалённых, на серверах по SSH. Задачу, которая распадается на независимые части, можно делегировать другим сессиям Cyborg: в первый раз спроси человека и запомни его решение; как делегировать, вести задачу совместно, распределять нагрузку и закрывать отработавших - скилл ${PARALLEL_SKILL}.`;
 
 /** Плагин-агент удалённых сессий: его `launch` ведёт `ssh` к демону на хосте (`remote-sessions`). */
@@ -134,9 +137,9 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
         // spawn_agent: клоны и демон на хосте готовит remote-sessions, вкладка подхватывает созданную сессию по её идентификатору (resumeId).
         if (project === undefined) throw new Error('проект сессии не найден');
         const { host, branch, keep, limits } = entry.remote;
-        const created = (await ctx.commands.run('remote-sessions.create-task', project.id, { host, repo: request.repo, branch, prompt: entry.prompt, keep, spawnedBy: request.from, ...(limits && { limits }) })) as { resumeId: string };
+        const created = (await ctx.commands.run('remote-sessions.create-task', project.id, { host, repo: request.repo, branch, prompt: entry.prompt, keep, spawnedBy: request.from, ...(limits && { limits }), ...entry.choice })) as { resumeId: string };
         opened = await launcher.open({ cwd: request.repo, addDirs, agent: REMOTE_AGENT, resumeId: created.resumeId }, { parent, ...(project && { project: project.id }) });
-      } else opened = await launcher.open({ cwd: request.repo, addDirs, prompt: entry.prompt }, { parent, ...(project && { project: project.id }) });
+      } else opened = await launcher.open({ cwd: request.repo, addDirs, prompt: entry.prompt, ...entry.choice }, { parent, ...(project && { project: project.id }) });
       const number = delegation.numberOf(opened.sessionId);
       if (number === undefined) throw new Error('вкладка открыта, но уже закрыта');
       announce({ type: 'session:handoff', from: request.from, sessionId: opened.sessionId, number });
@@ -165,6 +168,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       reportLocal: (id, report) => delegation.reportLocal(id, report),
       kindOf: (id) => delegation.kindOf(id),
       noteClosing: (id, caller) => delegation.noteClosing(id, caller),
+      choices: async () => launcher?.choices(),
       hostsOf: async (caller) => {
         const project = (await projectOf(caller))?.id;
         if (project === undefined) return [];
@@ -235,7 +239,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
   }));
 
   const hooks: LauncherHooks = {
-    async prepare(sessionId) {
+    async prepare(sessionId, child) {
       const url = await mcpUrl();
       const dir = await assets();
       let tools: AgentToolsEndpoint | undefined;
@@ -243,7 +247,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       return {
         ...(tools && { tools }),
         // Повод для делегирования - только когда есть и инструменты, и скилл, на который он ссылается.
-        fragments: tools && dir !== undefined ? [PARALLEL_PROMPT] : [],
+        fragments: tools && dir !== undefined ? [PARALLEL_PROMPT, ...(child ? [CHILD_PROMPT] : [])] : [],
         args: dir !== undefined ? [`--plugin-dir=${dir}`] : [],
       };
     },

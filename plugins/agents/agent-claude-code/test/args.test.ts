@@ -11,6 +11,12 @@ const FRAGMENT = 'изоляция';
 const request = { sessionId: 'a', cwd: '/w' } as const;
 
 describe('FR-9002: порядок аргументов запуска', () => {
+  it('claudeArgs: --model и --effort первыми, значение вне списка отвергается', () => {
+    assert.deepEqual(claudeArgs({ ...request, model: 'opus', effort: 'high', prompt: 'P' }), ['--model', 'opus', '--effort', 'high', 'P']);
+    assert.throws(() => claudeArgs({ ...request, model: '--x' }), /model - одно из/);
+    assert.throws(() => claudeArgs({ ...request, effort: 'huge' }), /effort - одно из/);
+  });
+
   it('claudeArgs: --resume с id стоит до --add-dir', () => {
     assert.deepEqual(claudeArgs({ ...request, extraDirs: ['/b'], resumeId: ID_A, promptFragments: [FRAGMENT] }), ['--resume', ID_A, '--append-system-prompt', FRAGMENT, '--add-dir', '/b']);
   });
@@ -61,7 +67,7 @@ describe('id сессии', () => {
 describe('запуск как в Cyborg: оболочка входа, --settings, окружение', () => {
   it('launch: $SHELL -lc с закреплённым скриптом, порядок аргументов, файлы по id сессии без pid', async () => {
     await using r = await rig();
-    assert.deepEqual(await r.agent.facts(), { id: 'claude-code', title: 'Claude Code', found: true, version: '2.1.314', capabilities: { resume: true, history: true, events: true } });
+    assert.deepEqual(await r.agent.facts(), { id: 'claude-code', title: 'Claude Code', found: true, version: '2.1.314', capabilities: { resume: true, history: true, events: true, models: ['haiku', 'sonnet', 'opus', 'fable'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] } });
     const spec = await r.agent.launch({ sessionId: 'a1', cwd: '/w', resumeId: 'r-1', promptFragments: ['изоляция', 'кнопки'], prompt: 'привет', extraDirs: ['/x', '/y'] });
     assert.deepEqual(spec, {
       program: '$SHELL',

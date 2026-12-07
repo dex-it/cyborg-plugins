@@ -50,6 +50,40 @@ export interface ToolContext {
   kind?: SessionKind;
   /** Хосты проекта вызывающей: без них spawn_agent и close_agent не отдаются. */
   hosts?: readonly string[];
+  /** Что принимает агент новой сессии (`capabilities` cyborg.agent 1.1); нет - параметров model и effort у инструментов нет. */
+  choices?: ModelChoices | undefined;
+}
+
+export interface ModelChoices {
+  readonly models: readonly string[];
+  readonly efforts: readonly string[];
+}
+
+/** Модель и effort сессии, открытой инструментом; без них агент берёт свои по умолчанию. */
+export interface ModelChoice {
+  model?: string;
+  effort?: string;
+}
+
+/** Без них дочерняя получила бы модель по умолчанию, а не подобранную под её часть. */
+function modelProps(choices?: ModelChoices): Record<string, unknown> {
+  return {
+    ...(choices?.models.length ? { model: { type: 'string', enum: [...choices.models], description: 'Модель новой сессии; не задана - модель агента по умолчанию.' } } : {}),
+    ...(choices?.efforts.length ? { effort: { type: 'string', enum: [...choices.efforts], description: 'Effort новой сессии; не задан - по умолчанию.' } } : {}),
+  };
+}
+
+/** Проверка model и effort из аргументов инструмента; ошибка - строка. */
+export function readModelChoice(value: { model?: unknown; effort?: unknown }, choices?: ModelChoices): ModelChoice | string {
+  const out: ModelChoice = {};
+  for (const [key, allowed] of [['model', choices?.models ?? []], ['effort', choices?.efforts ?? []]] as const) {
+    const given = value[key];
+    if (given === undefined) continue;
+    if (allowed.length === 0) return `${key}: агент новой сессии выбора не даёт, убери параметр`;
+    if (typeof given !== 'string' || !allowed.includes(given)) return `${key} - одно из: ${allowed.join(', ')}`;
+    out[key] = given;
+  }
+  return out;
 }
 
 /** Промпт новой сессии уходит позиционным аргументом claude, а Linux ограничивает один аргумент 128 КиБ (MAX_ARG_STRLEN). */
@@ -88,14 +122,14 @@ export function branchNameProblem(name: unknown): string | null {
 
 /** Каталоги вызывающей сессии - перечень в схеме: модель видит, из чего выбирать активный каталог новой. */
 export function sessionTools(dirs: readonly string[], context: ToolContext = {}): McpTool[] {
-  const all = localTools(dirs);
+  const all = localTools(dirs, context.choices);
   const byName = (...names: string[]): McpTool[] => all.filter((t) => names.includes(t.name));
   if (context.kind === 'remote') return [...byName(LIST_SESSIONS_TOOL, SEND_TO_SESSION_TOOL), reportDoneTool('remote')];
   const local = context.child ? [...all, reportDoneTool('local')] : all;
-  return context.hosts?.length ? [...local, spawnAgentTool(dirs, context.hosts), closeAgentTool()] : local;
+  return context.hosts?.length ? [...local, spawnAgentTool(dirs, context.hosts, context.choices), closeAgentTool()] : local;
 }
 
-function spawnAgentTool(dirs: readonly string[], hosts: readonly string[]): McpTool {
+function spawnAgentTool(dirs: readonly string[], hosts: readonly string[], choices?: ModelChoices): McpTool {
   return {
     name: SPAWN_AGENT_TOOL,
     description:
@@ -123,6 +157,7 @@ function spawnAgentTool(dirs: readonly string[], hosts: readonly string[]): McpT
           additionalProperties: false,
         },
         keep: { type: 'boolean', description: 'Не удалять клоны, если сессия завершится сама, без close_agent.' },
+        ...modelProps(choices),
       },
       required: ['host', 'repo', 'branch', 'prompt'],
       additionalProperties: false,
@@ -170,7 +205,7 @@ function reportDoneTool(kind: SessionKind): McpTool {
   };
 }
 
-function localTools(dirs: readonly string[]): McpTool[] {
+function localTools(dirs: readonly string[], choices?: ModelChoices): McpTool[] {
   return [
     {
       name: OPEN_SESSION_TOOL,
@@ -184,6 +219,7 @@ function localTools(dirs: readonly string[]): McpTool[] {
         properties: {
           prompt: { type: 'string', minLength: 1, description: 'Первое сообщение новой сессии: задание целиком. Не начинается с «-».' },
           repo: { type: 'string', enum: [...dirs], description: 'Рабочий каталог новой сессии - один из каталогов проекта.' },
+          ...modelProps(choices),
         },
         required: ['prompt', 'repo'],
         additionalProperties: false,
@@ -255,19 +291,21 @@ export function promptProblem(text: string, name: string, limitHint = ''): strin
   return null;
 }
 
-export interface OpenSessionArgs {
+export interface OpenSessionArgs extends ModelChoice {
   prompt: string;
   repo: string;
 }
 
 /** Аргументы от модели; ошибка - строка, её текст вернётся модели. */
-export function validateOpenSession(value: unknown, dirs: readonly string[]): OpenSessionArgs | string {
-  const { prompt, repo } = args(value);
+export function validateOpenSession(value: unknown, dirs: readonly string[], choices?: ModelChoices): OpenSessionArgs | string {
+  const { prompt, repo, model, effort } = args(value);
   if (typeof prompt !== 'string' || !prompt.trim()) return 'prompt - непустая строка';
   const problem = promptProblem(prompt, 'prompt', ': сократи задание или передай его файлом');
   if (problem) return problem;
   if (typeof repo !== 'string' || !dirs.includes(repo)) return `repo - один из каталогов проекта: ${dirs.join(', ')}`;
-  return { prompt: prompt.trim(), repo };
+  const choice = readModelChoice({ model, effort }, choices);
+  if (typeof choice === 'string') return choice;
+  return { prompt: prompt.trim(), repo, ...choice };
 }
 
 export function validateSend(value: unknown, peers: readonly PeerInfo[], caller: number): { id: number; message: string } | string {
@@ -303,7 +341,7 @@ export interface Limits {
   idle_timeout_min?: number;
 }
 
-export interface SpawnArgs {
+export interface SpawnArgs extends ModelChoice {
   host: string;
   repo: string;
   branch: string;
@@ -319,8 +357,8 @@ const LIMIT_RANGES: Record<keyof Limits, [number, number]> = {
 };
 
 /** Аргументы spawn_agent от модели; ошибка - строка, её текст вернётся модели. */
-export function validateSpawn(value: unknown, dirs: readonly string[], hosts: readonly string[]): SpawnArgs | string {
-  const { host, repo, branch, prompt, limits, keep } = args(value);
+export function validateSpawn(value: unknown, dirs: readonly string[], hosts: readonly string[], choices?: ModelChoices): SpawnArgs | string {
+  const { host, repo, branch, prompt, limits, keep, model, effort } = args(value);
   if (typeof host !== 'string' || !hosts.includes(host)) return `host - один из хостов проекта: ${hosts.join(', ')}`;
   if (typeof repo !== 'string' || !dirs.includes(repo)) return `repo - один из каталогов проекта: ${dirs.join(', ')}`;
   const bad = branchNameProblem(branch);
@@ -329,7 +367,9 @@ export function validateSpawn(value: unknown, dirs: readonly string[], hosts: re
   const problem = promptProblem(prompt, 'prompt', ': сократи задание или передай его файлом');
   if (problem) return problem;
   if (keep !== undefined && typeof keep !== 'boolean') return 'keep - true или false';
-  const out: SpawnArgs = { host, repo, branch: branch as string, prompt: prompt.trim(), keep: keep === true };
+  const choice = readModelChoice({ model, effort }, choices);
+  if (typeof choice === 'string') return choice;
+  const out: SpawnArgs = { host, repo, branch: branch as string, prompt: prompt.trim(), keep: keep === true, ...choice };
   if (limits === undefined) return out;
   if (typeof limits !== 'object' || limits === null || Array.isArray(limits)) return 'limits - объект';
   const parsed: Limits = {};
@@ -434,6 +474,8 @@ export interface SessionsPort {
   hostsOf?(caller: number): Promise<readonly string[]>;
   /** Вкладку `id` закрывает инструментом сессия `caller`: от этого зависит сообщение открывшей. */
   noteClosing?(id: number, caller: number): void;
+  /** Что принимает агент новой сессии. */
+  choices?(): Promise<ModelChoices | undefined>;
   /** Перед ответом list_sessions: узнать у remote-sessions, какие удалённые вкладки остались без связи с хостом (`link: offline`). */
   refreshLinks?(): Promise<void>;
 }
@@ -449,7 +491,7 @@ export interface RemoteToolsPort {
 
 /** Поручение другой вкладке (`Handoffs.request` из handoff.ts): номер новой сессии, когда она открыта. */
 export interface HandoffPort {
-  request(from: number, repo: string, prompt: string, remote?: RemoteHandoff): Promise<number>;
+  request(from: number, repo: string, prompt: string, remote?: RemoteHandoff, choice?: ModelChoice): Promise<number>;
 }
 
 export function createSessionTools(
@@ -464,7 +506,8 @@ export function createSessionTools(
     const kind = sessions.kindOf?.(caller) ?? 'local';
     // Хосты спрашиваются у remote-sessions только когда есть кому ими распорядиться и вызывающая локальная.
     const hosts = remote && kind === 'local' ? ((await sessions.hostsOf?.(caller).catch(() => [])) ?? []) : [];
-    return { child: sessions.isChild(caller), kind, hosts };
+    const choices = kind === 'local' ? await sessions.choices?.().catch(() => undefined) : undefined;
+    return { child: sessions.isChild(caller), kind, hosts, choices };
   };
   return {
     tools: async (caller) => {
@@ -521,19 +564,25 @@ export function createSessionTools(
         return closeRemote(valid.id, valid.keep);
       }
       if (name === SPAWN_AGENT_TOOL && remote) {
-        const valid = validateSpawn(value, dirs, context.hosts ?? []);
+        const valid = validateSpawn(value, dirs, context.hosts ?? [], context.choices);
         if (typeof valid === 'string') throw new Error(valid);
         await remote.prepare(caller, valid.host, valid.limits);
-        const id = await handoffs.request(caller, valid.repo, valid.prompt, { host: valid.host, branch: valid.branch, keep: valid.keep, ...(valid.limits && { limits: valid.limits }) });
+        const id = await handoffs.request(caller, valid.repo, valid.prompt, { host: valid.host, branch: valid.branch, keep: valid.keep, ...(valid.limits && { limits: valid.limits }) }, ...choiceArg(valid));
         return `Открыта вкладка удалённой сессии ${String(id)} на ${valid.host}: клоны готовятся, итог придёт сообщением после report_done.`;
       }
       if (name !== OPEN_SESSION_TOOL) throw new Error(`неизвестный инструмент ${name}`);
-      const valid = validateOpenSession(value, dirs);
+      const valid = validateOpenSession(value, dirs, context.choices);
       if (typeof valid === 'string') throw new Error(valid);
-      const id = await handoffs.request(caller, valid.repo, valid.prompt);
+      const [choice] = choiceArg(valid);
+      const id = await (choice ? handoffs.request(caller, valid.repo, valid.prompt, undefined, choice) : handoffs.request(caller, valid.repo, valid.prompt));
       return `Открыта вкладка сессии ${String(id)} в ${valid.repo}.`;
     },
   };
+
+  /** Выбор модели - аргументом, только когда он есть. */
+  function choiceArg({ model, effort }: ModelChoice): [ModelChoice] | [] {
+    return model === undefined && effort === undefined ? [] : [{ ...(model !== undefined && { model }), ...(effort !== undefined && { effort }) }];
+  }
 
   /** Завершение удалённой сессии: на хосте процесс останавливается и клоны убираются, затем вкладка закрывается (это делает удалённая часть). */
   async function closeRemote(id: number, keep: boolean): Promise<string> {

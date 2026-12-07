@@ -37,6 +37,9 @@ interface Saved {
   readonly addDirs: readonly string[];
   readonly resumeId?: string;
   readonly project?: string;
+  /** С ними открыта дочерняя: восстановленная вкладка продолжает на них же. */
+  readonly model?: string;
+  readonly effort?: string;
   /** Кто открыл сессию и к какой семье она относится: метка и цвет вкладки (рисует вид). */
   readonly lineage: Lineage;
 }
@@ -44,7 +47,7 @@ interface Saved {
 /** Точки подключения делегирования (delegate.ts): сессия получает MCP-инструменты, плагин Claude Code и учёт состояния. Без него launcher работает как до M-04. */
 export interface LauncherHooks {
   /** Перед запуском: токен и адрес сервера MCP, дополнения к промпту и аргументы запуска (ключ плагина Claude Code). */
-  prepare(sessionId: string): Promise<{ tools?: AgentToolsEndpoint; fragments: readonly string[]; args: readonly string[] }>;
+  prepare(sessionId: string, child: boolean): Promise<{ tools?: AgentToolsEndpoint; fragments: readonly string[]; args: readonly string[] }>;
   lineageOf(parent: string | undefined): Lineage;
   /** Вкладка добавлена в реестр. */
   attach(tab: Tab, lineage: Lineage, adopted: boolean): void;
@@ -76,6 +79,8 @@ const dataOf = (saved: Saved) => ({
   addDirs: [...saved.addDirs],
   ...(saved.resumeId !== undefined && { resumeId: saved.resumeId }),
   ...(saved.project !== undefined && { project: saved.project }),
+  ...(saved.model !== undefined && { model: saved.model }),
+  ...(saved.effort !== undefined && { effort: saved.effort }),
   ...(saved.lineage.parent !== undefined && { parent: saved.lineage.parent }),
   ...(saved.lineage.parentNumber !== undefined && { parentNumber: saved.lineage.parentNumber }),
   ...(saved.lineage.family !== undefined && { family: saved.lineage.family }),
@@ -89,6 +94,11 @@ const lineageIn = (data: unknown): Lineage => {
 };
 const byId = (a: { pluginId: string }, b: { pluginId: string }): number => (a.pluginId < b.pluginId ? -1 : a.pluginId > b.pluginId ? 1 : 0);
 
+const choiceOf = ({ model, effort }: { model?: string | undefined; effort?: string | undefined }): { model?: string; effort?: string } => ({
+  ...(model !== undefined && { model }),
+  ...(effort !== undefined && { effort }),
+});
+
 export interface OpenOptions {
   readonly labels?: SessionLabelsPatch;
   readonly parent?: string;
@@ -100,6 +110,8 @@ export interface Launcher {
   /** Поставщики `cyborg.agent` по порядку id. */
   agents(): AgentProvider[];
   open(input: CreateInput, options?: OpenOptions): Promise<Opened>;
+  /** Модели и effort агента, который откроется без названного (дочерняя open_session); выбора нет - `undefined`. */
+  choices(): Promise<{ models: readonly string[]; efforts: readonly string[] } | undefined>;
   /** Восстановление вышедшей сессии вручную в её вкладке (`sessions.restore`). */
   restore(doc: string): Promise<Opened>;
   /** Новый билет на идущую сессию: вид после перезагрузки окна просит его, прежний одноразовый. */
@@ -129,6 +141,12 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     if (facts.found) factsCache.set(provider.pluginId, { at: Date.now(), facts });
     else factsCache.delete(provider.pluginId);
     return facts;
+  }
+
+  async function choices(): Promise<{ models: readonly string[]; efforts: readonly string[] } | undefined> {
+    const { facts } = await pick(undefined);
+    const { models = [], efforts = [] } = facts.capabilities;
+    return models.length > 0 || efforts.length > 0 ? { models, efforts } : undefined;
   }
 
   /** Агент по имени плагина; не назван - первый найденный по порядку id. */
@@ -239,7 +257,7 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     const sessionId = `s${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
     // Восстановленная вкладка остаётся в своей семье (родитель и семья лежат в документе), новая - у того, кто её открыл.
     const lineage: Lineage = existing !== undefined ? lineageIn(existing.data) : (hooks?.lineageOf(options.parent) ?? {});
-    const prepared = await hooks?.prepare(sessionId);
+    const prepared = await hooks?.prepare(sessionId, lineage.parent !== undefined);
     const promptFragments = [...(await collectFragments(ctx.contracts.all('cyborg.session-prompt', 1), (m) => ctx.log(m))), ...(prepared?.fragments ?? [])];
     let handle: PtyHandle;
     try {
@@ -249,6 +267,8 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
         ...(input.addDirs.length > 0 && { extraDirs: input.addDirs }),
         ...(input.prompt !== undefined && { prompt: input.prompt }),
         ...(input.resumeId !== undefined && { resumeId: input.resumeId }),
+        ...(input.model !== undefined && { model: input.model }),
+        ...(input.effort !== undefined && { effort: input.effort }),
         ...(promptFragments.length > 0 && { promptFragments }),
         ...(prepared?.tools && { tools: prepared.tools }),
       });
@@ -265,7 +285,7 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
       throw error;
     }
     const title = existing?.title ?? `${facts.title} ${String(++counter)}`;
-    const saved: Saved = { agent: provider.pluginId, sessionId, pty: `${handle.id}:${String(handle.pid)}`, cwd: input.cwd, addDirs: input.addDirs, lineage, project, ...(input.resumeId !== undefined && { resumeId: input.resumeId }) };
+    const saved: Saved = { agent: provider.pluginId, sessionId, pty: `${handle.id}:${String(handle.pid)}`, cwd: input.cwd, addDirs: input.addDirs, lineage, project, ...(input.resumeId !== undefined && { resumeId: input.resumeId }), ...choiceOf(input) };
     let doc: string;
     try {
       if (existing) {
@@ -295,7 +315,7 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     const resumeId = field(doc.data, 'resumeId');
     const input = validateCreateInput({ cwd: field(doc.data, 'cwd'), addDirs: strings(doc.data, 'addDirs'), agent: field(doc.data, 'agent'), ...(resumeId !== undefined && { resumeId }) });
     if (typeof input === 'string') throw new Error(`${doc.title}: данные вкладки не годятся (${input})`);
-    return open(input, {}, doc);
+    return open({ ...input, ...choiceOf({ model: field(doc.data, 'model'), effort: field(doc.data, 'effort') }) }, {}, doc);
   }
 
   /**
@@ -319,11 +339,11 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
       registry.add(tab);
       const lineage = lineageIn(doc.data);
       hooks?.attach(tab, lineage, true);
-      const watching = track(tab, handle, provider, { agent, sessionId, pty: `${info.id}:${String(info.pid)}`, cwd, addDirs, lineage, ...(project !== undefined && { project }), ...(resumeId !== undefined && { resumeId }) });
+      const watching = track(tab, handle, provider, { agent, sessionId, pty: `${info.id}:${String(info.pid)}`, cwd, addDirs, lineage, ...(project !== undefined && { project }), ...(resumeId !== undefined && { resumeId }), ...choiceOf({ model: field(doc?.data, 'model'), effort: field(doc?.data, 'effort') }) });
       ctx.log(`${doc.title}: подхвачена оставленная сессия, pid ${String(handle.pid)}`);
       void provider?.impl.facts().then(watching, (error: unknown) => ctx.log(`${agent}: факты подхваченной сессии - ${String(error)}`, 'warn'));
     }
   }
 
-  return { agents, open: (input, options) => open(input, options), restore, present, adopt };
+  return { agents, open: (input, options) => open(input, options), choices, restore, present, adopt };
 }

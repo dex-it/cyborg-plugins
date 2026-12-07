@@ -55,7 +55,7 @@ needs: [ssh, git, claude]
 | Канал | Команда | Кому открыта |
 |---|---|---|
 | `remote:create` | `remote-sessions.create <проект> {host, repo, branch}` | плагинам |
-| (spawn_agent) | `remote-sessions.create-task <проект> {host, repo, branch, prompt, keep?, limits?, spawnedBy?}` | плагинам |
+| (spawn_agent) | `remote-sessions.create-task <проект> {host, repo, branch, prompt, keep?, limits?, spawnedBy?, model?, effort?}` | плагинам |
 | (spawn_agent, хосты проекта) | `remote-sessions.hosts <проект>`, `remote-sessions.prepare <проект> <хост> <limits>` (хост в порядке и под пределом числа сессий) | плагинам |
 | (report_done) | `remote-sessions.report <resumeId>` - итог круга отмечен на хосте | плагинам |
 | `remote:discover` | `remote-sessions.discover <проект>` | плагинам |

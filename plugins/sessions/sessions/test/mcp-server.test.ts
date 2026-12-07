@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { access, mkdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { PARALLEL_PROMPT } from '../delegate.ts';
+import { CHILD_PROMPT, EXECUTION_SKILL, PARALLEL_PROMPT } from '../delegate.ts';
 import { claudeArgs, rig, settle, until, type Proc, type Rig } from './kit.ts';
 import { echoTool, mcpOf, textsUnder, type Mcp } from './mcp-kit.ts';
 
@@ -424,7 +424,7 @@ test('повод к делегированию и плагин Claude Code: си
   assert.ok(await exists(path.join(dir, 'hooks', 'lsp-reap.sh')));
   // Все ресурсы на месте без `.txt` и без бита исполнения: хук зовётся как `bash <файл>`.
   const files = (await textsUnder(dir)).map((f) => path.relative(dir, f.file)).sort();
-  assert.deepEqual(files, ['.claude-plugin/plugin.json', '.installed', 'hooks/hooks.json', 'hooks/lsp-reap.sh', 'skills/parallel-sessions/SKILL.md']);
+  assert.deepEqual(files, ['.claude-plugin/plugin.json', '.installed', 'hooks/hooks.json', 'hooks/lsp-reap.sh', 'skills/parallel-sessions/SKILL.md', 'skills/task-execution/SKILL.md']);
   r.clean();
 });
 
@@ -502,4 +502,32 @@ test('дочерняя открывается с нынешними репози
   const list = JSON.parse((await mcp.tool('list_sessions')).text) as any[];
   assert.deepEqual(list.map((p) => p.id), [1, 2]);
   assert.ok(sessionId);
+});
+
+test('model и effort open_session уходят дочерней и переживают восстановление; негодное значение - отказ; повод вести поручение - только дочерней', async () => {
+  await using r = await rig();
+  const parent = await human(r);
+  const promptOf = (proc: Proc): string => proc.args[proc.args.indexOf('--append-system-prompt') + 1] ?? '';
+  const valueOf = (proc: Proc, flag: string): string | undefined => (proc.args.includes(flag) ? proc.args[proc.args.indexOf(flag) + 1] : undefined);
+  assert.ok(!promptOf(parent.proc).includes(CHILD_PROMPT));
+  assert.ok(CHILD_PROMPT.includes(EXECUTION_SKILL));
+  const schema = (await parent.mcp.tools()).find((t) => t.name === 'open_session')?.inputSchema as { properties: Record<string, { enum?: string[] }> };
+  assert.deepEqual([schema.properties.model?.enum, schema.properties.effort?.enum], [['haiku', 'sonnet', 'opus', 'fable'], ['low', 'medium', 'high', 'xhigh', 'max']]);
+  for (const bad of [{ model: '--x' }, { effort: 'huge' }]) {
+    const refused = await parent.mcp.tool('open_session', { prompt: 'задание', repo: r.repoA, ...bad });
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, /одно из/);
+  }
+  assert.equal(r.pty.procs.length, 1);
+  await parent.mcp.tool('open_session', { prompt: 'задание', repo: r.repoA, model: 'sonnet', effort: 'medium' });
+  const child = r.last();
+  assert.deepEqual([valueOf(child, '--model'), valueOf(child, '--effort')], ['sonnet', 'medium']);
+  assert.ok(promptOf(child).includes(CHILD_PROMPT));
+  await parent.mcp.tool('open_session', { prompt: 'задание', repo: r.repoA });
+  assert.deepEqual([valueOf(r.last(), '--model'), valueOf(r.last(), '--effort')], [undefined, undefined], 'без них - как раньше');
+  child.exit(0);
+  await until('вышла', async () => ((await r.run('sessions.running')) as unknown[]).length === 2);
+  const previous = (await r.run('sessions.previous')) as { id: string }[];
+  await r.run('sessions.restore', previous[0]?.id);
+  assert.deepEqual([valueOf(r.last(), '--model'), valueOf(r.last(), '--effort')], ['sonnet', 'medium']);
 });
