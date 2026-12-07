@@ -13,6 +13,9 @@ declare module '@cyborg-harness/contracts' {
     'cyborg.session-bar': { 1: SessionBar };
     'cyborg.prompts': { 1: Prompts };
     'cyborg.pr-lookup': { 1: PrLookup };
+    'cyborg.terminal': { 1: Terminal };
+    'cyborg.tree-actions': { 1: TreeActions };
+    'cyborg.launch-buttons': { 1: LaunchButtons };
   }
 }
 
@@ -380,4 +383,117 @@ export interface GitV12 extends GitV11 {
   grep(root: string, request: GitGrepRequest, signal?: AbortSignal): Promise<GitGrepReply>;
   /** Строки `+` и `-` рабочего дерева и индекса против HEAD (clean-фильтры, внешний diff и textconv репозитория не запускаются) и список новых файлов. */
   changes(root: string, signal?: AbortSignal): Promise<GitChanges>;
+}
+
+// ---------- cyborg.terminal ----------
+
+/** Что выполнить в окне системного терминала: argv поэлементно, текстом команды слова не склеиваются. */
+export interface TerminalCommand {
+  /** Программа и её аргументы. */
+  readonly argv: readonly string[];
+  /** Абсолютный каталог запуска. */
+  readonly cwd: string;
+}
+
+export type TerminalReply = { readonly ok: true } | { readonly error: string };
+
+/**
+ * `cyborg.terminal` 1, кратность one, поставщик `viewer`: команда в окне системного терминала с кодом выхода и «Нажмите Enter».
+ * Одобрения команды здесь нет: его спрашивает потребитель до вызова `run`, а отказы окружения узнаёт заранее через `unavailable`.
+ * Контракт равен праву запустить любую программу от имени человека. `run` объявлен с `guard` `fs.read` на `cwd`.
+ */
+export interface Terminal {
+  /** Почему окно терминала не открыть (платформа, логин-оболочка не семейства sh, нет эмулятора); `null` - открыть можно. */
+  unavailable(): Promise<string | null>;
+  run(command: TerminalCommand): Promise<TerminalReply>;
+  /** Запускается ли файл (бит исполнения, shebang, расширение): пункт «Запустить в терминале» (фича 18). */
+  runnable(file: string): Promise<boolean>;
+  /** Запуск файла, как кнопкой просмотра: вопрос «Запустить?», одобрение и окно «Файл не запущен» - у поставщика. */
+  runFile(file: string): Promise<void>;
+}
+
+// ---------- cyborg.tree-actions ----------
+
+export type TreeRowKind = 'file' | 'dir' | 'root';
+
+/** Чьё дерево показано. */
+export interface TreeScope {
+  /** Сессия дерева; у дерева проекта нет. */
+  readonly sessionId?: string;
+  readonly projectId?: string;
+}
+
+/** Строка дерева: `root` - абсолютный корень, `rel` - путь от него (`.` у самого корня). */
+export interface TreeRowRequest extends TreeScope {
+  readonly root: string;
+  readonly rel: string;
+  readonly kind: TreeRowKind;
+}
+
+/** Действующая запись действия дерева после наложения слоёв. */
+export interface TreeActionItem {
+  readonly label: string;
+  /** `builtin` исполняет `files` по подписи, остальные - поставщик (`run`). */
+  readonly kind: 'agent' | 'console' | 'builtin';
+  readonly applies: TreeRowKind | 'any';
+  /** Шаблоны имени через запятую (`*`, `?`, регистр не важен); нет - любое имя. */
+  readonly mask?: string;
+  /** `middle`, `shift+left`, ... , `alt+right`; `ctrl` на macOS означает Cmd. */
+  readonly gesture?: string;
+  /** Сочетание, которым владеет эта запись дерева: занятое кнопкой полосы сюда не попадает. */
+  readonly hotkey?: string;
+}
+
+/** Чем кончился запуск своей записи. */
+export type TreeActionOutcome =
+  /** Текст агенту: доставляет `files` (в сессию дерева либо новой сессией с этим первым сообщением). */
+  | { readonly agent: { readonly text: string; readonly submit: boolean } }
+  /** Команда запущена или человек отменил вопрос. */
+  | { readonly done: true }
+  | { readonly refuse: string };
+
+/**
+ * `cyborg.tree-actions` 1, кратность one, поставщик `command-buttons`, потребитель `files`.
+ * `reasons` и `run` объявляются с `guard` `fs.read` на `0.root`. Без поставщика у `files` остаётся встроенный набор.
+ */
+export interface TreeActions {
+  /** Набор в порядке меню: встроенные и свои; выключенных записей в нём нет. */
+  items(scope: TreeScope): Promise<TreeActionItem[]>;
+  /** Подпись своей записи - причина, по которой её не выполнить для этой строки. Встроенные записи причин не получают. */
+  reasons(row: TreeRowRequest): Promise<Readonly<Record<string, string>>>;
+  /** Запускает свою запись (не `builtin`): одобрение и исполнение команды, сборка текста агенту - у поставщика. */
+  run(row: TreeRowRequest, label: string): Promise<TreeActionOutcome>;
+  onChange(listener: () => void): Subscription;
+}
+
+// ---------- cyborg.launch-buttons ----------
+
+/** Вид карточки: MR/PR, задача GitHub или GitLab, задача Jira. */
+export type LaunchPlace = 'mr' | 'task' | 'jira';
+
+/** Своя кнопка запуска сессии на карточке. */
+export interface LaunchButtonItem {
+  readonly label: string;
+  /** Подсказка: описание и промпт; у негодной - причина. */
+  readonly title: string;
+  /** Негодная кнопка видна, но не нажимается. */
+  readonly bad?: boolean;
+}
+
+export interface LaunchState {
+  /** Свои включённые кнопки по местам в порядке набора, негодные в конце. */
+  readonly buttons: Readonly<Record<LaunchPlace, readonly LaunchButtonItem[]>>;
+  /** Подсказки встроенных кнопок по id промпта (`mr.review`, `mr.rework`, `mr.ci`, `task.start`, `jira.start`). */
+  readonly hints: Readonly<Record<string, string>>;
+}
+
+/**
+ * `cyborg.launch-buttons` 1, кратность one, поставщик `command-buttons`, потребитель `trackers`.
+ * Подстановки своего места (`{mr_url}`; `{task_url}`, `{status_command}`; `{jira_key}`) заполняет потребитель, как у встроенных промптов.
+ */
+export interface LaunchButtons {
+  state(): Promise<LaunchState>;
+  /** Шаблон первого сообщения своей кнопки; выключенная, негодная и исчезнувшая - отказ с причиной. */
+  template(place: LaunchPlace, label: string): Promise<string>;
+  onChange(listener: () => void): Subscription;
 }

@@ -176,7 +176,7 @@ describe('поиск эмулятора и terminalLaunch', () => {
     assert.deepEqual(await host.findTerminal(), { name: 'x-terminal-emulator', target: 'kitty' });
     for (const [target, head] of [['kitty', []], ['wezterm', ['start', '--']], ['gnome-terminal', ['--']]] as const) {
       const r = terminalLaunch('linux', '/bin/sh', '/d', ['/d/f'], { name: 'x-terminal-emulator', target });
-      assert.deepEqual(r, { program: 'x-terminal-emulator', args: [...head, '/bin/sh', '-lc', RUN_SCRIPT, 'cyborg-run', '/d', '/d/f'] }, target);
+      assert.deepEqual(r, { program: 'x-terminal-emulator', args: [...head, '/bin/sh', '-lc', RUN_SCRIPT, 'cyborg-run', '', '/d', '/d/f'] }, target);
     }
   });
 
@@ -201,7 +201,7 @@ describe('поиск эмулятора и terminalLaunch', () => {
     assert.deepEqual(Object.keys(forms).sort(), TERMINALS.filter((t) => t !== 'x-terminal-emulator').sort());
     for (const [name, head] of Object.entries(forms)) {
       const r = terminalLaunch('linux', '/bin/zsh', '/d', ['/d/f'], { name });
-      assert.deepEqual(r, { program: name, args: [...head, '/bin/zsh', '-lc', RUN_SCRIPT, 'cyborg-run', '/d', '/d/f'] }, name);
+      assert.deepEqual(r, { program: name, args: [...head, '/bin/zsh', '-lc', RUN_SCRIPT, 'cyborg-run', '', '/d', '/d/f'] }, name);
     }
     assert.deepEqual(termArgs('xterm', ['a']), ['-e', 'a']);
   });
@@ -228,7 +228,7 @@ describe('поиск эмулятора и terminalLaunch', () => {
     const r = terminalLaunch('darwin', undefined, path.dirname(file), ['bash', file]);
     assert.ok('args' in r);
     assert.equal(r.program, 'osascript');
-    assert.deepEqual(r.args.slice(-6), ['-c', RUN_SCRIPT, 'cyborg-run', path.dirname(file), 'bash', file]);
+    assert.deepEqual(r.args.slice(-7), ['-c', RUN_SCRIPT, 'cyborg-run', '', path.dirname(file), 'bash', file]);
     assert.equal(r.args.filter((a) => a.includes('PWNED')).length, 1);
   });
 
@@ -246,8 +246,8 @@ describe('поиск эмулятора и terminalLaunch', () => {
 });
 
 describe('RUN_SCRIPT', () => {
-  const sh = (dir: string, command: string[], env: NodeJS.ProcessEnv = {}) =>
-    spawnSync('bash', ['-c', RUN_SCRIPT, 'cyborg-run', dir, ...command], { input: '', encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
+  const sh = (dir: string, command: string[], env: NodeJS.ProcessEnv = {}, envFile = '') =>
+    spawnSync('bash', ['-c', RUN_SCRIPT, 'cyborg-run', envFile, dir, ...command], { input: '', encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
 
   it('unset всех переменных сессии', () => {
     const inherited = ['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_EFFORT', 'CLAUDE_PID', 'CYBORG_CWD', 'CYBORG_MCP', 'CYBORG_PLUGIN'];
@@ -278,7 +278,7 @@ describe('RUN_SCRIPT', () => {
       'script, cwd = sys.argv[1], sys.argv[2]',
       'pid, fd = pty.fork()',
       'if pid == 0:',
-      "    os.execvp('bash', ['bash', '-c', script, 'cyborg-run', cwd, 'bash', '-c', 'echo started; sleep 30'])",
+      "    os.execvp('bash', ['bash', '-c', script, 'cyborg-run', '', cwd, 'bash', '-c', 'echo started; sleep 30'])",
       "out = b''",
       'def pump(marker):',
       '    global out',

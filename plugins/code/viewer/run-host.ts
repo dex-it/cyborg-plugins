@@ -1,6 +1,6 @@
 import type { AskDialog, PluginContext } from '@cyborg-harness/contracts';
-import type { RunHost } from './run-file.ts';
-import { TERMINALS, warningText, type RunWarning } from './run-text.ts';
+import type { RunHost, TempFile } from './run-file.ts';
+import { terminalOrder, warningText, type RunWarning } from './run-text.ts';
 import { cleanPath } from './text.ts';
 
 // Привязка запуска файла к шлюзу ядра. Программы, которые плагин вправе запускать, названы в манифесте; здесь - постоянные тексты их скриптов (тест сверяет их с манифестом).
@@ -15,6 +15,13 @@ export const HASH_SCRIPT = 'sha256sum -- "$1" 2>/dev/null || shasum -a 256 -- "$
 export const WHICH_TAG = 'cyborg-which';
 export const EXEC_TAG = 'cyborg-exec';
 export const HASH_TAG = 'cyborg-hash';
+/** Временный файл `$2` в новом каталоге под `$1`: права 0700 и 0600, содержимое - со стандартного ввода (в нём значения переменных, в аргументах им не место). */
+export const TEMP_SCRIPT = 'umask 077; mkdir -p -- "$1" && d=$(mktemp -d "$1/run-XXXXXXXX") && cat > "$d/$2" && printf "%s\\n" "$d/$2"';
+export const TEMP_TAG = 'cyborg-temp';
+/** Подкаталог временного каталога плагина для файлов запуска. */
+export const TEMP_DIR = 'run-env';
+/** Сколько живёт временный файл, который не убрал сам скрипт запуска. */
+export const TEMP_TTL_MS = 60_000;
 
 /** Переменные показа, без которых эмулятор терминала не откроет окно: базовое окружение шлюза их не передаёт. */
 export const DISPLAY_VARS = ['DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'] as const;
@@ -26,10 +33,34 @@ const MAX_DIALOG_TEXT = 4000;
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const firstLine = (text: string): string => text.split('\n').find((l) => l.trim() !== '')?.trim() ?? '';
 
+/** Остатки убитого приложения: каталоги старше срока. Свежие могут принадлежать соседнему окну с тем же `userData`. */
+export async function sweepTemp(ctx: PluginContext, now: number = Date.now()): Promise<void> {
+  const base = `${ctx.os.paths.temp}/${TEMP_DIR}`;
+  const entries = await ctx.os.fs.list(base).catch(() => []);
+  for (const entry of entries) {
+    const dir = `${base}/${entry.name}`;
+    const stat = await ctx.os.fs.stat(dir).catch(() => undefined);
+    if (stat !== undefined && now - stat.mtimeMs > TEMP_TTL_MS) await ctx.os.fs.remove(dir).catch(() => undefined);
+  }
+}
+
 export function hostOf(ctx: PluginContext, platform: string = process.platform): RunHost {
   const { fs, process: proc, env } = ctx.os;
   if (proc === undefined) throw new Error('нет права process: запуск файла недоступен');
   const sh = (script: string, tag: string, arg: string, timeoutMs = 20_000) => proc.run('sh', ['-c', script, tag, arg], { timeoutMs });
+
+  // Свои временные файлы: убираются сроком и выгрузкой плагина.
+  const own = new Set<string>();
+  let hooked = false;
+  const drop = async (dir: string): Promise<void> => {
+    own.delete(dir);
+    await fs.remove(dir).catch(() => undefined);
+  };
+  const hook = (): void => {
+    if (hooked) return;
+    hooked = true;
+    ctx.subscriptions.add({ dispose: () => void [...own].forEach((dir) => void drop(dir)) });
+  };
 
   return {
     platform,
@@ -56,8 +87,21 @@ export function hostOf(ctx: PluginContext, platform: string = process.platform):
       if (r.code !== 0 || hex === null) throw new Error(firstLine(r.stderr) || `не удалось посчитать хэш (код ${String(r.code)})`);
       return hex[1] as string;
     },
-    async findTerminal() {
-      for (const name of TERMINALS) {
+    async terminalVar() {
+      return (await env?.get('TERMINAL')) || undefined;
+    },
+    async writeTemp(name, text): Promise<TempFile> {
+      const r = await proc.run('sh', ['-c', TEMP_SCRIPT, TEMP_TAG, `${ctx.os.paths.temp}/${TEMP_DIR}`, name], { input: text, timeoutMs: 20_000 });
+      const file = firstLine(r.stdout);
+      if (r.code !== 0 || !file.endsWith(`/${name}`)) throw new Error(`Не удалось записать временный файл запуска: ${firstLine(r.stderr) || `код ${String(r.code)}`}`);
+      const dir = file.slice(0, file.lastIndexOf('/'));
+      hook();
+      own.add(dir);
+      setTimeout(() => void drop(dir), TEMP_TTL_MS).unref?.();
+      return { file, remove: () => drop(dir) };
+    },
+    async findTerminal(chosen) {
+      for (const name of terminalOrder(chosen)) {
         const r = await sh(WHICH_SCRIPT, WHICH_TAG, name, 5000).catch(() => undefined);
         if (r?.code !== 0 || r.stdout.trim() === '') continue;
         const real = firstLine(r.stdout);
