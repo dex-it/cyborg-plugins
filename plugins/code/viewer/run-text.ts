@@ -96,6 +96,43 @@ export function envFileText(overlay: EnvOverlay): string {
   return lines.length ? `${lines.join('\n')}\n` : '';
 }
 
+/** Имена слоя, которые в самом деле попадут в файл окружения: их и называет вопрос о запуске. */
+export const envNames = (overlay: EnvOverlay): { set: string[]; unset: string[] } => ({
+  set: Object.keys(overlay.set).filter((name) => ENV_NAME.test(name)),
+  unset: overlay.unset.filter((name) => ENV_NAME.test(name)),
+});
+
+// Что в окне не видно, переставляет соседние символы или может слиться: управляющие, форматные, невидимые, чужие пробелы и пробел вслед за пробелом.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|(?! )\p{Zs}|(?<= ) /gu;
+
+/** Слово для показа человеку: в кавычках, всё скрытое - кодом `\u{...}`, кавычка и обратная черта экранированы. */
+export const visible = (word: string): string => `"${word.replace(/[\\"]/g, '\\$&').replace(HIDDEN, (c) => `\\u{${(c.codePointAt(0) as number).toString(16)}}`)}"`;
+
+/** Вопрос перед запуском по просьбе другого плагина (`cyborg.terminal`): всё, что уйдёт в окно терминала. Значений переменных нет. */
+export interface CommandWarning {
+  readonly argv: readonly string[];
+  readonly cwd: string;
+  readonly set: readonly string[];
+  readonly unset: readonly string[];
+}
+
+export function commandText(p: CommandWarning): { message: string; detail: string } {
+  const [program = '', ...args] = p.argv;
+  return {
+    message: 'Запустить команду в терминале?',
+    detail: [
+      `Программа: ${visible(program)}`,
+      args.length ? `Аргументы (${String(args.length)}):` : 'Аргументов нет',
+      ...args.map((arg, i) => `${String(i + 1)}: ${visible(arg)}`),
+      `Каталог: ${visible(p.cwd)}`,
+      `Добавляемые переменные: ${p.set.length ? p.set.join(', ') : 'нет'}`,
+      ...(p.unset.length ? [`Снимаемые переменные: ${p.unset.join(', ')}`] : []),
+      '',
+      'Запуск просит другой плагин. Команда выполнится с правами вашего пользователя.',
+    ].join('\n'),
+  };
+}
+
 /** Эмуляторы терминала Linux в порядке попыток. */
 export const TERMINALS = ['x-terminal-emulator', 'gnome-terminal', 'konsole', 'xfce4-terminal', 'kitty', 'alacritty', 'wezterm', 'foot', 'xterm'] as const;
 
