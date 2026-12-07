@@ -1,3 +1,4 @@
+import { NO_LAUNCH, readLaunch } from './launch.ts';
 import type { Disposable, UiContext } from '@cyborg-harness/contracts';
 import type { TaskRef } from '../refs.ts';
 import type { TasksProject } from '../tasks.ts';
@@ -14,7 +15,7 @@ import { TasksView, type TasksApi, type TasksViewHost, type ViewProject } from '
 const REVEAL_AGAIN_MS = 80;
 
 /** Сообщения главной части виду. */
-type Message = { readonly type: 'project' } | { readonly type: 'sessions' } | { readonly type: 'reveal'; readonly projectId: string; readonly key: string };
+type Message = { readonly type: 'project' } | { readonly type: 'sessions' } | { readonly type: 'launch' } | { readonly type: 'reveal'; readonly projectId: string; readonly key: string };
 
 /** Ответ `trackers.tasks.start`. */
 type Outcome =
@@ -55,8 +56,10 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     trackedRefs: () => [],
     applyStatuses: () => undefined,
     sessionOf: (key) => (live.has(key) ? { exited: false } : undefined),
-    startTask: (task, anchor) => void start(task, anchor),
+    startTask: (task, anchor, button) => void start(task, anchor, undefined, button),
+    launch: () => launch,
   };
+  let launch = NO_LAUNCH;
   const view = new TasksView(host, commandApi(ctx), statePrefs(ctx));
   root.append(sheet, view.element);
   let disposed = false;
@@ -78,17 +81,17 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   };
 
   /** «Начать»: главная часть решает (переключить, создать, спросить репозиторий), вид показывает меню и отказы. */
-  async function start(task: Task, anchor: HTMLElement, repo?: string): Promise<void> {
+  async function start(task: Task, anchor: HTMLElement, repo?: string, button?: string): Promise<void> {
     const project = current.project;
     if (!project) return;
     try {
-      const outcome = (await ctx.commands.run('trackers.tasks.start', project.id, { kind: task.kind, host: task.host, path: task.path, number: task.number }, ...(repo === undefined ? [] : [repo]))) as Outcome;
+      const outcome = (await ctx.commands.run('trackers.tasks.start', project.id, { kind: task.kind, host: task.host, path: task.path, number: task.number, ...(button !== undefined && { button }) }, ...(repo === undefined ? [] : [repo]))) as Outcome;
       if (outcome.action === 'menu') {
         const box = typeof anchor.getBoundingClientRect === 'function' ? anchor.getBoundingClientRect() : undefined;
         const items = repoLabels(outcome.repos).map((label, i) => ({ id: String(i), label }));
         const answer = await ctx.dialogs.show({ kind: 'menu', items, at: { x: Math.round(box?.left ?? 16), y: Math.round(box?.bottom ?? 40) } });
         const chosen = answer === undefined ? undefined : outcome.repos[Number(answer)];
-        if (chosen !== undefined) await start(task, anchor, chosen);
+        if (chosen !== undefined) await start(task, anchor, chosen, button);
         return;
       }
       if (outcome.action === 'none') view.report(task.key, `Сессия не начата: ${outcome.reason}.`);
@@ -97,6 +100,14 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       view.report(task.key, `Сессия не начата: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+
+  const loadLaunch = async (): Promise<void> => {
+    const next = await readLaunch((command) => ctx.commands.run(command));
+    // Набор не изменился - список не перерисовывается: фон не должен сбивать фокус и выделение.
+    if (disposed || JSON.stringify(next) === JSON.stringify(launch)) return;
+    launch = next;
+    view.repaint();
+  };
 
   const panelEvent = (event: PanelEvent): void => {
     if (disposed) return;
@@ -128,6 +139,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       const msg = message as Message | null;
       if (msg?.type === 'project') void loadProject();
       else if (msg?.type === 'sessions') void loadLive();
+      else if (msg?.type === 'launch') void loadLaunch();
       else if (msg?.type === 'reveal' && msg.projectId === current.project?.id) {
         view.reveal(msg.key);
         // Область могла быть скрыта вкладкой колонки, когда пришло сообщение: просьба окну и сообщение виду идут разными путями, и прокрутка скрытой строки ничего не делает.
@@ -144,6 +156,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   const timer = setInterval(() => {
     if (ctx.visible) view.tick();
   }, SNAPSHOT_TICK_MS);
+  void loadLaunch();
   void loadProject().then(() => {
     if (ctx.visible) panelEvent('open');
   });

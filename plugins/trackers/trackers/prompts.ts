@@ -54,3 +54,11 @@ export const fillPrompt = (template: string, values: Readonly<Record<string, str
 export function taskPrompt(ref: TaskRef, template: string = DEFAULT_PROMPTS['task.start'].text): string {
   return fillPrompt(template, { task_url: taskUrl(ref), status_command: ref.kind === 'github' ? 'gh issue edit' : 'glab issue update' });
 }
+
+/** Подпись своей кнопки из аргумента команды: строка по форме подписи или ничего. */
+export const buttonOf = (value: unknown): string | undefined => {
+  const button = typeof value === 'object' && value !== null ? (value as { button?: unknown }).button : undefined;
+  if (button === undefined) return undefined;
+  if (typeof button !== 'string' || !button || button.length > 200) throw new Error('Некорректная подпись кнопки');
+  return button;
+};

@@ -1,3 +1,4 @@
+import { buttonOf } from './prompts.ts';
 import type { TrackersEnv } from './env.ts';
 import { messageOf } from './env.ts';
 import { StartGuard } from './binding.ts';
@@ -77,7 +78,10 @@ export function activateTasks(env: TrackersEnv): void {
         project: async (id) => (await env.projects()?.list())?.find((p) => p.id === id),
         index,
         guard,
-        template: () => env.template('task.start'),
+        template: () => {
+          const button = buttonOf(ref);
+          return button === undefined ? env.template('task.start') : env.own('task', button);
+        },
       },
       String(projectId),
       ref,

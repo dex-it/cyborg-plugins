@@ -1,7 +1,9 @@
 import type { TrackersEnv } from './env.ts';
 import { messageOf } from './env.ts';
 import { jiraCommands } from './jira-commands.ts';
+import { StartGuard } from './binding.ts';
 import { createJiraStart } from './jira-start.ts';
+import { buttonOf } from './prompts.ts';
 import type { JiraService } from './jira-service.ts';
 
 // Часть плагина «Jira» (M-15): шесть каналов `jira:*` ai-cyborg как команды `jira.*`. Разбор вывода jira-cli, аргументы и отказы - `jira-cli.ts`, запросы и защита учётной записи - `jira-service.ts`,
@@ -36,7 +38,14 @@ export function activateJira(env: TrackersEnv, service: JiraService): void {
       await open(url);
     },
   });
+  const guard = new StartGuard();
   const repos = async (projectId: string): Promise<readonly string[]> => ((await env.projects()?.list()) ?? []).find((p) => p.id === projectId)?.repos ?? [];
-  env.reg(JIRA_START, createJiraStart({ service, sessions: env.sessions, repos, template: () => env.template('jira.start') }));
+  // Второй аргумент - ключ задачи или `{ key, button }` у своей кнопки запуска.
+  env.reg(JIRA_START, (projectId, target, repo) => {
+    const button = buttonOf(target);
+    const key = button === undefined ? target : (target as { key?: unknown }).key;
+    const template = () => (button === undefined ? env.template('jira.start') : env.own('jira', button));
+    return createJiraStart({ service, sessions: env.sessions, repos, template, guard })(projectId, key, repo);
+  });
   for (const [name, handler] of Object.entries(commands)) env.reg(name, handler as (...args: unknown[]) => unknown);
 }

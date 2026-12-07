@@ -1,3 +1,4 @@
+import { NO_LAUNCH, ownButtons, readLaunch } from './launch.ts';
 import type { Disposable, UiContext, UiModule } from '@cyborg-harness/contracts';
 import { keepSnapshotOnError, RefreshGate, sameSnapshot, SNAPSHOT_TICK_MS, snapshotStale, wireRefresh, type RefreshTrigger, type Timers } from '../flow.ts';
 import type { Mr, MrFilter, MrListResult } from '../mrs-model.ts';
@@ -95,6 +96,8 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
     reload.title = snapshotAt === null ? '' : `Снимок от ${new Date(snapshotAt).toLocaleTimeString('ru')}`;
   };
 
+  let launch = NO_LAUNCH;
+
   async function loadBound(): Promise<void> {
     if (!project) return;
     try {
@@ -127,13 +130,13 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
   }
 
   /** «Ревью» и «Доработать»: репозиторий выбирает главная часть; из нескольких - меню ядра, затем тот же вызов с выбором. */
-  async function start(mr: Mr, anchor: HTMLElement, host: HTMLElement): Promise<void> {
+  async function start(mr: Mr, anchor: HTMLElement, host: HTMLElement, button?: string): Promise<void> {
     if (!project) return;
     marked = mr.key;
     host.querySelector('.tasks-error')?.remove();
     const show = (text: string): void => void host.append(el('div', 'tasks-error', text));
     try {
-      const args = [project.id, { mr: { kind: mr.kind, host: mr.host, path: mr.path, number: mr.number }, intent: mrIntent(mr) }];
+      const args = [project.id, { mr: { kind: mr.kind, host: mr.host, path: mr.path, number: mr.number }, intent: mrIntent(mr), ...(button !== undefined && { button }) }];
       let reply = (await run('trackers.mrs.start', ...args)) as MrStartReply;
       if ('action' in reply && reply.action === 'menu') {
         const rect = anchor.getBoundingClientRect();
@@ -172,8 +175,11 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
       const button = el('button', '', open ? 'К сессии' : mrActionLabel(mr));
       button.dataset.action = 'start';
       button.addEventListener('click', () => void start(mr, button, main));
+      const hint = launch.hints[`mr.${mrIntent(mr)}`];
+      if (!open && hint) button.title = hint;
       actions.append(button);
     }
+    if (!open) actions.append(...ownButtons(launch, 'mr', (label, button) => void start(mr, button, main, label)));
     node.append(main, actions);
     return node;
   }
@@ -291,6 +297,16 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
     );
   }
 
+  const loadLaunch = async (): Promise<void> => {
+    const next = await readLaunch((command) => run(command));
+    if (disposed || JSON.stringify(next) === JSON.stringify(launch)) return;
+    launch = next;
+    render();
+  };
+  const messages = ctx.channel?.onMessage((message) => {
+    if ((message as { type?: string } | null)?.type === 'launch') void loadLaunch();
+  });
+
   filter.addEventListener('change', () => prefs.write(FILTER_KEY, filter.value));
   sort.addEventListener('change', () => {
     sortKey = sort.value as SortKey;
@@ -306,11 +322,13 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
   syncReload();
   render();
   void refresh(false, 'open');
+  void loadLaunch();
   return {
     dispose: () => {
       disposed = true;
       gate.cancel();
       visible.dispose();
+      messages?.dispose();
       if (deps.timers) deps.timers.clear(ticker);
       else clearInterval(ticker as ReturnType<typeof setInterval>);
       root.replaceChildren();
