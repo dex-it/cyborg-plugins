@@ -135,8 +135,7 @@
     "remote-sessions.links": {
       "callers": "plugins"
     },
-    "remote-sessions.open-host-disk": {},
-    "remote-sessions.open-claude-token": {},
+    "remote-sessions.open-hosts": {},
     "remote-sessions.open-launch": {},
     "remote-sessions.open-mirror": {},
     "remote-sessions.mirror.preview": {},
@@ -294,23 +293,11 @@
         }
       },
       {
-        "id": "claude-token",
+        "id": "hosts",
         "menu": "workspace",
-        "title": "Вход Claude на хостах…",
-        "command": "remote-sessions.open-claude-token",
+        "title": "Хосты…",
+        "command": "remote-sessions.open-hosts",
         "order": 410
-      },
-      {
-        "id": "host-disk",
-        "menu": "workspace",
-        "title": "Место на хостах…",
-        "command": "remote-sessions.open-host-disk",
-        "order": 420,
-        "enabled": {
-          "contract": "cyborg.projects",
-          "major": 1,
-          "member": "hasSelected"
-        }
       },
       {
         "id": "claude-mirror",
@@ -323,15 +310,10 @@
   },
   "ui": {
     "views": {
-      "host-disk": {
-        "module": "./ui/host-disk.js",
+      "hosts": {
+        "module": "./ui/hosts.js",
         "area": "modal",
-        "title": "Место на хостах"
-      },
-      "claude-token": {
-        "module": "./ui/claude-token.js",
-        "area": "modal",
-        "title": "Вход Claude на хостах"
+        "title": "Хосты"
       },
       "host-launch": {
         "module": "./ui/host-launch.js",
