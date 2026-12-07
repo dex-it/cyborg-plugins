@@ -173,6 +173,13 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     return found.id;
   }
 
+  /** `history` агента ограничена последними записями: избранная сессия старше них спрашивается по номеру (команда агента `history.named`). */
+  async function inHistory(provider: AgentProvider, cwd: string, id: string): Promise<boolean> {
+    if ((await provider.impl.history(cwd)).some((h) => h.id === id)) return true;
+    const named = await ctx.commands.run(`${provider.pluginId}.history.named`, cwd, [id]).catch(() => []);
+    return (named as { readonly id: string }[]).some((h) => h.id === id);
+  }
+
   async function present(sessionId: string): Promise<string> {
     const handle = registry.live(sessionId)?.handle;
     if (!handle) throw new Error(`сессии ${sessionId} нет`);
@@ -233,7 +240,7 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     if (input.resumeId !== undefined) {
       if (!facts.capabilities.resume) throw new Error(`${facts.title}: продолжение сессий не поддерживается`);
       // Только явная просьба продолжить прошлую сессию сверяется с историей (session:resume); документ своей сессии сверять не с чем: журнал мог уйти, а `ended` назовёт причину.
-      if (existing === undefined && facts.capabilities.history && !(await provider.impl.history(input.cwd)).some((h) => h.id === input.resumeId)) throw new Error('Журнал сессии не найден');
+      if (existing === undefined && facts.capabilities.history && !(await inHistory(provider, input.cwd, input.resumeId))) throw new Error('Журнал сессии не найден');
     }
     // Файлы событий агента лежат в общем `plugin-data`: счётчик и время двух окон могут совпасть, поэтому в id есть случайная часть.
     const sessionId = `s${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;

@@ -180,3 +180,48 @@
   flex: none;
   color: var(--cy-muted);
 }
+
+#filter {
+  box-sizing: border-box;
+  width: 100%;
+  margin: var(--cy-gap) 0 0;
+  padding: 4px 6px;
+  border: 1px solid var(--cy-border);
+  border-radius: var(--cy-radius);
+  background: var(--cy-surface);
+  color: inherit;
+  font: inherit;
+}
+
+#nothing {
+  color: var(--cy-muted);
+}
+
+#nothing[hidden],
+.history-group[hidden],
+.history-item[hidden] {
+  display: none;
+}
+
+.history-group {
+  padding: 4px 6px;
+  color: var(--cy-muted);
+  font-size: 0.85em;
+}
+
+.history-star {
+  border: 0;
+  background: none;
+  color: var(--cy-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.history-item:hover .history-star,
+.history-item.favorite .history-star {
+  opacity: 1;
+}
+
+.history-item.favorite .history-star {
+  color: var(--cy-accent);
+}

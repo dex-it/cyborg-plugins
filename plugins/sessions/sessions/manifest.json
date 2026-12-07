@@ -28,6 +28,7 @@
     "sessions.paste-text": {},
     "sessions.history.list": { "args": ["string"] },
     "sessions.history.delete": { "args": ["string", "string", "array", "string"] },
+    "sessions.history.favorite": { "args": ["string", "string", "boolean"] },
     "sessions.family": {},
     "sessions.children": {},
     "sessions.actions": { "args": ["string"] }
