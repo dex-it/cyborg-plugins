@@ -1,7 +1,23 @@
 import type { LaunchRequest } from '@cyborg-harness/contracts';
 
-/** Скрипт оболочки входа: PATH пользователя, а не меню приложений; аргументы claude приходят как "$@". Закреплён правилом `launch` манифеста. */
-export const LAUNCH_SCRIPT = 'exec claude --settings "$CYBORG_SETTINGS" "$@"';
+/** Без токена и входа claude.ai сессия не продолжится, а Code Mode не включится: вкладка предлагает войти до запуска; сбой самой проверки запуск не держит. */
+export const LOGIN_GATE = [
+  'if [ -z "$CLAUDE_CODE_OAUTH_TOKEN$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN" ]; then',
+  '  a=$(claude auth status --json 2>/dev/null </dev/null)',
+  '  if printf %s "$a" | grep -q \'"loggedIn": *false\' && printf %s "$a" | grep -q \'"apiProvider": *"firstParty"\'; then',
+  "    printf '\\n\\033[1mClaude Code не залогинен.\\033[0m Без входа сессия не продолжится, а Code Mode не включится.\\n\\n'",
+  "    printf 'Enter - войти (claude auth login), Ctrl+C - закрыть вкладку.\\n'",
+  '    read -r _ || exit 1',
+  "    claude auth login || { printf '\\nВход не выполнен. Enter - закрыть.\\n'; read -r _; exit 1; }",
+  '  fi',
+  'fi',
+].join('\n');
+
+/**
+ * Скрипт оболочки входа: PATH пользователя, а не меню приложений; перед claude - проверка входа; аргументы claude приходят как "$@".
+ * Закреплён правилом `launch` манифеста и правилом `pty` плагина `sessions`: тест сверяет все три.
+ */
+export const LAUNCH_SCRIPT = `${LOGIN_GATE}\nexec claude --settings "$CYBORG_SETTINGS" "$@"`;
 
 // Первый символ не дефис: id идёт в argv claude и не должен стать флагом.
 export const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;

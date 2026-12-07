@@ -47,7 +47,7 @@
     "pty": [
       {
         "program": "$SHELL",
-        "args": ["-lc", "exec claude --settings \"$CYBORG_SETTINGS\" \"$@\"", "cyborg"],
+        "args": ["-lc", "if [ -z \"$CLAUDE_CODE_OAUTH_TOKEN$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN\" ]; then\n  a=$(claude auth status --json 2>/dev/null </dev/null)\n  if printf %s \"$a\" | grep -q '\"loggedIn\": *false' && printf %s \"$a\" | grep -q '\"apiProvider\": *\"firstParty\"'; then\n    printf '\\n\\033[1mClaude Code не залогинен.\\033[0m Без входа сессия не продолжится, а Code Mode не включится.\\n\\n'\n    printf 'Enter - войти (claude auth login), Ctrl+C - закрыть вкладку.\\n'\n    read -r _ || exit 1\n    claude auth login || { printf '\\nВход не выполнен. Enter - закрыть.\\n'; read -r _; exit 1; }\n  fi\nfi\nexec claude --settings \"$CYBORG_SETTINGS\" \"$@\"", "cyborg"],
         "env": ["CYBORG_EVENTS", "CYBORG_SETTINGS", "CYBORG_MCP_TOKEN"],
         "deny": ["--dangerously-skip-permissions", "--permission-mode", "--allowedTools", "--allowed-tools", "--disallowedTools", "--tools"]
       },
