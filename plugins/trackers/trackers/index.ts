@@ -1,5 +1,5 @@
 import type { PluginContext, PluginModule, Remote } from '@cyborg-harness/contracts';
-import type { GitV11, Projects, SessionsV12 } from '@cyborg-plugins/contracts';
+import type { GitV11, Projects, ProjectsV11, SessionsV12 } from '@cyborg-plugins/contracts';
 import { createCliRunner } from './cli.ts';
 import { Pool, POOL_SIZE } from './pool.ts';
 import { projectSettings, readByProject, SourceSettings, type SettingsStore } from './settings.ts';
@@ -52,12 +52,21 @@ const plugin: PluginModule = {
       },
       projects: async (): Promise<ProjectsState> => {
         const list = (await projects()?.list()) ?? [];
-        return { projects: list.map((p) => ({ id: p.id, name: p.name, repos: p.repos, trackers: settings.of(p.id) })) };
+        return { projects: await Promise.all(list.map(async (p) => ({ id: p.id, name: p.name, repos: p.repos, trackers: await settings.of(p.id) }))) };
       },
     });
-    const settings: SourceSettings = new SourceSettings(store, () => service.resetAuth());
+    // Источники и Jira из файла проекта перекрывают запись воркспейса; поставщик projects 1.0 файла не держит.
+    const projectFile = async (projectId: string): Promise<{ trackers?: unknown; jira?: unknown }> => {
+      const owner = ctx.contracts.get('cyborg.projects', 1) as Remote<ProjectsV11> | undefined;
+      if (typeof owner?.projectFile !== 'function') return {};
+      return owner.projectFile(projectId).catch((error: unknown) => {
+        ctx.log(`файл проекта не прочитан: ${messageOf(error)}`, 'warn');
+        return {};
+      });
+    };
+    const settings: SourceSettings = new SourceSettings(store, () => service.resetAuth(), projectFile);
     const jira = new JiraService({ run, settings: (projectId) => settings.jiraOf(projectId) });
-    ctx.subscriptions.add(ctx.contracts.provide('cyborg.project-settings', '1.0', projectSettings(settings, () => service.status(), 4000, () => jira.status())));
+    ctx.subscriptions.add(ctx.contracts.provide('cyborg.project-settings', '1.1', projectSettings(settings, () => service.status(), 4000, () => jira.status())));
 
     // Удалённый проект уносит свои источники; включённые - сброс входа (FR-1019).
     const sub = projects()?.onChange((change) => {

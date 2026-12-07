@@ -1,6 +1,6 @@
 {
   "contracts": {
-    "cyborg.projects": {"members": ["list", "selected", "hasSelected", "roots", "onChange"]},
+    "cyborg.projects": {"members": ["list", "selected", "hasSelected", "roots", "onChange", "mainRepo", "projectFile", "writeProjectFile"]},
     "cyborg.project-settings": {"members": ["section", "load", "validate", "save", "onChange"]},
     "cyborg.editor": {"members": ["open", "openWithValidation"]},
     "cyborg.sessions": {"members": ["onChange", "reveal", "create", "send", "paste", "labels", "setLabels", "find", "uses"]},

@@ -1,7 +1,8 @@
 {
   "type": "object",
   "properties": {
-    "lastProjectId": { "type": ["string", "null"] }
+    "lastProjectId": { "type": ["string", "null"] },
+    "mains": { "type": "object", "additionalProperties": { "type": "string" } }
   },
   "additionalProperties": false
 }

@@ -20,8 +20,8 @@ import type { ProjectInfo } from '@cyborg-plugins/contracts';
 
 | Контракт | Кратность | Объявляет и опрашивает | Поставщики | Члены |
 |---|---|---|---|---|
-| `cyborg.projects` 1 | one | `projects` | `projects` | `list`, `selected`, `hasSelected`, `roots`, `onChange` |
-| `cyborg.project-settings` 1 | many | `projects` | `trackers`, `remote-sessions` и другие | `section`, `load`, `validate`, `save`, `onChange` |
+| `cyborg.projects` 1.1 | one | `projects` | `projects` | `list`, `selected`, `hasSelected`, `roots`, `onChange` и `mainRepo`, `projectFile`, `writeProjectFile` (`ProjectsV11`) |
+| `cyborg.project-settings` 1.1 | many | `projects` | `trackers`, `remote-sessions` и другие | `section`, `load`, `validate`, `save`, `onChange` и необязательный `fileFields` (`ProjectSettingsV11`) |
 | `cyborg.editor` 1 | one | `viewer` | `viewer` | `open`, `openWithValidation` |
 | `cyborg.sessions` 1.2 | one | `sessions` | `sessions` | `onChange`, `reveal` (типы ядра) и `create`, `send`, `paste`, `labels`, `setLabels`, `find`, `uses` (`SessionsV12`) |
 | `cyborg.git` 1.2 | one | `git` | `git` | `status`, `onChange` (типы ядра), `root`, `branch`, `headContent`, `branches`, `switch`, `remotes`, `files` (`GitV11`) и `grep`, `changes` (`GitV12`, поиск) |
@@ -31,6 +31,15 @@ import type { ProjectInfo } from '@cyborg-plugins/contracts';
 - `cyborg.projects`: добавлен `hasSelected` (булев член для `enabled` пункта меню) и корни дерева названы `roots(request)`, как `treeRoots` в ai-cyborg; `get`, `active`, `ownerOf` из каталога ядра не взяты, потому что `selected` и `list` покрывают то, что нужно потребителям из переноса.
 - `cyborg.project-settings`: к `section`, `validate`, `onChange` добавлены `load` и `save`: в ai-cyborg проект сохраняется вместе с источниками, а после переноса секцию хранит поставщик.
 - `cyborg.editor`: проверка передаётся схемой, а не функцией, потому что функция границу плагинов не пересекает.
+
+### cyborg.projects 1.1 и файл проекта
+
+Общее для команды лежит в `<главный репозиторий>/.cyborg/project.json` (`{ version: 1, name, description, trackers, jira, commands, actions }`). Читает и пишет его только `projects`; остальные берут разделы контрактом:
+
+- `projectFile(projectId)` отдаёт разделы `trackers`, `jira`, `commands`, `actions` и причину, по которой файл не взят (`problem`);
+- `writeProjectFile(projectId, { commands?, actions? })` пишет разделы их владельца (`command-buttons`); `null` убирает раздел. Звать только по действию человека;
+- `mainRepo(projectId)` - главный репозиторий; отметку меняет команда `projects.set-main`;
+- поставщик секции, чьи значения общие (`trackers`), даёт `fileFields(values)`, а в `load` отдаёт значения файла поверх своих: `projects` пишет их в файл вместе с именем и описанием и только при изменении.
 
 ### cyborg.sessions 1.2
 
