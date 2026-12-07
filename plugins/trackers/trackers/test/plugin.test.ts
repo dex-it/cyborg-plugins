@@ -54,7 +54,7 @@ describe('плагин trackers', () => {
     for (const command of Object.values(CHANNELS)) assert.ok(manifest.commands?.[command], command);
     // Единственная команда, открытая плагинам, - возврат из сессии к строке списка: её зовёт `sessions` (кнопка «К #N в списке», FR-1031).
     const open = Object.entries(manifest.commands ?? {}).filter(([, spec]) => spec.callers === 'plugins').map(([name]) => name);
-    assert.deepEqual(open, ['trackers.tasks.reveal']);
+    assert.deepEqual(open, ['trackers.tasks.reveal', 'trackers.mrs.reveal']);
   });
 
   it('FR-1007: trackers.status - вход gh и glab, по хостам; без входа и без программ - состояния, а не падение', async () => {

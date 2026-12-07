@@ -8,6 +8,7 @@ import { Handoffs } from './handoff.ts';
 import type { Launcher, LauncherHooks } from './launcher.ts';
 import { MCP_PATH, mcpHandler, type McpBackend } from './mcp.ts';
 import type { Registry, Tab } from './registry.ts';
+import { SideQuestions } from './side-questions.ts';
 import { Tokens } from './tokens.ts';
 import { createSessionTools, OWN_TOOLS, type HandoffRequest, type Limits, type RemoteToolsPort } from './tools.ts';
 
@@ -16,6 +17,11 @@ import { createSessionTools, OWN_TOOLS, type HandoffRequest, type Limits, type R
 
 /** Номер версии, который сервер называет клиенту MCP. */
 export const SERVER_VERSION = '1.0.0';
+
+/** Мод вопросов по выделенному: отдельный плагин Claude Code внутри ресурсов, его можно будет выключать отдельно (T-39). */
+export const ASK_MOD_DIR = 'mods/cyborg-ask';
+/** Предел текста одного вопроса: фрагмент и прошлые вопросы окна уже обрезаны (side-question.ts). */
+const MAX_SIDE_PROMPT = 100_000;
 
 /** Повод для делегирования в системном промпте: порядок работы лежит в скилле, а его описание в длинном списке скиллов сессии обрезается. */
 export const PARALLEL_SKILL = 'cyborg:parallel-sessions';
@@ -53,6 +59,7 @@ export interface Delegate {
 
 export function createDelegate(ctx: PluginContext, registry: Registry): Delegate {
   const tokens = new Tokens();
+  const sideQuestions = new SideQuestions();
   /** Сессии, чьи клоны на хосте уже убраны вызовом close_agent: закрытие их вкладки хост больше не трогает. */
   const closedRemotely = new Set<string>();
   const children = new ChildSessions(`${ctx.os.paths.data}/child-sessions.json`, ctx.os.fs);
@@ -88,7 +95,10 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       }
       void notify.show(title, body).catch((error: unknown) => ctx.log(`${title}: уведомление об итоге не показано - ${String(error)}`, 'warn'));
     },
-    revoke: (sessionId) => tokens.revoke(sessionId),
+    revoke: (sessionId) => {
+      tokens.revoke(sessionId);
+      sideQuestions.drop(sessionId);
+    },
   });
 
   // Удалённая часть - команды плагина remote-sessions (callers: plugins). Нет плагина или проекта - хостов нет, spawn_agent и close_agent не отдаются.
@@ -228,6 +238,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
           },
           backend,
           version: SERVER_VERSION,
+          side: { questions: sideQuestions, sessionOf: (token) => tokens.sessionOf(token) },
         }),
       )
       .then((s) => `${s.url}${MCP_PATH}`);
@@ -255,7 +266,8 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
         ...(tools && { tools }),
         // Повод для делегирования - только когда есть и инструменты, и скилл, на который он ссылается.
         fragments: tools && dir !== undefined ? [PARALLEL_PROMPT, COORDINATION_PROMPT, ...(child ? [CHILD_PROMPT] : [])] : [],
-        args: dir !== undefined ? [`--plugin-dir=${dir}`] : [],
+        // Мод опрашивает сервер сессии: без адреса и токена ему нечего делать.
+        args: dir !== undefined ? [`--plugin-dir=${dir}`, ...(tools ? [`--plugin-dir=${dir}/${ASK_MOD_DIR}`] : [])] : [],
       };
     },
     lineageOf: (parent) => delegation.lineageOf(parent),
@@ -293,11 +305,19 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     registerCommands() {
       // Данные для вида: номер и подпись `CC<n> ↳<родитель>`, семья (цвет у всей семьи один; рисует вид).
       ctx.commands.register('sessions.family', () => delegation.family());
+      // Вопрос по выделенному в терминале: ответ даёт мод cyborg-ask этой сессии; нет мода - причина `no-mod`.
+      ctx.commands.register('sessions.side-ask', (sessionId, prompt) => {
+        if (typeof sessionId !== 'string' || typeof prompt !== 'string' || prompt.length > MAX_SIDE_PROMPT) return { ok: false, reason: 'bad-request' };
+        return sideQuestions.ask(sessionId, prompt);
+      });
       // Номера разговоров Claude Code, открытых другой сессией: «История» помечает их как дочерние.
       ctx.commands.register('sessions.children', async () => [...(await children.all())]);
       // Кнопки, которые предложили инструменты поставщиков; вид спрашивает их при открытии, дальше следит за сообщениями.
       ctx.commands.register('sessions.actions', (sessionId) => (typeof sessionId === 'string' ? delegation.actionsOf(sessionId) : []));
     },
-    dispose: () => delegation.dispose(),
+    dispose: () => {
+      sideQuestions.dispose();
+      delegation.dispose();
+    },
   };
 }

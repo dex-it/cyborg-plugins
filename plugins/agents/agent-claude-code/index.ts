@@ -1,6 +1,6 @@
 import type { Agent, Disposable, PluginModule } from '@cyborg-harness/contracts';
 import { claudeArgs, EFFORTS, LAUNCH_SCRIPT, mcpConfig, MODELS, SESSION_ID } from './args.ts';
-import { deleteSessions, listHistory } from './history.ts';
+import { deleteSessions, listHistory, namedHistory } from './history.ts';
 import { hookSettings, STOP_QUIET_MS, translate, waitAfterStop, type HookEvent } from './hooks.ts';
 
 export { claudeArgs, LAUNCH_SCRIPT } from './args.ts';
@@ -181,6 +181,7 @@ const plugin: PluginModule = {
 
     // Список и удаление по каталогу: вид «Сессии проекта» (history:list, history:delete) строится на них, когда появится cyborg.projects.
     ctx.commands.register('agent-claude-code.history.list', (cwd) => (typeof cwd === 'string' ? listHistory(fs, projects, cwd) : []));
+    ctx.commands.register('agent-claude-code.history.named', (cwd, ids) => namedHistory(fs, projects, cwd, ids));
     ctx.commands.register('agent-claude-code.history.delete', (cwd, ids) => deleteSessions(fs, projects, cwd, ids));
     return undefined;
   },

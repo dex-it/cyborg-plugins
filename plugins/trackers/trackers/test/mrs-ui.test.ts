@@ -36,13 +36,17 @@ interface Ui {
   readonly state: { value: unknown; saved: unknown[] };
   answer: string | undefined;
   hidden(): void;
+  /** Сообщение главной части виду. */
+  send(message: unknown): void;
 }
 
 function uiOf(t: Rig, project: { id: string; repos: string[] } | null, saved?: unknown): Ui {
   const state = { value: saved, saved: [] as unknown[] };
   const dialogs: DialogSpec[] = [];
   const visibility: ((v: boolean) => void)[] = [];
+  const inbox: ((message: unknown) => void)[] = [];
   const ui: Ui = {
+    send: (message) => inbox.forEach((listener) => listener(message)),
     dialogs,
     state,
     answer: undefined,
@@ -55,6 +59,7 @@ function uiOf(t: Rig, project: { id: string; repos: string[] } | null, saved?: u
       state: { get value() { return state.value; }, set: async (value: unknown) => void (state.value = value, state.saved.push(value)) },
       dialogs: { show: async (spec: DialogSpec) => (dialogs.push(spec), ui.answer) },
       visible: true,
+      channel: { onMessage: (listener: (message: unknown) => void) => (inbox.push(listener), { dispose: () => void 0 }) },
       onVisibilityChange: (listener: (visible: boolean) => void) => (visibility.push(listener), { dispose: () => void 0 }),
     } as unknown as UiContext,
   };
@@ -92,6 +97,20 @@ describe('FR-2006 / FR-2007 / FR-2008 вид «MR и PR»', () => {
       assert.equal(metaOf(rows(root)[0]), 'colleague · feat-4 → main · пайплайн: успешен · апрувов: 1');
       assert.equal(buttonOf(rows(root)[0])?.textContent, 'Ревью');
       assert.equal(buttonOf(rows(root)[1]), undefined, 'свой MR без замечаний: «Доработать» не показывается');
+    });
+  });
+
+  it('FR-1031: сообщение reveal подсвечивает строку своего проекта; чужого проекта - нет', async () => {
+    using r = repo({ remote: 'git@github.com:acme/demo.git' });
+    await using t = await rig({ tools: { gh: { items: 2 }, glab: false }, projects: [{ id: 'p1', repos: [r.dir], trackers: BOTH }] });
+    await viewOf(t, { id: 'p1', repos: [r.dir] }, async (root, ui) => {
+      await until('строки', () => rows(root).length === 2);
+      const marked = (): string[] => rows(root).filter((row) => row.className.includes('returned')).map((row) => (row.byClass('task-number')[0] as FakeElement).textContent);
+      const key = (rows(root)[1] as unknown as { dataset: { key: string } }).dataset.key;
+      ui.send({ type: 'reveal', projectId: 'другой', key });
+      assert.deepEqual(marked(), []);
+      ui.send({ type: 'reveal', projectId: 'p1', key });
+      assert.deepEqual(marked(), ['#1']);
     });
   });
 

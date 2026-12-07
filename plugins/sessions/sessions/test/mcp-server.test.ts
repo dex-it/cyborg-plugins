@@ -424,7 +424,7 @@ test('повод к делегированию и плагин Claude Code: си
   assert.ok(await exists(path.join(dir, 'hooks', 'lsp-reap.sh')));
   // Все ресурсы на месте без `.txt` и без бита исполнения: хук зовётся как `bash <файл>`.
   const files = (await textsUnder(dir)).map((f) => path.relative(dir, f.file)).sort();
-  assert.deepEqual(files, ['.claude-plugin/plugin.json', '.installed', 'hooks/hooks.json', 'hooks/lsp-reap.sh', 'skills/parallel-sessions/SKILL.md', 'skills/session-coordination/SKILL.md', 'skills/task-execution/SKILL.md']);
+  assert.deepEqual(files, ['.claude-plugin/plugin.json', '.installed', 'hooks/hooks.json', 'hooks/lsp-reap.sh', 'mods/cyborg-ask/.claude-plugin/plugin.json', 'mods/cyborg-ask/hooks/ask.ts', 'mods/cyborg-ask/hooks/hooks.json', 'skills/parallel-sessions/SKILL.md', 'skills/session-coordination/SKILL.md', 'skills/task-execution/SKILL.md']);
   r.clean();
 });
 
@@ -554,4 +554,12 @@ test('set_task: задача видна соседям в list_sessions, brief �
   const detail = await first.mcp.tool('list_sessions', { detail: 'всё' });
   assert.equal(detail.isError, true);
   assert.match(detail.text, /brief или full/);
+});
+
+test('вид получает документ открывшей у дочерней вкладки', async () => {
+  await using r = await rig();
+  const parent = await human(r);
+  await parent.mcp.tool('open_session', { prompt: 'задание', repo: r.repoA });
+  const tabs = (await r.run('sessions.tabs')) as { doc: string; parent?: string }[];
+  assert.deepEqual(tabs.map((t) => t.parent), [undefined, tabs[0]?.doc]);
 });
