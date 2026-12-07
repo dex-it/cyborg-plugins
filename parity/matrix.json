@@ -378,6 +378,8 @@
     {"id": "NFR-21001", "kind": "requirement", "feature": "21-managed-env", "title": "Пределы переменных, кандидатов, выражений и файла", "owner": "managed-env", "task": "T-16", "status": "ported", "since": "0406ec7"},
     {"id": "NFR-21002", "kind": "requirement", "feature": "21-managed-env", "title": "Значения переменных: классификация и доступ", "owner": "managed-env", "task": "T-16", "status": "ported", "since": "0406ec7"},
     {"id": "userData/env-vars.json", "kind": "data", "owner": "managed-env", "task": "T-16", "probe": "env-vars.json", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-21007", "kind": "requirement", "feature": "21-managed-env", "title": "Сессии на хостах SSH получают переменные при запуске и пробуждении, значения - только в памяти демона", "owner": "remote-sessions", "task": "T-18", "status": "ported", "since": "0406ec7"},
+    {"id": "FR-21008", "kind": "requirement", "feature": "21-managed-env", "title": "Токен входа Claude на хостах: «Вход Claude», без него - токен локальных процессов", "owner": "remote-sessions", "task": "T-18", "status": "ported", "since": "0406ec7"},
     {"id": "FR-12013", "kind": "requirement", "feature": "12-command-buttons", "title": "Свои кнопки запуска на карточках и подсказки кнопок запуска", "owner": "trackers", "task": "T-12", "status": "ported", "since": "0406ec7"},
     {"id": "FR-21005", "kind": "requirement", "feature": "21-managed-env", "title": "Терминал «Запустить» получает окружение файлом, значения не попадают в аргументы", "owner": "viewer", "task": "T-15", "status": "allowlist", "reason": "Файл окружения лежит во временном каталоге плагина, а не в каталоге данных приложения; остаток убирают срок 60 с, выгрузка плагина и следующий подъём по возрасту, а не по номеру процесса. Карточка: https://github.com/dex-it/cyborg-plugins/blob/master/plugins/code/viewer/README.md", "since": "0406ec7"},
     {"id": "FR-22003", "kind": "requirement", "feature": "22-actions", "title": "Встроенные действия дерева", "owner": "files", "task": "T-14", "status": "ported", "since": "0406ec7"},
@@ -386,6 +388,6 @@
     {"id": "FR-22006", "kind": "requirement", "feature": "22-actions", "title": "Жесты мыши на строке дерева", "owner": "files", "task": "T-14", "status": "ported", "since": "0406ec7"},
     {"id": "FR-22007", "kind": "requirement", "feature": "22-actions", "title": "Сочетания клавиш строки дерева", "owner": "files", "task": "T-14", "status": "ported", "since": "0406ec7"},
     {"id": "FR-22010", "kind": "requirement", "feature": "22-actions", "title": "Текст агенту из дерева проекта без сессии", "owner": "files", "task": "T-14", "status": "ported", "since": "0406ec7"},
-    {"id": "FR-22012", "kind": "requirement", "feature": "22-actions", "title": "Режим терминала", "owner": "viewer", "task": "T-15", "status": "ported", "since": "0406ec7"}
+    {"id": "FR-22012", "kind": "requirement", "feature": "22-actions", "title": "Режим терминала", "owner": "viewer", "task": "T-15", "status": "allowlist", "reason": "viewer спрашивает человека перед каждым запуском по cyborg.terminal, в том числе после согласия на само действие: это второе подтверждение, которого в ai-cyborg нет. Ядро не называет вызывающего. Карточка: https://github.com/dex-it/cyborg-plugins/blob/master/plugins/code/viewer/README.md", "since": "0406ec7"}
   ]
 }

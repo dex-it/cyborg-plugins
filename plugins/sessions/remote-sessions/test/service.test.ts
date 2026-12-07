@@ -20,6 +20,8 @@ function stubHost(alias: string, handler: Handler, log: Record<string, unknown>[
     host: alias,
     tools: { gh: false, glab: false },
     config: null,
+    claudeLoggedIn: true,
+    features: ['vars', 'sleep'],
     disk: null,
     ensure: () => Promise.resolve(),
     request: async (msg: Record<string, unknown>) => {

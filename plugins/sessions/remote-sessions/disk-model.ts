@@ -1,5 +1,5 @@
-// Окно «Место на хостах»: порт src/renderer/host-disk.ts и ago.ts ai-cyborg (строки таблицы, сводка, план и вызовы удаления, итог).
-// Чистые функции без DOM: их использует вид (ui/host-disk.ts) и тесты.
+// Вкладка «Место» окна «Хосты»: порт src/renderer/host-disk.ts и ago.ts ai-cyborg (строки таблицы, сводка, план и вызовы удаления, итог).
+// Чистые функции без DOM: их использует вид (ui/disk.ts) и тесты.
 import { formatBytes, type DiskState, type HostDisk, type PurgeResult } from './host-disk.ts';
 
 export interface DiskRow {

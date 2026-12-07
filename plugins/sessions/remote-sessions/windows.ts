@@ -3,7 +3,7 @@
 // сессий проекта, оставленных на хостах. Всё, что требует ssh, делает RemoteService; здесь - связь с окном и вкладками.
 import type { PluginContext, Remote } from '@cyborg-harness/contracts';
 import type { SessionsV13 } from '@cyborg-plugins/contracts';
-import { basename, type DiskOpen, type LaunchOpen, type LaunchReply } from './dialogs.ts';
+import { basename, type HostsOpen, type LaunchOpen, type LaunchReply } from './dialogs.ts';
 import { formatBytes, lowSpace, type DiskSpace } from './host-disk.ts';
 import type { RemoteInfo, RemoteService } from './service.ts';
 
@@ -40,16 +40,15 @@ export class Windows {
     return { ...selected, hosts };
   }
 
-  /** menu:host-disk. */
-  async openDisk(): Promise<void> {
-    const project = await this.project();
-    const data: DiskOpen = { projectId: project.id, hosts: project.hosts };
-    await this.deps.ctx.views.modal('host-disk', { title: 'Место на хостах', data, size: { width: 920, height: 520 } });
+  /** Окно «Хосты» открывается всегда: без проекта и без хостов - сразу «Вход Claude», с хостами - «Место». */
+  async openHosts(): Promise<void> {
+    const selected = await this.deps.selected();
+    const hosts = selected ? this.deps.hostsOf(selected.id) : [];
+    await this.showHosts({ projectId: selected?.id ?? '', hosts, tab: hosts.length > 0 ? 'disk' : 'login' });
   }
 
-  /** menu:claude-token. */
-  async openToken(): Promise<void> {
-    await this.deps.ctx.views.modal('claude-token', { title: 'Вход Claude на хостах', size: { width: 560, height: 420 } });
+  private async showHosts(data: HostsOpen): Promise<void> {
+    await this.deps.ctx.views.modal('hosts', { title: 'Хосты', data, size: { width: 920, height: 600 } });
   }
 
   /** Окно «Настройка Claude на хостах»: что уйдёт на хост и выбор человека (FR-17017). */
@@ -64,7 +63,7 @@ export class Windows {
     await this.deps.ctx.views.modal('host-launch', { title: 'Новая удалённая сессия', data, size: { width: 560, height: 420 } });
   }
 
-  /** `remote:disk-low`: хост ответил на hello малым местом - одно предупреждение на хост за запуск плагина, окно «Место на хостах» открывается с этим хостом. */
+  /** `remote:disk-low`: хост ответил на hello малым местом - одно предупреждение на хост за запуск плагина, окно «Хосты» открывается на вкладке «Место» с этим хостом. */
   lowSpace(host: string, disk: DiskSpace): void {
     if (this.lowWarned.has(host) || !lowSpace(disk)) return;
     this.lowWarned.add(host);
@@ -74,8 +73,7 @@ export class Windows {
       const warning = `На ${host} мало места: свободно ${formatBytes(disk.free)}. Удалите ненужные сессии.`;
       this.deps.ctx.log(warning, 'warn');
       if (!owner) return;
-      const data: DiskOpen = { projectId: owner.id, hosts: this.deps.hostsOf(owner.id), host, warning };
-      await this.deps.ctx.views.modal('host-disk', { title: 'Место на хостах', data, size: { width: 920, height: 520 } });
+      await this.showHosts({ projectId: owner.id, hosts: this.deps.hostsOf(owner.id), tab: 'disk', host, warning });
     })().catch((error: unknown) => this.deps.ctx.log(`предупреждение о месте на ${host} не показано: ${messageOf(error)}`, 'warn'));
   }
 
