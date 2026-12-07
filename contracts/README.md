@@ -1,6 +1,6 @@
 # @cyborg-plugins/contracts
 
-Типы контрактов `cyborg.projects`, `cyborg.project-settings` и `cyborg.editor` и расширения `cyborg.sessions` 1.2 (`SessionsV12`), `cyborg.git` 1.1 (`GitV11`) и `cyborg.git` 1.2 (`GitV12`). Только типы: `declare module '@cyborg-harness/contracts'` дополняет карту `Contracts`, кода в пакете нет.
+Типы контрактов `cyborg.projects`, `cyborg.project-settings`, `cyborg.editor`, `cyborg.env` и расширения `cyborg.sessions` 1.2 (`SessionsV12`), `cyborg.git` 1.1 (`GitV11`) и `cyborg.git` 1.2 (`GitV12`). Только типы: `declare module '@cyborg-harness/contracts'` дополняет карту `Contracts`, кода в пакете нет.
 
 ## Типы временные
 
@@ -23,6 +23,7 @@ import type { ProjectInfo } from '@cyborg-plugins/contracts';
 | `cyborg.projects` 1 | one | `projects` | `projects` | `list`, `selected`, `hasSelected`, `roots`, `onChange` |
 | `cyborg.project-settings` 1 | many | `projects` | `trackers`, `remote-sessions` и другие | `section`, `load`, `validate`, `save`, `onChange` |
 | `cyborg.editor` 1 | one | `viewer` | `viewer` | `open`, `openWithValidation` |
+| `cyborg.env` 1 | one | `managed-env` | `managed-env` | `snapshot`, `stamp`, `stale`, `onChange` (значения секретны; тип объявляется здесь по [cyborg-harness#290](https://github.com/dex-it/cyborg-harness/issues/290)) |
 | `cyborg.sessions` 1.2 | one | `sessions` | `sessions` | `onChange`, `reveal` (типы ядра) и `create`, `send`, `paste`, `labels`, `setLabels`, `find`, `uses` (`SessionsV12`) |
 | `cyborg.git` 1.2 | one | `git` | `git` | `status`, `onChange` (типы ядра), `root`, `branch`, `headContent`, `branches`, `switch`, `remotes`, `files` (`GitV11`) и `grep`, `changes` (`GitV12`, поиск) |
 

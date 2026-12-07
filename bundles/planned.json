@@ -10,7 +10,8 @@
       "remote-sessions",
       "next-actions",
       "claude-extensions",
-      "command-buttons"
+      "command-buttons",
+      "managed-env"
     ]
   }
 ]
