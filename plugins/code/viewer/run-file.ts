@@ -1,5 +1,5 @@
 import type { RunApprovals } from './run-approvals.ts';
-import { CONTROL, envFileText, HEAD_BYTES, INTERPRETERS, NO_OVERLAY, parseShebang, terminalLaunch, TERMINALS, type EnvOverlay, type RunWarning } from './run-text.ts';
+import { CONTROL, envFileText, envNames, HEAD_BYTES, INTERPRETERS, NO_OVERLAY, parseShebang, terminalLaunch, TERMINALS, type CommandWarning, type EnvOverlay, type RunWarning } from './run-text.ts';
 
 // Запуск файла из просмотра (фича 18): что запускать, спросить человека, запомнить одобрение, открыть окно системного терминала.
 // Интерфейс присылает только путь; команда, хэш и эмулятор определяются здесь (FR-18009). Основа - `createRunHandlers` ai-cyborg (`src/main/run-file.ts`).
@@ -29,6 +29,8 @@ export interface RunHost {
   launch(program: string, args: readonly string[], cwd: string): Promise<{ error?: string }>;
   /** Вопрос «Запустить?»: `true` только по кнопке «Запустить»; отмена, Escape и выгрузка - `false`. */
   confirm(warning: RunWarning): Promise<boolean>;
+  /** Вопрос о запуске по просьбе другого плагина (`cyborg.terminal`): `true` только по кнопке «Запустить». */
+  confirmCommand(warning: CommandWarning): Promise<boolean>;
 }
 
 export type RunReply = { ok: true } | { cancelled: true } | { error: string };
@@ -76,7 +78,8 @@ export function createRunner(host: RunHost) {
   const busy = new Set<string>();
   const dirOf = (real: string): string => real.slice(0, real.lastIndexOf('/')) || '/';
 
-  async function run(file: unknown, approvals: RunApprovals): Promise<RunReply> {
+  /** `asked` - запуск просит другой плагин: вопрос задаётся каждый раз, одобрения не читаются и не пишутся. */
+  async function run(file: unknown, approvals: RunApprovals, asked = false): Promise<RunReply> {
     const real = await host.realpath(file);
     if (!supported) return { error: 'Запуск в терминале есть на macOS и Linux' };
     if (busy.has(real)) return { cancelled: true };
@@ -86,7 +89,8 @@ export function createRunner(host: RunHost) {
       if (command === null) return { error: `Файл больше не запускается: ${real}` };
       const dir = dirOf(real);
       // Всё, что мешает запуску, называется до предупреждения (FR-18008): оболочка, эмулятор, путь.
-      const overlay = (await host.overlay?.()) ?? NO_OVERLAY;
+      const live = (await host.overlay?.()) ?? NO_OVERLAY;
+      const overlay: EnvOverlay = { set: { ...live.set }, unset: [...live.unset] };
       const terminal = host.platform === 'linux' ? await host.findTerminal(await ownTerminal(host, overlay)) : null;
       const shell = await host.shell();
       const plan = terminalLaunch(host.platform, shell, dir, command, terminal ?? undefined);
@@ -97,9 +101,10 @@ export function createRunner(host: RunHost) {
       } catch (error) {
         return { error: `Файл не прочитан: ${error instanceof Error ? error.message : String(error)}` };
       }
-      const prev = await approvals.get(real);
-      if (prev?.sha256 !== h1 || !sameCommand(prev.command, command)) {
-        if (!(await host.confirm({ file: real, dir, command, changed: prev !== undefined }))) return { cancelled: true };
+      const prev = asked ? undefined : await approvals.get(real);
+      if (asked || prev?.sha256 !== h1 || !sameCommand(prev.command, command)) {
+        const approved = asked ? await host.confirmCommand({ argv: command, cwd: dir, ...envNames(overlay) }) : await host.confirm({ file: real, dir, command, changed: prev !== undefined });
+        if (approved !== true) return { cancelled: true };
         // Пока человек решал, файл мог измениться: сверка после ответа и до запуска. Одобрение записывается только после неё.
         let same = false;
         try {
@@ -111,10 +116,11 @@ export function createRunner(host: RunHost) {
           same = false;
         }
         if (!same) return { error: 'Файл изменился, пока вы решали: запуск отменён' };
-        await approvals.set(real, { sha256: h1, command });
+        if (!asked) await approvals.set(real, { sha256: h1, command });
       }
       // Файл окружения пишется после одобрения и берёт значения на сейчас: отказ человека ничего на диске не оставляет.
-      const envFile = await writeEnvFile(host, (await host.overlay?.()) ?? NO_OVERLAY);
+      // По просьбе плагина - ровно тот набор, имена которого человек видел.
+      const envFile = await writeEnvFile(host, asked ? overlay : ((await host.overlay?.()) ?? NO_OVERLAY));
       const final = envFile ? terminalLaunch(host.platform, shell, dir, command, terminal ?? undefined, envFile.file) : plan;
       const result = 'error' in final ? final : await host.launch(final.program, final.args, dir).catch(async (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
       if (result.error) await envFile?.remove();
