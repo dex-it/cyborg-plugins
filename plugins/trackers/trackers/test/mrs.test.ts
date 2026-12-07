@@ -154,7 +154,7 @@ describe('FR-2002 / FR-2003 / NFR-2001: список и детали (сцена
 
 describe('FR-2011 / FR-2012 / FR-2014: сессия по MR', () => {
   /** trackers поверх настоящих `sessions` и агента `claude`: сессия по MR открывается как у человека, claude - подставной. */
-  async function withSessions(extra: Record<string, unknown> = {}) {
+  async function withSessions(extra: Record<string, unknown> = {}, plugins: InlinePlugin[] = []) {
     const r = repo({ remote: REMOTE });
     const home = claudeHome();
     const shell: string[] = [];
@@ -165,7 +165,7 @@ describe('FR-2011 / FR-2012 / FR-2014: сессия по MR', () => {
     };
     const t = await rig({
       tools: { gh: true, glab: false },
-      extra: [AGENT_DIR, SESSIONS_DIR, probePlugin],
+      extra: [AGENT_DIR, SESSIONS_DIR, probePlugin, ...plugins],
       os: { home: home.dir, dataDir: mkdtempSync(path.join(tmpdir(), 'cyborg-trackers-data-')), shell: { openPath: async () => undefined, openExternal: async (url: string) => void shell.push(url) }, ...extra },
       projects: [{ id: 'p1', repos: [r.dir], trackers: BOTH }],
     });
@@ -185,6 +185,57 @@ describe('FR-2011 / FR-2012 / FR-2014: сессия по MR', () => {
     assert.equal((reply as { action: string }).action, 'created', JSON.stringify(reply));
     assert.deepEqual(prompts(w.t), ['/dex-auto:auto review https://github.com/acme/demo/pull/2']);
     assert.ok(!JSON.stringify(w.t.kernel.pty.procs.map((p) => p.args)).includes('ХИТРОЕ'));
+  });
+
+  it('шаблон даёт `cyborg.prompts`: свой текст уходит в сессию, отказ шаблона - причина без сессии', async () => {
+    const own: InlinePlugin = {
+      manifest: { id: 'own-prompts', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'cyborg.prompts': '1.0' } },
+      module: {
+        activate: (c: PluginContext) =>
+          void c.contracts.provide('cyborg.prompts', '1.0', {
+            template: async (id) => {
+              if (id === 'mr.ci') throw new Error('Промпт «mr.ci»: негоден');
+              return '/dex-auto свой {mr_url}';
+            },
+          }),
+      },
+    };
+    await using w = await withSessions({}, [own]);
+    await full(w.t, 'p1', 'all');
+    await startArgs(w.t, ghRef(2), 'review');
+    assert.deepEqual(prompts(w.t), ['/dex-auto свой https://github.com/acme/demo/pull/2']);
+    assert.match(((await startArgs(w.t, ghRef(3), 'ci')) as { error: string }).error, /Промпт «mr\.ci»/);
+    assert.equal(w.t.kernel.pty.procs.length, 1);
+  });
+
+  it('FR-12013: своя кнопка запуска даёт сессию со своим первым сообщением и меткой MR; выключенная - причина без сессии (ST-12012 AC-7); открытая сессия не удваивается (AC-4)', async () => {
+    const launch: InlinePlugin = {
+      manifest: { id: 'own-launch', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'cyborg.launch-buttons': '1.0' } },
+      module: {
+        activate: (c: PluginContext) =>
+          void c.contracts.provide('cyborg.launch-buttons', '1.0', {
+            state: async () => ({ buttons: { mr: [{ label: 'Объясни', title: 'Объяснить MR' }], task: [], jira: [] }, hints: {} }),
+            template: async (place, label) => {
+              if (place !== 'mr' || label !== 'Объясни') throw new Error(`Кнопка «${label}» выключена`);
+              return '/dex-auto объясни {mr_url}';
+            },
+            onChange: () => ({ dispose: () => undefined }),
+          }),
+      },
+    };
+    await using w = await withSessions({}, [launch]);
+    await full(w.t, 'p1', 'all');
+    const state = (await w.t.run('trackers.launch.state')) as { buttons: { mr: { label: string }[] } };
+    assert.deepEqual(state.buttons.mr.map((b) => b.label), ['Объясни']);
+    const start = (n: number, button: string) => w.t.run('trackers.mrs.start', 'p1', { mr: ghRef(n), intent: 'review', button }) as Promise<{ action?: string; error?: string; sessionId?: string }>;
+    assert.match((await start(3, 'Старая')).error ?? '', /выключена/);
+    assert.equal(w.t.kernel.pty.procs.length, 0);
+    const made = await start(2, 'Объясни');
+    assert.equal(made.action, 'created', JSON.stringify(made));
+    assert.deepEqual(prompts(w.t), ['/dex-auto объясни https://github.com/acme/demo/pull/2']);
+    assert.match((await w.sessions.labels(made.sessionId as string))?.mr?.url ?? '', /pull\/2$/);
+    assert.equal((await start(2, 'Объясни')).action, 'switched');
+    assert.equal(w.t.kernel.pty.procs.length, 1);
   });
 
   it('«Доработать» и «CI»: тексты шаблонов mr.rework и mr.ci из ссылки', async () => {

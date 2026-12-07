@@ -182,6 +182,148 @@
   color: var(--cy-muted);
 }
 
+/* Полоса кнопок под терминалом (cyborg.session-bar). */
+.command-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--cy-gap);
+  padding: 4px 6px;
+  border-top: 1px solid var(--cy-border);
+  font-family: var(--cy-font);
+  font-size: 12px;
+}
+
+.command-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.command-button {
+  padding: 2px 10px;
+  border: 1px solid var(--cy-border);
+  border-radius: var(--cy-radius);
+  background: var(--cy-surface);
+  color: var(--cy-fg);
+  font: inherit;
+}
+
+.command-button.no-submit {
+  border-style: dashed;
+}
+
+.command-button:disabled {
+  color: var(--cy-muted);
+}
+
+/* Кнопки модели (FR-12008): оттенок акцента и маркер ✦ в подписи - различие не держится на одном цвете. Реплика видна второй строкой. */
+.command-button.suggested {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 32em;
+  background: color-mix(in srgb, var(--cy-accent) 12%, var(--cy-surface));
+  border-color: color-mix(in srgb, var(--cy-accent) 55%, var(--cy-border));
+  color: var(--cy-accent);
+}
+
+.command-button.suggested:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--cy-accent) 24%, var(--cy-surface));
+}
+
+.command-button.suggested:disabled {
+  opacity: 0.5;
+}
+
+.command-button .reply {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--cy-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-separator {
+  width: 1px;
+  align-self: stretch;
+  background: var(--cy-border);
+}
+
+.command-notice {
+  color: var(--cy-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-notice.warn {
+  color: var(--cy-warning, #b8860b);
+}
+
+.command-button.fresh::after {
+  content: 'новая';
+  margin-left: 4px;
+  color: var(--cy-accent, var(--cy-muted));
+  font-size: 10px;
+}
+
+.command-notice-action {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--cy-border);
+  border-radius: var(--cy-radius);
+  background: var(--cy-surface);
+  color: var(--cy-fg);
+  font: inherit;
+}
+
+#filter {
+  box-sizing: border-box;
+  width: 100%;
+  margin: var(--cy-gap) 0 0;
+  padding: 4px 6px;
+  border: 1px solid var(--cy-border);
+  border-radius: var(--cy-radius);
+  background: var(--cy-surface);
+  color: inherit;
+  font: inherit;
+}
+
+#nothing {
+  color: var(--cy-muted);
+}
+
+#nothing[hidden],
+.history-group[hidden],
+.history-item[hidden] {
+  display: none;
+}
+
+.history-group {
+  padding: 4px 6px;
+  color: var(--cy-muted);
+  font-size: 0.85em;
+}
+
+.history-star {
+  border: 0;
+  background: none;
+  color: var(--cy-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.history-item:hover .history-star,
+.history-item.favorite .history-star {
+  opacity: 1;
+}
+
+.history-item.favorite .history-star {
+  color: var(--cy-accent);
+}
+
 /* Окно «Вопрос по сессии» поверх терминала; перетаскивается за шапку, размер - за угол. */
 .side-dialog {
   position: absolute;
@@ -273,51 +415,6 @@
   background: var(--cy-surface);
   color: inherit;
   font: inherit;
-}
-
-#filter {
-  box-sizing: border-box;
-  width: 100%;
-  margin: var(--cy-gap) 0 0;
-  padding: 4px 6px;
-  border: 1px solid var(--cy-border);
-  border-radius: var(--cy-radius);
-  background: var(--cy-surface);
-  color: inherit;
-  font: inherit;
-}
-
-#nothing {
-  color: var(--cy-muted);
-}
-
-#nothing[hidden],
-.history-group[hidden],
-.history-item[hidden] {
-  display: none;
-}
-
-.history-group {
-  padding: 4px 6px;
-  color: var(--cy-muted);
-  font-size: 0.85em;
-}
-
-.history-star {
-  border: 0;
-  background: none;
-  color: var(--cy-muted);
-  cursor: pointer;
-  opacity: 0;
-}
-
-.history-item:hover .history-star,
-.history-item.favorite .history-star {
-  opacity: 1;
-}
-
-.history-item.favorite .history-star {
-  color: var(--cy-accent);
 }
 
 .tab .return {

@@ -1,6 +1,8 @@
 import type { Agent, Disposable, PluginModule } from '@cyborg-harness/contracts';
 import { claudeArgs, EFFORTS, LAUNCH_SCRIPT, mcpConfig, MODELS, SESSION_ID } from './args.ts';
-import { deleteSessions, listHistory, namedHistory } from './history.ts';
+import { builtinPlugins } from './builtin.ts';
+import { registerClaudeMd } from './claude-md.ts';
+import { deleteSessions, listHistory, namedHistory, resumeCwd } from './history.ts';
 import { hookSettings, STOP_QUIET_MS, translate, waitAfterStop, type HookEvent } from './hooks.ts';
 
 export { claudeArgs, LAUNCH_SCRIPT } from './args.ts';
@@ -8,7 +10,14 @@ export { waitAfterStop } from './hooks.ts';
 
 const SLICE_BYTES = 256 * 1024;
 // Файлы событий убитого приложения: без pid в имени отличить их от живых нельзя, поэтому убираются давние.
+// Тот же срок у файлов настроек других версий: свой живой экземпляр освежает перед каждой сессией.
 const ORPHAN_AGE_MS = 7 * 24 * 3600_000;
+const SETTINGS_NAME = /^claude-hooks-[0-9a-f]{12}\.json$/;
+
+async function contentHash(text: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('').slice(0, 12);
+}
 
 /** Что плагин помнит о сессии, пока она идёт. */
 interface Tracked {
@@ -18,6 +27,11 @@ interface Tracked {
   cwd?: string;
   /** Сессию просили продолжить: без `SessionStart` в файле её выход - `resumeFailed`. */
   resume: boolean;
+  /**
+   * Worktree продолженной сессии из журнала: уходит первой подписке событием `cwd`. `cwd` остаётся каталогом запуска,
+   * поэтому `SessionStart` с ним события не даёт и worktree не перетирает.
+   */
+  resumed?: string;
 }
 
 /** В файле событий есть начало сессии: claude загрузился и прочитал журнал. */
@@ -34,12 +48,22 @@ function startedSession(text: string): boolean {
 const plugin: PluginModule = {
   async activate(ctx) {
     const { fs, paths } = ctx.os;
-    const settings = `${paths.data}/claude-hooks.json`;
+    // Имя - по содержимому: экземпляр другой версии с теми же данными не подменит сессиям набор хуков.
+    const hooksText = JSON.stringify(hookSettings(), null, 2);
+    const settingsName = `claude-hooks-${await contentHash(hooksText)}.json`;
+    const settings = `${paths.data}/${settingsName}`;
     const sessionsDir = `${paths.data}/sessions`;
     const projects = `${paths.home}/.claude/projects`;
     await fs.mkdir(sessionsDir);
     // Атомарно (writeText): соседний инстанс пишет тот же файл, а запускающийся claude не должен прочитать обрезанный.
-    await fs.writeText(settings, JSON.stringify(hookSettings(), null, 2));
+    const writeSettings = (): Promise<void> => fs.writeText(settings, hooksText);
+    await writeSettings();
+    for (const entry of await fs.list(paths.data).catch(() => [])) {
+      if (entry.name === settingsName || !SETTINGS_NAME.test(entry.name)) continue;
+      const file = `${paths.data}/${entry.name}`;
+      const stat = await fs.stat(file).catch(() => undefined);
+      if (stat && Date.now() - stat.mtimeMs > ORPHAN_AGE_MS) await fs.remove(file).catch(() => undefined);
+    }
 
     // Имя файла - от устойчивого id сессии потребителя, а не от pid приложения: подхваченная после перезапуска сессия находит свой файл.
     const eventsFile = (sessionId: string): string => {
@@ -55,6 +79,7 @@ const plugin: PluginModule = {
     }
 
     const sessions = new Map<string, Tracked>();
+    const builtins = builtinPlugins(ctx.os);
 
     const agent: Agent = {
       async facts() {
@@ -72,11 +97,19 @@ const plugin: PluginModule = {
         const file = eventsFile(request.sessionId);
         // Аргументы проверяются до первой записи на диск: негодный resumeId не оставляет файлов.
         const mcp = request.tools ? mcpFile(request.sessionId) : undefined;
-        const args = claudeArgs(request, mcp);
+        claudeArgs(request, mcp);
+        // Мод - украшение строки режима: не записался на диск - сессия идёт без него.
+        const mods = await builtins.dirs().catch((error: unknown) => {
+          ctx.log(`встроенный мод не подключён: ${String(error)}`, 'warn');
+          return [];
+        });
+        const args = claudeArgs(request, mcp, mods);
+        const resumed = request.resumeId === undefined ? undefined : await resumeCwd(fs, projects, request.cwd, request.resumeId);
+        await writeSettings();
         await fs.writeText(file, '');
         if (request.tools && mcp !== undefined) await fs.writeText(mcp, JSON.stringify(mcpConfig(request.tools.url)));
         // Файл создан пустым при запуске: первая подписка читает его с начала, события до взвода наблюдателя не теряются (FR-5003).
-        sessions.set(request.sessionId, { offset: 0, cwd: request.cwd, resume: request.resumeId !== undefined });
+        sessions.set(request.sessionId, { offset: 0, cwd: request.cwd, resume: request.resumeId !== undefined, ...(resumed !== undefined && resumed !== request.cwd && { resumed }) });
         // Окружение claude - только названное здесь и в правиле `launch`: ядро добавляет PATH, HOME, локаль и ничего из окружения приложения,
         // поэтому унаследованные CLAUDE*, CYBORG_CWD и прочие переменные родительской сессии до claude не доходят.
         return {
@@ -141,7 +174,15 @@ const plugin: PluginModule = {
         };
         // Наблюдатель взводится позже возврата вызова (на macOS - на следующем витке цикла): запись между чтением и взводом события не даёт,
         // поэтому после взвода файл читается ещё раз. Чтение идёт по смещению и повторное безопасно.
-        const watching: Promise<Disposable | undefined> = pull()
+        const watching: Promise<Disposable | undefined> = Promise.resolve()
+          .then(() => {
+            // До чтения файла: дерево продолженной сессии сразу в её worktree, события claude приходят после.
+            if (!closed && state.resumed !== undefined) {
+              quiet.listener({ type: 'cwd', cwd: state.resumed });
+              delete state.resumed;
+            }
+            return pull();
+          })
           .then(() =>
             fs.watch(sessionsDir, (names) => {
               if (names.length === 0 || names.includes(name)) void pull();
@@ -183,6 +224,10 @@ const plugin: PluginModule = {
     ctx.commands.register('agent-claude-code.history.list', (cwd) => (typeof cwd === 'string' ? listHistory(fs, projects, cwd) : []));
     ctx.commands.register('agent-claude-code.history.named', (cwd, ids) => namedHistory(fs, projects, cwd, ids));
     ctx.commands.register('agent-claude-code.history.delete', (cwd, ids) => deleteSessions(fs, projects, cwd, ids));
+    // Встроенные моды сессий: окно «Расширения» (T-39) показывает и переключает их этими командами, файлы плагина не читая.
+    ctx.commands.register('agent-claude-code.builtins.list', () => builtins.list());
+    ctx.commands.register('agent-claude-code.builtins.set', (name, enabled) => builtins.set(name, enabled));
+    registerClaudeMd(ctx);
     return undefined;
   },
 };

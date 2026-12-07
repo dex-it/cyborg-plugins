@@ -8,6 +8,17 @@
   font-size: var(--cy-font-size);
 }
 
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cy-gap);
+}
+
+/* `display` выше перебивает атрибут hidden: скрытой вкладке нужен свой запрет. */
+.panel[hidden] {
+  display: none;
+}
+
 .hint {
   margin: 0;
   color: var(--cy-muted);

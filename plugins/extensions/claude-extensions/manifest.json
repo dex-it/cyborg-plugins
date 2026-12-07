@@ -1,0 +1,284 @@
+{
+  "$schema": "../../../node_modules/@cyborg-harness/contracts/manifest.schema.json",
+  "id": "claude-extensions",
+  "version": "1.0.0",
+  "engines": {
+    "cyborg": "^1"
+  },
+  "optional": {
+    "cyborg.projects": "^1",
+    "cyborg.sessions": "^1",
+    "cyborg.git": "^1"
+  },
+  "commands": {
+    "claude-extensions.open-marketplaces": {},
+    "claude-extensions.open-installed": {},
+    "claude-extensions.open-mcp": {},
+    "claude-extensions.load": {
+      "args": [
+        "record"
+      ]
+    },
+    "claude-extensions.probe": {
+      "args": [
+        "any"
+      ]
+    },
+    "claude-extensions.act": {
+      "args": [
+        "record"
+      ]
+    },
+    "claude-extensions.link": {
+      "args": [
+        "string"
+      ]
+    },
+    "claude-extensions.size": {
+      "args": [
+        "number"
+      ]
+    },
+    "claude-extensions.builtins": {},
+    "claude-extensions.builtin-set": {
+      "args": [
+        "string",
+        "boolean"
+      ]
+    },
+    "claude-extensions.usage": {},
+    "claude-extensions.hubs-list": {},
+    "claude-extensions.hubs-change": {
+      "args": [
+        "record"
+      ]
+    },
+    "claude-extensions.hubs-fetch": {
+      "args": [
+        "string",
+        "any"
+      ]
+    }
+  },
+  "contributes": {
+    "menus": [
+      {
+        "id": "marketplaces",
+        "menu": "tools",
+        "title": "Расширения Claude Code: магазины…",
+        "command": "claude-extensions.open-marketplaces",
+        "order": 300,
+        "accelerator": "CmdOrCtrl+Shift+X",
+        "enabled": {
+          "contract": "cyborg.projects",
+          "major": 1,
+          "member": "hasSelected"
+        }
+      },
+      {
+        "id": "installed",
+        "menu": "tools",
+        "title": "Установленные плагины и скиллы Claude Code…",
+        "command": "claude-extensions.open-installed",
+        "order": 310,
+        "enabled": {
+          "contract": "cyborg.projects",
+          "major": 1,
+          "member": "hasSelected"
+        }
+      },
+      {
+        "id": "mcp",
+        "menu": "tools",
+        "title": "Серверы MCP Claude Code…",
+        "command": "claude-extensions.open-mcp",
+        "order": 320,
+        "enabled": {
+          "contract": "cyborg.projects",
+          "major": 1,
+          "member": "hasSelected"
+        }
+      }
+    ]
+  },
+  "permissions": {
+    "fs.read": [
+      "workspace",
+      "~/.claude",
+      "~/.claude.json",
+      "/Library/Application Support/ClaudeCode",
+      "/etc/claude-code",
+      "plugin-data"
+    ],
+    "process": [
+      {
+        "program": "$SHELL",
+        "args": [
+          "-lc",
+          "exec claude \"$@\"",
+          "cyborg",
+          "--version"
+        ],
+        "env": [
+          "NO_COLOR",
+          "CLAUDE_CONFIG_DIR"
+        ]
+      },
+      {
+        "program": "$SHELL",
+        "args": [
+          "-lc",
+          "exec claude \"$@\"",
+          "cyborg",
+          "plugin",
+          "list",
+          "--json"
+        ],
+        "env": [
+          "NO_COLOR",
+          "CLAUDE_CONFIG_DIR"
+        ]
+      },
+      {
+        "program": "$SHELL",
+        "args": [
+          "-lc",
+          "exec claude \"$@\"",
+          "cyborg",
+          "plugin",
+          "marketplace",
+          "list",
+          "--json"
+        ],
+        "env": [
+          "NO_COLOR",
+          "CLAUDE_CONFIG_DIR"
+        ]
+      },
+      {
+        "program": "$SHELL",
+        "args": [
+          "-lc",
+          "exec claude \"$@\"",
+          "cyborg",
+          "plugin",
+          "install"
+        ],
+        "env": [
+          "NO_COLOR",
+          "CLAUDE_CONFIG_DIR"
+        ],
+        "deny": [
+          "-y",
+          "--yes",
+          "--accept-command"
+        ]
+      },
+      {
+        "program": "$SHELL",
+        "args": [
+          "-lc",
+          "exec claude \"$@\"",
+          "cyborg",
+          "plugin",
+          "uninstall"
+        ],
+        "env": [
+          "NO_COLOR",
+          "CLAUDE_CONFIG_DIR"
+        ],
+        "deny": [
+          "-y",
+          "--yes",
+          "--accept-command"
+        ]
+      },
+      {
+        "program": "$SHELL",
+        "args": [
+          "-lc",
+          "exec claude \"$@\"",
+          "cyborg",
+          "plugin",
+          "marketplace",
+          "add"
+        ],
+        "env": [
+          "NO_COLOR",
+          "CLAUDE_CONFIG_DIR"
+        ],
+        "deny": [
+          "-y",
+          "--yes",
+          "--accept-command"
+        ]
+      },
+      {
+        "program": "$SHELL",
+        "args": [
+          "-lc",
+          "exec claude \"$@\"",
+          "cyborg",
+          "plugin",
+          "marketplace",
+          "remove"
+        ],
+        "env": [
+          "NO_COLOR",
+          "CLAUDE_CONFIG_DIR"
+        ],
+        "deny": [
+          "-y",
+          "--yes",
+          "--accept-command"
+        ]
+      },
+      {
+        "program": "$SHELL",
+        "args": [
+          "-lc",
+          "exec claude \"$@\"",
+          "cyborg",
+          "mcp",
+          "list"
+        ],
+        "env": [
+          "NO_COLOR",
+          "CLAUDE_CONFIG_DIR"
+        ]
+      }
+    ],
+    "env": [
+      "CLAUDE_CONFIG_DIR"
+    ],
+    "shell": [
+      "http:",
+      "https:"
+    ],
+    "fs.write": [
+      "plugin-data"
+    ],
+    "net": [
+      "api.github.com",
+      "raw.githubusercontent.com",
+      "config:hubHosts"
+    ]
+  },
+  "config": {
+    "version": 1,
+    "schema": "./config.schema.json"
+  },
+  "state": {
+    "version": 1,
+    "schema": "./state.schema.json"
+  },
+  "ui": {
+    "views": {
+      "extensions": {
+        "module": "./ui/extensions.js",
+        "area": "modal",
+        "title": "Расширения Claude Code"
+      }
+    }
+  }
+}

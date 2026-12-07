@@ -177,6 +177,8 @@ export async function prepare(): Promise<Shared & Disposable & { dispose(): Prom
   const repoB = path.join(claude.dir, 'work', 'repo-b');
   await mkdir(repoA, { recursive: true });
   await mkdir(repoB, { recursive: true });
+  // Как у человека с Claude Code: каталог журналов есть. Продолжение сессии читает его, а без него ядро на macOS (дом за ссылкой) пишет отказ в журнал.
+  await mkdir(path.join(claude.dir, '.claude', 'projects'), { recursive: true });
   return {
     box,
     claude,

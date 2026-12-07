@@ -1,10 +1,10 @@
 import type { Disposable, UiContext } from '@cyborg-harness/contracts';
 import { diskRows, diskSummary, purgeCalls, purgePlan, purgeReport } from '../disk-model.ts';
-import type { DiskOpen } from '../dialogs.ts';
+import type { HostsOpen } from '../dialogs.ts';
 import type { HostDisk, PurgeResult } from '../host-disk.ts';
 import { cy, el } from './dom.ts';
 
-// Окно «Место на хостах» (src/renderer/app.ts и host-disk.ts ai-cyborg, `menu:host-disk`): хост проекта, сводка по свободному месту, таблица сессий хоста с флажками, удаление отмеченных.
+// Вкладка «Место» окна «Хосты» (src/renderer/app.ts и host-disk.ts ai-cyborg, `hosts-disk`): хост проекта, сводка по свободному месту, таблица сессий хоста с флажками, удаление отмеченных.
 // Работающая сессия флажка не имеет (её закрывают вкладкой); клоны с незапушенной работой удаляются только вторым подтверждением. Расчёт и удаление - у главной части
 // (`remote-sessions.disk`, `remote-sessions.purge`), вид рисует ответ и отбрасывает устаревший (смена хоста во время замера).
 
@@ -12,8 +12,9 @@ const HEAD = ['', 'Сессия', 'Состояние', 'Ветка', 'Разм�
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-export function mount(root: HTMLElement, ctx: UiContext): Disposable {
-  const data = ctx.modal?.data as DiskOpen | undefined;
+/** Заполняет панель вкладки; кнопка «Закрыть» и стили - у окна (ui/hosts.ts). Без хостов у проекта - только объяснение, без обращений к хостам. */
+export function mountDisk(root: HTMLElement, ctx: UiContext): Disposable {
+  const data = ctx.modal?.data as HostsOpen | undefined;
   const projectId = data?.projectId ?? '';
   const hosts = data?.hosts ?? [];
   let disposed = false;
@@ -21,7 +22,11 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   let version = 0;
   const checked = new Set<string>();
 
-  const sheet = el('link', { rel: 'stylesheet', href: new URL('./dialogs.css', import.meta.url).href });
+  if (hosts.length === 0) {
+    root.append(el('p', { id: 'no-hosts', className: 'hint', textContent: 'У выбранного проекта нет хостов: добавьте их в «Свойства проекта…».' }));
+    return { dispose: () => root.replaceChildren() };
+  }
+
   const warning = el('p', { id: 'warning', className: 'problem', hidden: !data?.warning, textContent: data?.warning ?? '' });
   warning.setAttribute('role', 'alert');
   const select = el('select', { id: 'host' });
@@ -46,12 +51,9 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   error.setAttribute('role', 'alert');
   const purge = cy('cy-button', { id: 'purge', textContent: 'Удалить отмеченные', disabled: true });
   purge.setAttribute('variant', 'primary');
-  const close = cy('cy-button', { id: 'close', textContent: 'Закрыть' });
   const actions = el('div', { className: 'actions' });
-  actions.append(close, purge);
-  const page = el('div', { className: 'dialog' });
-  page.append(warning, picker, summary, box, hint, error, actions);
-  root.append(sheet, page);
+  actions.append(purge);
+  root.append(warning, picker, summary, box, hint, error, actions);
 
   const showError = (text: string): void => {
     error.textContent = text;
@@ -138,7 +140,6 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
 
   select.addEventListener('change', () => void load());
   refresh.addEventListener('click', () => void load());
-  close.addEventListener('click', () => void ctx.modal?.close().catch(() => undefined));
   purge.addEventListener('click', () => void removeChecked());
   render();
   void load();

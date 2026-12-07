@@ -1,0 +1,3 @@
+=== CC1
+fake-claude ready
+ARGS: <аргументы claude>

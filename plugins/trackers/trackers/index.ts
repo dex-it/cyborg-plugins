@@ -1,5 +1,5 @@
 import type { PluginContext, PluginModule, Remote } from '@cyborg-harness/contracts';
-import type { GitV11, Projects, SessionsV12 } from '@cyborg-plugins/contracts';
+import type { GitV11, Projects, ProjectsV11, SessionsV12 } from '@cyborg-plugins/contracts';
 import { createCliRunner } from './cli.ts';
 import { Pool, POOL_SIZE } from './pool.ts';
 import { projectSettings, readByProject, SourceSettings, type SettingsStore } from './settings.ts';
@@ -9,6 +9,7 @@ import { activateStatus } from './status.ts';
 import { activateTasks } from './tasks.ts';
 import { activateStatusPart } from './status-wire.ts';
 import { activateJira } from './jira.ts';
+import { activateLaunch, ownTemplate } from './launch.ts';
 import { JiraService } from './jira-service.ts';
 import { TrackersService } from './service.ts';
 import type { ProjectsState } from './refs.ts';
@@ -52,12 +53,21 @@ const plugin: PluginModule = {
       },
       projects: async (): Promise<ProjectsState> => {
         const list = (await projects()?.list()) ?? [];
-        return { projects: list.map((p) => ({ id: p.id, name: p.name, repos: p.repos, trackers: settings.of(p.id) })) };
+        return { projects: await Promise.all(list.map(async (p) => ({ id: p.id, name: p.name, repos: p.repos, trackers: await settings.of(p.id) }))) };
       },
     });
-    const settings: SourceSettings = new SourceSettings(store, () => service.resetAuth());
+    // Источники и Jira из файла проекта перекрывают запись воркспейса; поставщик projects 1.0 файла не держит.
+    const projectFile = async (projectId: string): Promise<{ trackers?: unknown; jira?: unknown }> => {
+      const owner = ctx.contracts.get('cyborg.projects', 1) as Remote<ProjectsV11> | undefined;
+      if (typeof owner?.projectFile !== 'function') return {};
+      return owner.projectFile(projectId).catch((error: unknown) => {
+        ctx.log(`файл проекта не прочитан: ${messageOf(error)}`, 'warn');
+        return {};
+      });
+    };
+    const settings: SourceSettings = new SourceSettings(store, () => service.resetAuth(), projectFile);
     const jira = new JiraService({ run, settings: (projectId) => settings.jiraOf(projectId) });
-    ctx.subscriptions.add(ctx.contracts.provide('cyborg.project-settings', '1.0', projectSettings(settings, () => service.status(), 4000, () => jira.status())));
+    ctx.subscriptions.add(ctx.contracts.provide('cyborg.project-settings', '1.1', projectSettings(settings, () => service.status(), 4000, () => jira.status())));
 
     // Удалённый проект уносит свои источники; включённые - сброс входа (FR-1019).
     const sub = projects()?.onChange((change) => {
@@ -77,6 +87,11 @@ const plugin: PluginModule = {
       projects,
       sessions: () => ctx.contracts.get('cyborg.sessions', 1) as Remote<SessionsV12> | undefined,
       reg,
+      template: async (id) => {
+        const prompts = ctx.contracts.get('cyborg.prompts', 1);
+        return prompts ? prompts.template(id) : undefined;
+      },
+      own: (place, label) => ownTemplate(env, place, label),
     };
     // Части плагина: каждая в своём файле и регистрирует свои команды.
     activateStatus(env);
@@ -84,6 +99,7 @@ const plugin: PluginModule = {
     activateJira(env, jira);
     activateMrs(env);
     activateStatusPart(env);
+    activateLaunch(env);
 
     // Проверка входа при старте: один раз, не дожидаясь открытия панели; повтора по таймеру нет (FR-1019).
     void service.warmAuth().catch((error: unknown) => ctx.log(`проверка входа при старте не удалась: ${messageOf(error)}`, 'warn'));

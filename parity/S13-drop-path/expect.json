@@ -1,0 +1,19 @@
+{
+  "claude": {
+    "CC1": {
+      "resume": null,
+      "start": null,
+      "addDirs": [],
+      "isolation": true,
+      "suggest": true
+    }
+  },
+  "input": {
+    "CC1": "<repo>/a.txt "
+  },
+  "events": {},
+  "opened": [],
+  "notifications": [],
+  "views": {},
+  "journal": []
+}

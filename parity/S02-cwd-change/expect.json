@@ -1,0 +1,31 @@
+{
+  "claude": {
+    "CC1": {
+      "resume": null,
+      "start": null,
+      "addDirs": [],
+      "isolation": true,
+      "suggest": true
+    }
+  },
+  "input": {
+    "CC1": "cd <worktree>\r"
+  },
+  "events": {
+    "CC1": {
+      "activity": [
+        "activity EnterWorktree"
+      ],
+      "cwd": [
+        "<worktree>"
+      ]
+    }
+  },
+  "opened": [],
+  "notifications": [],
+  "views": {
+    "мета дерева": "<worktree>"
+  },
+  "journal": [],
+  "файлы worktree видны": true
+}

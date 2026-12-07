@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "id": "S04",
+  "title": "Кнопки конца хода",
+  "about": "Хук Stop с хвостом <!-- cyborg-buttons: [...] --> даёт session:suggest: на полосе кнопки с ✦, не больше двух, реплика с «!» отброшена. «Отправь» шлёт текст с Enter, «Вставь» - без.",
+  "status": "deferred",
+  "baseline": "ai-cyborg",
+  "claudeCode": "2.1.314",
+  "source": {
+    "commit": "6fd308f",
+    "file": "test/parity/S04-turn-end-buttons.json",
+    "recordedOn": "e4beb72"
+  },
+  "waits": [
+    "next-actions",
+    "command-buttons"
+  ]
+}

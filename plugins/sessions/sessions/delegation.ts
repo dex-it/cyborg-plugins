@@ -10,11 +10,10 @@ import type { PeerInfo, ReportArgs, SayResult, SessionKind, SessionState, Declar
 // родитель и «семья», итог дочерней (FR-15010). Перенос части src/main/sessions.ts и session-state.ts ai-cyborg. Состояние только в памяти плагина;
 // в документ вкладки уходят лишь родитель и семья (метка и цвет вкладки: рисует вид).
 
-/** Текст «ждёт», которым agent-claude-code и remote-sessions объявляют уже закончившийся ход. */
-export const TURN_END_REASON = 'Ход завершён, ждёт ответа';
-
 /** Тишина, которую сессия должна выдержать после события, прежде чем ей отдадут сообщение из очереди: чужой Stop-хук мог продолжить ход. */
 export const OUTBOX_QUIET_MS = 2000;
+/** Причина `waiting`, которой агенты (agent-claude-code, remote-sessions) объявляют затихший конец хода: это не вопрос человеку. Тест сверяет строку с их кодом. */
+export const TURN_OVER_REASON = 'Ход завершён, ждёт ответа';
 
 /** Откуда сессия: открыта человеком (пусто) или другой сессией. Хранится в документе вкладки, поэтому переживает перезапуск. */
 export interface Lineage {
@@ -53,8 +52,12 @@ interface Meta {
   turnOver: boolean;
   /** Номер разговора агента: первое событие и новый после /clear попадают в перечень дочерних. */
   resumeId?: string;
-  /** Кнопки, предложенные инструментом поставщика; следующий запрос человека их снимает. */
+  /** Кнопки, предложенные инструментом поставщика (FR-12008): когда они снимаются - `offer`. */
   actions: readonly SessionAction[];
+  /** Кнопки предложены в идущем ходу: его инструменты их не снимают, а конец хода без новых кнопок снимает кнопки прошлого. */
+  fresh: boolean;
+  /** Агент ждёт новой реплики: только тогда кнопка с `submit` отправляет Enter (контракт `cyborg.agent-tool`). */
+  ready: boolean;
 }
 
 export interface DelegationDeps {
@@ -129,6 +132,8 @@ export class Delegation {
       reported: false,
       turnOver: false,
       actions: [],
+      fresh: false,
+      ready: false,
     };
     this.metas.set(tab.sessionId, meta);
     if (adopted) this.deps.log(`${tab.title}: подхвачена как CC${String(meta.number)}, состояние станет известно по первому событию`);
@@ -154,8 +159,8 @@ export class Delegation {
   exited(sessionId: string, code: number): void {
     const meta = this.metas.get(sessionId);
     if (!meta || this.remotes.has(sessionId) || !this.deps.registry.get(sessionId)) return this.forget(sessionId);
+    // Кнопки модели не снимаются: вид держит их неактивными у вышедшей вкладки (FR-12008), нажатие не уходит.
     this.stop(meta);
-    this.setActions(meta, []);
     meta.state = 'exited';
     meta.exitCode = code;
     meta.reason = undefined;
@@ -310,6 +315,7 @@ export class Delegation {
     meta.lastEventAt = Date.now();
     const turnOver = meta.turnOver;
     meta.turnOver = false;
+    this.offer(meta, e);
     switch (e.type) {
       case 'cwd':
         meta.cwd = e.cwd;
@@ -324,7 +330,6 @@ export class Delegation {
         meta.state = 'working';
         meta.reason = undefined;
         meta.reported = false;
-        this.setActions(meta, []);
         break;
       case 'activity':
         meta.state = 'working';
@@ -340,7 +345,7 @@ export class Delegation {
         // Тот же конец хода, объявленный после тишины (agent-claude-code): человека никто не ждёт с вопросом. Только он: запрос разрешения,
         // пришедший сразу после конца хода (ход продолжил чужой Stop-хук), - вопрос человеку, иначе Enter из очереди подтвердил бы его.
         // Незнакомый текст тоже вопрос: лишнее «asking» задерживает сообщение, лишнее «waiting» отвечает за человека.
-        if (turnOver && e.reason === TURN_END_REASON) {
+        if (turnOver && e.reason === TURN_OVER_REASON) {
           meta.turnOver = true;
           break;
         }
@@ -351,16 +356,61 @@ export class Delegation {
     this.schedule(meta);
   }
 
-  /** Кнопки инструмента поставщика: хранятся до следующего запроса человека и уходят виду. */
+  /** Кнопки инструмента поставщика: хранятся у плагина и уходят виду. Вызов инструмента - работа агента, Enter за человека до конца хода не уходит. */
   setActions(meta: Meta | string, actions: readonly SessionAction[]): void {
     const target = typeof meta === 'string' ? this.metas.get(meta) : meta;
     if (!target || (target.actions.length === 0 && actions.length === 0)) return;
     target.actions = actions;
-    this.deps.announce({ type: 'actions', sessionId: target.sessionId, actions });
+    if (actions.length > 0) {
+      target.fresh = true;
+      target.ready = false;
+    }
+    this.announceActions(target);
   }
 
-  actionsOf(sessionId: string): readonly SessionAction[] {
-    return this.metas.get(sessionId)?.actions ?? [];
+  actionsOf(sessionId: string): { readonly actions: readonly SessionAction[]; readonly ready: boolean } {
+    const meta = this.metas.get(sessionId);
+    return { actions: meta?.actions ?? [], ready: meta?.ready ?? false };
+  }
+
+  private announceActions(meta: Meta): void {
+    this.deps.announce({ type: 'actions', sessionId: meta.sessionId, actions: meta.actions, ...(meta.ready && meta.actions.length > 0 && { ready: true }) });
+  }
+
+  /**
+   * Что событие агента делает с кнопками - те же случаи, что у `session:suggest` в ai-cyborg (src/main/sessions.ts, `apply`): запрос человека; работа
+   * модели без запроса после конца хода (инструменты фонового субагента агент событием не делает); вопрос или разрешение (кнопка с `submit` отправила бы
+   * Enter в чужой диалог); конец хода без новых кнопок. «Ждёт» после конца хода - тот же конец хода, а не вопрос.
+   */
+  private offer(meta: Meta, e: AgentEvent): void {
+    const ready = meta.ready;
+    let drop = false;
+    switch (e.type) {
+      case 'prompt':
+        drop = true;
+        meta.ready = false;
+        break;
+      case 'activity':
+        drop = !meta.fresh;
+        meta.ready = false;
+        break;
+      case 'turnEnd':
+        drop = !meta.fresh;
+        meta.fresh = false;
+        meta.ready = !e.background;
+        break;
+      case 'waiting':
+        if (e.reason === TURN_OVER_REASON) return;
+        drop = true;
+        meta.ready = false;
+        break;
+      default:
+        return;
+    }
+    if (drop && meta.actions.length > 0) {
+      meta.fresh = false;
+      this.setActions(meta, []);
+    } else if (meta.ready !== ready && meta.actions.length > 0) this.announceActions(meta);
   }
 
   /** Очередь отдаёт по сообщению, когда сессия ждёт и молчит `quietMs`: чужой Stop-хук мог продолжить ход. */

@@ -208,7 +208,7 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
    * Сессия за вкладкой: события агента, выход процесса, документ. Общее у нового запуска и у подхвата оставленного pty.
    * Возвращает запуск слежения за событиями: он ждёт фактов поставщика, а подхват не должен ждать их, пока идёт льготный срок ядра.
    */
-  function track(tab: Tab, handle: PtyHandle, provider: AgentProvider | undefined, saved: Saved): (facts: AgentFacts) => void {
+  function track(tab: Tab, handle: PtyHandle, agentOf: () => AgentProvider | undefined, saved: Saved): (facts: AgentFacts) => void {
     const { sessionId } = tab;
     let name = tab.agent;
     let over = false;
@@ -223,6 +223,7 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
       if (hooks?.exited) hooks.exited(sessionId, exit.code);
       else hooks?.ended(sessionId);
       unwatch?.();
+      const provider = agentOf();
       if (!provider) return;
       void provider.impl.ended(sessionId, exit).then(
         (hint) => ctx.log(`${name} ${sessionId}: вышла с ${String(exit.code)}${hint ? ` - ${hint.message}` : ''}`),
@@ -231,6 +232,7 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     });
     return (facts) => {
       name = facts.id;
+      const provider = agentOf();
       if (over || !provider || !facts.capabilities.events) return;
       const watch = provider.impl.watch(sessionId, (e) => {
         ctx.log(`${facts.id} ${sessionId}: ${describe(e)}`);
@@ -310,7 +312,7 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     registry.add(tab);
     hooks?.attach(tab, lineage, false);
     if (options.labels) registry.setLabels(sessionId, options.labels);
-    track(tab, handle, provider, saved)(facts);
+    track(tab, handle, () => provider, saved)(facts);
     ctx.log(`${facts.title}: сессия ${sessionId}, pid ${String(handle.pid)}`);
     return { sessionId, title, ticket: await handle.share() };
   }
@@ -326,6 +328,24 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
   }
 
   /**
+   * Агент подхваченной сессии. После перезапуска хоста он может активироваться позже `sessions`: порядок задают его `optional`, и плагин,
+   * ждущий `cyborg.sessions`, сдвигает агента за нас. Без ожидания такая сессия молчала бы до конца: ни состояния, ни уведомлений.
+   */
+  function whenAgent(agent: string, found: (provider: AgentProvider) => void): void {
+    const find = (): AgentProvider | undefined => agents().find((p) => p.pluginId === agent);
+    const now = find();
+    if (now) return found(now);
+    let done = false;
+    const waiting = ctx.contracts.onChange('cyborg.agent', () => {
+      const late = done ? undefined : find();
+      if (!late) return;
+      done = true;
+      waiting.dispose();
+      found(late);
+    });
+  }
+
+  /**
    * Оставленные pty (хост плагина перезапущен или человек выключил плагин с «Оставить работать»): с активации идёт льготный срок ядра,
    * и не взятый через `attach` процесс по его концу завершается. Документ сессии помнит свой pty, по нему сессия возвращается на вкладку.
    */
@@ -338,7 +358,6 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
       const cwd = field(doc?.data, 'cwd');
       if (doc === undefined || sessionId === undefined || agent === undefined || cwd === undefined || registry.get(sessionId)) continue;
       const handle = await pty.attach(info.id);
-      const provider = agents().find((p) => p.pluginId === agent);
       const addDirs = strings(doc.data, 'addDirs');
       const resumeId = field(doc.data, 'resumeId');
       const project = field(doc.data, 'project');
@@ -346,9 +365,13 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
       registry.add(tab);
       const lineage = lineageIn(doc.data);
       hooks?.attach(tab, lineage, true);
-      const watching = track(tab, handle, provider, { agent, sessionId, pty: `${info.id}:${String(info.pid)}`, cwd, addDirs, lineage, ...(project !== undefined && { project }), ...(resumeId !== undefined && { resumeId }), ...choiceOf({ model: field(doc?.data, 'model'), effort: field(doc?.data, 'effort') }) });
+      let provider: AgentProvider | undefined;
+      const watching = track(tab, handle, () => provider, { agent, sessionId, pty: `${info.id}:${String(info.pid)}`, cwd, addDirs, lineage, ...(project !== undefined && { project }), ...(resumeId !== undefined && { resumeId }), ...choiceOf({ model: field(doc?.data, 'model'), effort: field(doc?.data, 'effort') }) });
       ctx.log(`${doc.title}: подхвачена оставленная сессия, pid ${String(handle.pid)}`);
-      void provider?.impl.facts().then(watching, (error: unknown) => ctx.log(`${agent}: факты подхваченной сессии - ${String(error)}`, 'warn'));
+      whenAgent(agent, (found) => {
+        provider = found;
+        void found.impl.facts().then(watching, (error: unknown) => ctx.log(`${agent}: факты подхваченной сессии - ${String(error)}`, 'warn'));
+      });
     }
   }
 

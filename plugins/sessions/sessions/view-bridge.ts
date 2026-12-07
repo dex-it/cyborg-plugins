@@ -1,6 +1,7 @@
 import type { HistoryEntry, PluginContext, SessionChange } from '@cyborg-harness/contracts';
 import type { SessionsV12 } from '@cyborg-plugins/contracts';
 import { validateSessionId } from './args.ts';
+import { registerBar } from './bar.ts';
 import type { Launcher } from './launcher.ts';
 import { openablePath, webUrl } from './open-link.ts';
 import type { Registry } from './registry.ts';
@@ -11,6 +12,9 @@ import { composeTitle, returnTarget, type TabInfo, type TabState } from './tab-i
 // Вид ничего не хранит: вкладки, состояние и метки у главной части, вид перечитывает их командой `sessions.tabs`, когда пришёл толчок.
 // Метки и составленные из них заголовки живут только в памяти (FR-1015, FR-2014): сюда они приходят из реестра и в документы не пишутся.
 
+/** Сколько прошлых сессий проекта показывает список (`LIMIT` в history.ts ai-cyborg). */
+export const HISTORY_LIMIT = 50;
+
 /** Что главная часть сообщает виду `main` по каналу. Сообщение - толчок: подробности вид спрашивает командой. */
 export type MainMessage =
   /** Вкладки, состояние или метки изменились. */
@@ -20,7 +24,9 @@ export type MainMessage =
   /** Сочетание клавиш: новая сессия. */
   | { readonly type: 'new-session' }
   /** Сочетание клавиш: размер шрифта по умолчанию. */
-  | { readonly type: 'font-reset' };
+  | { readonly type: 'font-reset' }
+  /** Кнопки полосы изменились: вид перечитает `sessions.bar`. */
+  | { readonly type: 'bar' };
 
 interface Runtime {
   state: TabState;
@@ -171,6 +177,7 @@ export function createBridge(ctx: PluginContext, registry: Registry, launcher: L
   }
 
   registerViewCommands(ctx, launcher, { tabs, closeTab, returnTo, post });
+  registerBar(ctx, () => post({ type: 'bar' }));
   const opened = (sessionId: string): void => {
     nudge();
     const tab = registry.get(sessionId);
@@ -287,7 +294,9 @@ function registerViewCommands(ctx: PluginContext, launcher: Launcher, hooks: Hoo
         for (const entry of named as HistoryEntry[]) add(repo, entry);
       }
     }
-    return [...rows.values()].sort((a, b) => b.updated - a.updated);
+    // FR-8001: предел - на весь проект, а не на репозиторий (агент отдаёт до 50 на каждый каталог); избранные в него не входят и не выпадают.
+    let recent = 0;
+    return [...rows.values()].sort((a, b) => b.updated - a.updated).filter((row) => row.favorite === true || recent++ < HISTORY_LIMIT);
   });
   ctx.commands.register('sessions.history.favorite', async (projectId, id, on) => {
     await reposOf(projectId);

@@ -1,3 +1,4 @@
+import { commandBars } from './command-bar.ts';
 import type { Disposable, UiContext, UiTerminal } from '@cyborg-harness/contracts';
 import { cy, el } from './dom.ts';
 import { returnTarget, tabTooltip, type TabInfo } from '../tab-info.ts';
@@ -10,6 +11,7 @@ import { AppSelection, ShiftTap } from './shift-tap.ts';
 import { SideDialog } from './side-dialog.ts';
 import type { SideAnswer } from '../side-question.ts';
 import { remoteTab } from './remote-paste.ts';
+import { NO_OFFER, type Offer } from './suggested.ts';
 import { bindTabDrag, bindTablist, markTab, selectTab } from './tabs.ts';
 import type { TermFacade, TermFactory } from './term-facade.ts';
 import { DecModes } from './term-modes.ts';
@@ -17,7 +19,7 @@ import { applyOrder, ViewMemory } from './view-memory.ts';
 
 // Вид «Сессии»: полоса вкладок и терминалы. Вкладки, состояние и метки - у главной части (`sessions.tabs`), вид ничего не хранит, кроме памяти вида
 // (размер шрифта, порядок вкладок, режимы терминала) и перечитывает вкладки по толчку канала. Вывод идёт из ядра прямо в терминал по билету `pty.share()`,
-// мимо хоста плагина; ввод и размер вид отправляет в тот же терминал. Диалоги - слой ядра (вместо alert и confirm окна ai-cyborg).
+// мимо хоста плагина; ввод и размер вид отправляет в тот же терминал. Диалоги - слой ядра (вместо alert и confirm окна ai-cyborg). Под терминалом - полоса кнопок (command-bar.ts) вместе с кнопками модели (suggested.ts).
 
 const SESSION_COLORS = ['#d97757', '#3b82f6', '#10b981', '#a855f7', '#f59e0b', '#ec4899', '#14b8a6', '#6366f1'];
 /** Цвет вкладки по документу: тот же у одной вкладки в любом запуске, у соседних разный. */
@@ -86,6 +88,8 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
   const run = (command: string, ...args: unknown[]): Promise<unknown> => ctx.commands.run(command, ...args);
   const commandKey = deps.commandKey ?? ((event) => (/Mac/i.test(navigator.platform) ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey));
   const panes = new Map<string, Pane>();
+  // Кнопки модели по сессиям: толчок канала может прийти раньше, чем появится вкладка.
+  const offers = new Map<string, Offer>();
   let order: string[] = [];
   let active: string | null = null;
   let fontSize = memory.fontSize;
@@ -118,6 +122,30 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     setTimer: (fn, ms) => void setTimeout(fn, ms),
   });
 
+  // ---------- полоса кнопок ----------
+  const bars = commandBars(
+    run,
+    () => {
+      const pane = active === null ? undefined : panes.get(active);
+      const sessionId = pane?.info.sessionId;
+      if (!pane || !sessionId) return undefined;
+      return {
+        body: pane.body,
+        sessionId,
+        exited: pane.info.state === 'exited' || pane.exitCode !== undefined,
+        model: {
+          offer: () => offers.get(sessionId) ?? NO_OFFER,
+          exited: () => pane.info.state === 'exited' || !pane.uiTerm,
+          write: (data) => pane.uiTerm?.write(data) ?? Promise.reject(new Error('терминал сессии не открыт')),
+        },
+        fit: () => pane.term?.fit(),
+        focus: () => pane.term?.focus(),
+      };
+    },
+    () => ctx.visible,
+    (items, at) => ctx.dialogs.show({ kind: 'menu', items: items.map((i) => ({ id: i.id, label: i.label })), at }),
+  );
+
   // ---------- вкладки ----------
   const hide = (pane: Pane): void => {
     pane.body.hidden = pane.doc !== active;
@@ -133,10 +161,13 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     }
     empty.hidden = panes.size > 0;
     const pane = active === null ? undefined : panes.get(active);
+    // FR-10009: вкладка выбранной сессии прокручивается в видимую часть полосы минимальным сдвигом.
+    pane?.tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     if (pane?.term) {
       pane.term.fit();
       pane.term.focus();
     }
+    bars.refresh();
   }
 
   function describeTab(pane: Pane): void {
@@ -199,6 +230,19 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     });
     describeTab(pane);
     return pane;
+  }
+
+  // ---------- кнопки модели ----------
+  /** Полоса есть только у активной вкладки: остальные перерисует выбор. */
+  function receiveOffer(sessionId: string, offer: Offer): void {
+    offers.set(sessionId, offer);
+    bars.refresh();
+  }
+
+  /** Вид открылся позже кнопок (перезагрузка окна): спрашивает их; толчок, пришедший раньше ответа, новее. */
+  async function askOffer(sessionId: string): Promise<void> {
+    const offer = (await run('sessions.actions', sessionId).catch(() => undefined)) as Offer | undefined;
+    if (offer && !offers.has(sessionId)) receiveOffer(sessionId, offer);
   }
 
   // ---------- вопрос по выделенному ----------
@@ -317,6 +361,8 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       pane.uiTerm = uiTerm;
       pane.attached = opened.sessionId;
       term.open(pane.host);
+      bars.refresh();
+      void askOffer(opened.sessionId);
       // Режимы терминала, включённые до начала хвоста (Claude включает их один раз), возвращаются перед хвостом: иначе после перезагрузки окна вставка и мышь не работают.
       const modes = new DecModes();
       const saved = memory.modesOf(pane.doc);
@@ -385,6 +431,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       pane.term?.dispose();
       pane.tab.remove();
       pane.body.remove();
+      if (pane.info.sessionId !== null) offers.delete(pane.info.sessionId);
       panes.delete(doc);
     }
     for (const info of tabs) {
@@ -483,11 +530,16 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     else if (type === 'reveal') {
       const doc = (message as { doc?: unknown }).doc;
       void refresh().then(() => typeof doc === 'string' && select(doc));
+    } else if (type === 'actions') {
+      const { sessionId, actions, ready } = message as { sessionId?: unknown; actions?: unknown; ready?: unknown };
+      if (typeof sessionId === 'string' && Array.isArray(actions)) receiveOffer(sessionId, { actions: actions as Offer['actions'], ready: ready === true });
     } else if (type === 'new-session') void newSession();
     else if (type === 'font-reset') setFontSize(DEFAULT_FONT_SIZE);
+    else if (type === 'bar') bars.refresh();
   });
   const visible = ctx.onVisibilityChange((shown) => {
     if (shown && active !== null) panes.get(active)?.term?.fit();
+    bars.refresh();
   });
 
   void refresh();
@@ -497,6 +549,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       pushed.dispose();
       themed.dispose();
       visible.dispose();
+      bars.dispose();
       resized?.disconnect();
       root.removeEventListener('wheel', onWheel, { capture: true });
       for (const pane of panes.values()) {

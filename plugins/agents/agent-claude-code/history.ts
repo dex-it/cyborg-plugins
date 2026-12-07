@@ -128,6 +128,41 @@ async function journalDirOf(fs: OsFs, root: string, cwd: string, id: string): Pr
   return undefined;
 }
 
+/** Последний `cwd` записей куска журнала; обрезанные и чужие строки пропускаются. */
+function lastCwd(chunk: string): string | undefined {
+  let cwd: string | undefined;
+  for (const line of chunk.split('\n')) {
+    try {
+      const record = JSON.parse(line) as { cwd?: unknown } | null;
+      if (typeof record?.cwd === 'string' && record.cwd) cwd = record.cwd;
+    } catch {
+      continue;
+    }
+  }
+  return cwd;
+}
+
+/**
+ * Каталог, в который `--resume` вернёт сессию: последний `cwd` из хвоста её журнала, если это существующий каталог внутри `repo`.
+ * `SessionStart` продолженной сессии несёт каталог запуска, поэтому без журнала worktree виден только после первого запроса.
+ * Читать до запуска: продолженная сессия дописывает в журнал записи с каталогом запуска.
+ */
+export async function resumeCwd(fs: OsFs, root: string, repo: string, id: string): Promise<string | undefined> {
+  const dir = await journalDirOf(fs, root, repo, id);
+  if (dir === undefined) return undefined;
+  try {
+    const file = `${root}/${dir}/${id}.jsonl`;
+    const { size } = await fs.stat(file);
+    const cwd = lastCwd((await fs.readSlice(file, Math.max(0, size - EDGE_BYTES), EDGE_BYTES)).text);
+    // `..` прошло бы сверку по началу пути и увело бы дерево из репозитория.
+    if (!cwd || !(cwd === repo || cwd.startsWith(`${repo}/`)) || cwd.split('/').includes('..')) return undefined;
+    // Нет каталога или он вне областей чтения (репозиторий не из проектов) - остаётся каталог запуска.
+    return (await fs.stat(cwd)).kind === 'dir' ? cwd : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function historyExists(fs: OsFs, root: string, cwd: string, id: string): Promise<boolean> {
   return (await journalDirOf(fs, root, cwd, id)) !== undefined;
 }

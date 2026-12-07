@@ -151,8 +151,8 @@ export interface ContractView {
 }
 
 /**
- * Полнота набора: каждый плагин известен, и у каждого `requires` есть поставщик нужной мажорной версии среди плагинов набора.
- * Необязательное (`optional`, `consumes`) не требуется, но отсутствие поставщика `optional` попадает в notes.
+ * Полнота и однозначность набора: каждый плагин известен, у каждого `requires` есть поставщик нужной мажорной версии среди плагинов набора,
+ * а у `requires` и `optional` поставщик не больше одного. `optional` и `consumes` не требуются, отсутствие поставщика `optional` попадает в notes.
  */
 export function closureProblems(bundleId: string, rel: string, ids: readonly string[], viewOf: (id: string) => ContractView | undefined, problems: Problem[], what = 'каталоге'): { notes: string[] } {
   const members: { id: string; view: ContractView }[] = [];
@@ -169,19 +169,21 @@ export function closureProblems(bundleId: string, rel: string, ids: readonly str
       providers.set(contract, list);
     }
   }
-  const supplied = (contract: string, range: string): string[] =>
-    (providers.get(contract) ?? []).filter((x) => x.versions.some((v) => rangeAccepts(range, v))).map((x) => x.plugin);
+  // Как ядро при загрузке: поставщиком плагину служит только другой плагин, и requires, и найденный optional берут ровно одного.
+  const supplied = (consumer: string, contract: string, range: string): string[] =>
+    (providers.get(contract) ?? []).filter((x) => x.plugin !== consumer && x.versions.some((v) => rangeAccepts(range, v))).map((x) => x.plugin);
 
   const notes: string[] = [];
   for (const m of members) {
-    for (const [contract, range] of Object.entries(m.view.requires ?? {})) {
-      if (typeof range !== 'string') continue;
-      const found = supplied(contract, range);
-      if (found.length === 0) problems.push({ where: rel, message: `бандл ${bundleId}: плагин ${m.id} требует ${contract} ${range}, поставщика в бандле нет` });
-      if (found.length > 1) problems.push({ where: rel, message: `бандл ${bundleId}: ${contract} ${range} даёт несколько плагинов (${found.join(', ')}), а requires берёт одного` });
-    }
-    for (const [contract, range] of Object.entries(m.view.optional ?? {})) {
-      if (typeof range === 'string' && supplied(contract, range).length === 0) notes.push(`${m.id}: необязательный ${contract} ${range} без поставщика`);
+    for (const [field, wanted] of [['requires', m.view.requires], ['optional', m.view.optional]] as const) {
+      for (const [contract, range] of Object.entries(wanted ?? {})) {
+        if (typeof range !== 'string') continue;
+        const found = supplied(m.id, contract, range);
+        if (found.length > 1) problems.push({ where: rel, message: `бандл ${bundleId}: ${contract} ${range} даёт несколько плагинов (${found.join(', ')}), а ${field} плагина ${m.id} берёт одного` });
+        if (found.length > 0) continue;
+        if (field === 'requires') problems.push({ where: rel, message: `бандл ${bundleId}: плагин ${m.id} требует ${contract} ${range}, поставщика в бандле нет` });
+        else notes.push(`${m.id}: необязательный ${contract} ${range} без поставщика`);
+      }
     }
   }
   return { notes };

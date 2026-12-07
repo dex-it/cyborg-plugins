@@ -83,6 +83,28 @@ describe('бандлы', () => {
     assert.match(text(checkRepo(repo.root).problems), /даёт несколько плагинов \(a, b\)/);
   });
 
+  it('два поставщика одного optional - неоднозначность: ядро отвергло бы потребителя', () => {
+    const plugins = [
+      { category: 'code', id: 'a', manifest: { provides: { 'x.y': '1.0' } } },
+      { category: 'code', id: 'b', manifest: { provides: { 'x.y': '1.1' } } },
+      { category: 'code', id: 'c', manifest: { optional: { 'x.y': '1' } } },
+    ];
+    using repo = makeRepo(repoWith(plugins, { 'bundles/work.json': bundle({ plugins: ['a', 'b', 'c'] }) }));
+    assert.match(text(checkRepo(repo.root).problems), /бандл work: x\.y 1 даёт несколько плагинов \(a, b\), а optional плагина c берёт одного/);
+  });
+
+  it('сам себе плагин не поставщик: свой контракт не спорит с чужим и не закрывает requires', () => {
+    const plugins = [
+      { category: 'code', id: 'a', manifest: { provides: { 'x.y': '1.0' }, optional: { 'x.y': '1' } } },
+      { category: 'code', id: 'b', manifest: { provides: { 'x.y': '1.0' } } },
+      { category: 'code', id: 'c', manifest: { provides: { 'z.w': '1.0' }, requires: { 'z.w': '1' } } },
+    ];
+    using repo = makeRepo(repoWith(plugins, { 'bundles/work.json': bundle({ plugins: ['a', 'b', 'c'] }) }));
+    const t = text(checkRepo(repo.root).problems);
+    assert.doesNotMatch(t, /x\.y/);
+    assert.match(t, /плагин c требует z\.w 1, поставщика в бандле нет/);
+  });
+
   it('optional без поставщика - заметка, а не замечание', () => {
     using repo = makeRepo(repoWith(PLUGINS, { 'bundles/work.json': bundle({ plugins: ['projects', 'files'] }) }));
     const { problems, notes } = checkRepo(repo.root);

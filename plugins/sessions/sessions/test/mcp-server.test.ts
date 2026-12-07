@@ -110,7 +110,7 @@ test('инструменты: у сессии, открытой человеко
   assert.deepEqual(calls, [{ name: 'echo', input: { text: 'привет' }, sessionId }]);
   assert.deepEqual(await mcp.tool('boom'), { text: 'не вышло', isError: true });
   // Кнопки инструмента: очищены от управляющих символов, ждут человека у плагина.
-  assert.deepEqual(await r.run('sessions.actions', sessionId), [{ label: 'Ещё', text: 'ещё раз', submit: true }]);
+  assert.deepEqual(await r.run('sessions.actions', sessionId), { actions: [{ label: 'Ещё', text: 'ещё раз', submit: true }], ready: false });
   // Подделка не вызывается: берётся свой open_session (ошибка проверки аргументов, а не вызов поставщика).
   const fake = await mcp.tool('open_session', {});
   assert.equal(fake.isError, true);

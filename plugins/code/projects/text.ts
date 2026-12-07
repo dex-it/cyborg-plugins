@@ -10,6 +10,7 @@ export function projectsProblemText(problem: ProjectsProblem, file: string | nul
   if (problem.kind === 'unreadable') {
     return `Файл проектов не прочитан (${problem.detail}). Проекты не загружены, и пока файл недоступен, запись в него отключена: он не будет затёрт. Исправьте доступ к файлу ${where} и перезапустите Cyborg.`;
   }
+  if (problem.kind === 'file') return `Файл проекта в репозитории не взят: ${problem.detail}. Проект показан по записи воркспейса, файл не изменён: исправьте его.`;
   if (problem.kind === 'roots') return `Часть каталогов проектов недоступна остальным плагинам: ${problem.detail}.`;
   if (problem.kind === 'refused') return `Проекты не сохранены: ядро отказало в записи (${problem.detail}). Файл воркспейса не тронут.`;
   const kept = problem.copy

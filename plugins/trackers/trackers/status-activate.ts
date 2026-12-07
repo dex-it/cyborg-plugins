@@ -1,3 +1,4 @@
+import { buttonOf } from './prompts.ts';
 import { buildCard, indicatorOf, issueDetailView, type Card, type IssueDetailView, type Indicator } from './status-card.ts';
 import { StatusHub, type StatusSources } from './status-hub.ts';
 import type { JiraDetailsResult, JiraIssue, Mr, MrIntent, Snapshot, StatusProject } from './status-input.ts';
@@ -46,9 +47,9 @@ export interface StatusHost {
   /** Ключи записей проекта, по которым открыта сессия: ключ MR либо `jira:KEY` (метки сессий у `sessions`). */
   sessionKeys(project: StatusProject): Promise<ReadonlySet<string>>;
   /** Сессия по MR: намерение `review`, `rework` либо `ci`; повторное действие ведёт к уже открытой. */
-  startMr(project: StatusProject, mr: Mr, intent: MrIntent): Promise<void>;
+  startMr(project: StatusProject, mr: Mr, intent: MrIntent, button?: string): Promise<void>;
   /** Сессия по задаче Jira; репозиторий - связанного MR, иначе единственный либо выбранный человеком. */
-  startJira(project: StatusProject, issue: JiraIssue, linked: Mr | undefined): Promise<void>;
+  startJira(project: StatusProject, issue: JiraIssue, linked: Mr | undefined, button?: string): Promise<void>;
   jiraDetails(projectId: string, key: string): Promise<JiraDetailsResult>;
   /** Только `http` и `https`: проверку адреса делает служба. */
   openMr(mr: Mr): Promise<void>;
@@ -199,7 +200,10 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
     const result = await host.jiraDetails(current.id, issue.key).catch((error: unknown): JiraDetailsResult => ({ problem: 'error', error: messageOf(error) }));
     return 'details' in result ? { view: issueDetailView(result.details, env.now()) } : { error: result.error };
   });
-  env.reg(STATUS_COMMANDS.start, async (kind, key, intent): Promise<void> => {
+  // Второй аргумент - ключ записи или `{ key, button }` у своей кнопки запуска; намерение своей кнопки MR выбирает главная часть.
+  env.reg(STATUS_COMMANDS.start, async (kind, target, intent): Promise<void> => {
+    const button = buttonOf(target);
+    const key = button === undefined ? target : (target as { key?: unknown }).key;
     const project = current;
     if (!project) throw new Error('Проект не выбран.');
     const id = `${String(kind)}:${String(key)}`;
@@ -209,13 +213,15 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
       if (kind === 'mr') {
         const mr = mrByKey(key);
         if (!mr) throw new Error('MR нет в последнем списке: обновите карточку.');
-        if (typeof intent !== 'string' || !MR_INTENTS.includes(intent)) throw new Error('Неизвестное намерение.');
-        await host.startMr(project, mr, intent as MrIntent);
+        if (button !== undefined) await host.startMr(project, mr, mr.own ? 'rework' : 'review', button);
+        else if (typeof intent !== 'string' || !MR_INTENTS.includes(intent)) throw new Error('Неизвестное намерение.');
+        else await host.startMr(project, mr, intent as MrIntent);
       } else if (kind === 'jira') {
         const issue = issueByKey(key);
         if (!issue) throw new Error('Задачи нет в последнем списке: обновите карточку.');
         const data = snapshot();
-        await host.startJira(project, issue, mrsOfIssue(issue, [...(data?.mine?.mrs ?? []), ...(data?.review?.mrs ?? [])])[0]);
+        const linked = mrsOfIssue(issue, [...(data?.mine?.mrs ?? []), ...(data?.review?.mrs ?? [])])[0];
+        await host.startJira(project, issue, linked, ...(button === undefined ? [] : [button]));
       } else throw new Error('Неизвестный род записи.');
       if (await syncKeys()) push();
     } finally {

@@ -1,6 +1,6 @@
 # @cyborg-plugins/contracts
 
-Типы контрактов `cyborg.projects`, `cyborg.project-settings` и `cyborg.editor` и расширения `cyborg.sessions` 1.2 (`SessionsV12`), `cyborg.git` 1.1 (`GitV11`) и `cyborg.git` 1.2 (`GitV12`). Только типы: `declare module '@cyborg-harness/contracts'` дополняет карту `Contracts`, кода в пакете нет.
+Типы контрактов `cyborg.projects`, `cyborg.project-settings`, `cyborg.editor`, `cyborg.session-bar`, `cyborg.prompts`, `cyborg.pr-lookup`, `cyborg.project-badge`, `cyborg.terminal`, `cyborg.tree-actions`, `cyborg.launch-buttons`, `cyborg.env` и расширения `cyborg.sessions` 1.2 (`SessionsV12`), `cyborg.git` 1.1 (`GitV11`) и `cyborg.git` 1.2 (`GitV12`). Только типы: `declare module '@cyborg-harness/contracts'` дополняет карту `Contracts`, кода в пакете нет.
 
 ## Типы временные
 
@@ -20,9 +20,17 @@ import type { ProjectInfo } from '@cyborg-plugins/contracts';
 
 | Контракт | Кратность | Объявляет и опрашивает | Поставщики | Члены |
 |---|---|---|---|---|
-| `cyborg.projects` 1 | one | `projects` | `projects` | `list`, `selected`, `hasSelected`, `roots`, `onChange` |
-| `cyborg.project-settings` 1 | many | `projects` | `trackers`, `remote-sessions` и другие | `section`, `load`, `validate`, `save`, `onChange` |
+| `cyborg.projects` 1.1 | one | `projects` | `projects` | `list`, `selected`, `hasSelected`, `roots`, `onChange` и `mainRepo`, `markedRepo`, `projectFile`, `writeProjectFile` (`ProjectsV11`) |
+| `cyborg.project-settings` 1.1 | many | `projects` | `trackers`, `remote-sessions` и другие | `section`, `load`, `validate`, `save`, `onChange` и необязательный `fileFields` (`ProjectSettingsV11`) |
 | `cyborg.editor` 1 | one | `viewer` | `viewer` | `open`, `openWithValidation` |
+| `cyborg.session-bar` 1.2 | many | `sessions` | `command-buttons` | `state`, `press`, `shown`, `onChange` и необязательные `seen`, `expand`, `draft`; у кнопки `menu` и `fresh`, у сообщения `actions` |
+| `cyborg.prompts` 1 | one | `command-buttons` | `command-buttons` | `template` |
+| `cyborg.pr-lookup` 1 | many | `command-buttons` | `trackers` | `find` |
+| `cyborg.project-badge` 1 | many | `projects` | `project-passport` | `badge`, `open`, `onChange` |
+| `cyborg.terminal` 1 | one | `viewer` | `viewer` | `unavailable`, `run`, `runnable`, `runFile` |
+| `cyborg.tree-actions` 1 | one | `files` | `command-buttons` | `items`, `reasons`, `run`, `onChange` |
+| `cyborg.launch-buttons` 1 | one | `trackers` | `command-buttons` | `state`, `template`, `onChange` |
+| `cyborg.env` 1 | one | `managed-env` | `managed-env` | `snapshot`, `stamp`, `stale`, `onChange` (значения секретны; тип объявляется здесь по [cyborg-harness#290](https://github.com/dex-it/cyborg-harness/issues/290)) |
 | `cyborg.sessions` 1.2 | one | `sessions` | `sessions` | `onChange`, `reveal` (типы ядра) и `create`, `send`, `paste`, `labels`, `setLabels`, `find`, `uses` (`SessionsV12`) |
 | `cyborg.git` 1.2 | one | `git` | `git` | `status`, `onChange` (типы ядра), `root`, `branch`, `headContent`, `branches`, `switch`, `remotes`, `files` (`GitV11`) и `grep`, `changes` (`GitV12`, поиск) |
 
@@ -31,6 +39,15 @@ import type { ProjectInfo } from '@cyborg-plugins/contracts';
 - `cyborg.projects`: добавлен `hasSelected` (булев член для `enabled` пункта меню) и корни дерева названы `roots(request)`, как `treeRoots` в ai-cyborg; `get`, `active`, `ownerOf` из каталога ядра не взяты, потому что `selected` и `list` покрывают то, что нужно потребителям из переноса.
 - `cyborg.project-settings`: к `section`, `validate`, `onChange` добавлены `load` и `save`: в ai-cyborg проект сохраняется вместе с источниками, а после переноса секцию хранит поставщик.
 - `cyborg.editor`: проверка передаётся схемой, а не функцией, потому что функция границу плагинов не пересекает.
+
+### cyborg.projects 1.1 и файл проекта
+
+Общее для команды лежит в `<главный репозиторий>/.cyborg/project.json` (`{ version: 1, name, description, trackers, jira, commands, actions }`). Читает и пишет его только `projects`; остальные берут разделы контрактом:
+
+- `projectFile(projectId)` отдаёт разделы `trackers`, `jira`, `commands`, `actions` и причину, по которой файл не взят (`problem`);
+- `writeProjectFile(projectId, { commands?, actions? })` пишет разделы их владельца (`command-buttons`); `null` убирает раздел. Звать только по действию человека;
+- `mainRepo(projectId)` - главный репозиторий (отметка, иначе первый), `markedRepo(projectId)` - только отметка; меняет её команда `projects.set-main`;
+- поставщик секции, чьи значения общие (`trackers`), даёт `fileFields(values)`, а в `load` отдаёт значения файла поверх своих: `projects` пишет их в файл вместе с именем и описанием и только при изменении.
 
 ### cyborg.sessions 1.2
 

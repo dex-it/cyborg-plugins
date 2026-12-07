@@ -1,0 +1,40 @@
+{
+  "claude": {
+    "CC1": {
+      "resume": null,
+      "start": null,
+      "addDirs": [],
+      "isolation": true,
+      "suggest": true
+    },
+    "CC2": {
+      "resume": null,
+      "start": null,
+      "addDirs": [],
+      "isolation": true,
+      "suggest": true
+    }
+  },
+  "input": {
+    "CC1": "perm\r"
+  },
+  "events": {
+    "CC1": {
+      "waiting": [
+        "Просит разрешение"
+      ]
+    }
+  },
+  "opened": [],
+  "notifications": [
+    "show «CC1 · repo · Smoke» «Просит разрешение»",
+    "close"
+  ],
+  "views": {
+    "вкладок": 2
+  },
+  "journal": [],
+  "без фокуса": [
+    "show «CC1 · repo · Smoke» «Просит разрешение»"
+  ]
+}

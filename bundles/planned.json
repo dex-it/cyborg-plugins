@@ -1,16 +1,1 @@
-[
-  {
-    "id": "ai-cyborg",
-    "title": "AI Cyborg",
-    "summary": "Всё, что умеет приложение ai-cyborg, но на ядре и плагинах: первая проверка на пригодность всей схемы.",
-    "extends": [
-      "task-trackers"
-    ],
-    "plugins": [
-      "remote-sessions",
-      "next-actions",
-      "claude-extensions",
-      "command-buttons"
-    ]
-  }
-]
+[]

@@ -81,11 +81,11 @@ describe('бандл task-trackers: состав и полнота', () => {
     assert.deepEqual(resolved, []);
   });
 
-  it('бандл и все плагины готовы, бандл не в planned.json, а запланированный ai-cyborg расширяет его', () => {
+  it('бандл и все плагины готовы, бандл не в planned.json, а ai-cyborg расширяет его', () => {
     const ready = new Set(catalog.plugins.map((p) => p.id));
     for (const id of MEMBERS) assert.ok(ready.has(id), `${id} не готов`);
     assert.ok(!bundles.planned.some((p) => p.id === 'task-trackers'));
-    assert.deepEqual(bundles.planned.find((p) => p.id === 'ai-cyborg')?.extends, ['task-trackers']);
+    assert.deepEqual(bundles.bundles.find((b) => b.id === 'ai-cyborg')?.extends, ['task-trackers']);
   });
 
   it('набор полон: у cyborg.projects и cyborg.git есть поставщики внутри бандла; без projects или git проверка падает', () => {

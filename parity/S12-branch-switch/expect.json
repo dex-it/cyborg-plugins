@@ -1,0 +1,14 @@
+{
+  "claude": {},
+  "input": {},
+  "events": {},
+  "opened": [],
+  "notifications": [],
+  "views": {
+    "ветка до": "⎇ main",
+    "ветка после": "⎇ smk-5-feature",
+    "дерево": "▾ repo ⎇ smk-5-feature ±1 a.txt M"
+  },
+  "journal": [],
+  "ветка репозитория": "smk-5-feature"
+}
