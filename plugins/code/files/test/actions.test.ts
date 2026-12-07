@@ -116,7 +116,7 @@ describe('действия дерева в главной части', () => {
     }
   });
 
-  it('«Удалить»: файл и каталог уходят в корзину ядра; корень, .git, отсутствующее и путь через ссылку наружу - отказ', async () => {
+  it('«Удалить»: путь уходит в корзину ядра; на ядре без неё (старше rc.13) - отказ, файл на месте; корень, .git, отсутствующее и путь через ссылку наружу - отказ', async () => {
     using r = repo();
     files(r.dir, { 'src/a.txt': 'a', 'b.txt': 'b' });
     const outside = mkdtempSync(path.join(tmpdir(), 'cyborg-out-'));
@@ -124,7 +124,9 @@ describe('действия дерева в главной части', () => {
       writeFileSync(path.join(outside, 'f'), 'x');
       symlinkSync(outside, path.join(r.dir, 'link'));
       mkdirSync(path.join(r.dir, '.git'), { recursive: true });
-      await using t = await rig();
+      const trashed: string[] = [];
+      const shell = { openPath: async () => undefined, openExternal: async () => undefined, trashItem: async (file: string) => void trashed.push(file) };
+      await using t = await rig({ os: { shell } });
       await t.setProject([r.dir]);
       await t.view();
       await assert.rejects(t.run('files.trash', r.dir), /Корень проекта или сессии не удаляется/);
@@ -132,6 +134,13 @@ describe('действия дерева в главной части', () => {
       await assert.rejects(t.run('files.trash', path.join(r.dir, 'nope')), /Файл не найден/);
       await assert.rejects(t.run('files.trash', path.join(r.dir, 'link', 'f')));
       assert.equal(existsSync(path.join(outside, 'f')), true);
+      const target = path.join(r.dir, 'b.txt');
+      const failure = await t.run('files.trash', target).then(() => null, (error: unknown) => String(error));
+      if (failure === null) assert.deepEqual(trashed, [target]);
+      else {
+        assert.match(failure, /корзина недоступна/);
+        assert.equal(existsSync(target), true);
+      }
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }

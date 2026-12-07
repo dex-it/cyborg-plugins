@@ -158,9 +158,10 @@ export function registerActions(ctx: PluginContext, deps: ActionsHostDeps): { it
     const name = path.slice(parent.length === 1 ? 1 : parent.length + 1);
     const entries = await ctx.os.fs.list(parent).catch(() => []);
     if (!entries.some((e) => e.name === name)) throw new Error('Файл не найден');
-    const trash = (ctx.os.shell as { trashItem?: (target: string) => Promise<void> } | undefined)?.trashItem;
-    if (typeof trash !== 'function') throw new Error('корзина недоступна: это ядро ещё не отдаёт её плагинам');
-    await trash(path);
+    // `ctx.os.fs.trash` появился в ядре 1.0.0-rc.13 (cyborg-harness#289); на ядре без него ничего не удаляется.
+    const fs = ctx.os.fs as { trash?: (target: string) => Promise<void> };
+    if (typeof fs.trash !== 'function') throw new Error('корзина недоступна: это ядро ещё не отдаёт её плагинам');
+    await fs.trash(path);
     deps.changed();
   });
 
