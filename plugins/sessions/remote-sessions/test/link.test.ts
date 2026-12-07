@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Links } from '../agent.ts';
 import { Host, RECONNECT_MS, type HostDeps } from '../host.ts';
+import { RemoteService, type ServiceDeps } from '../service.ts';
 import type { Ssh } from '../ssh.ts';
 import { bundle, until } from './kit.ts';
 import { fakeSsh, fakeTimers } from './link-kit.ts';
@@ -207,5 +208,20 @@ describe('Links: канал хоста и вкладки (link: offline)', () =>
     assert.deepEqual(links.list(), []);
     links.seen('s3', false);
     assert.deepEqual(links.list(), ['s3'], 'опрос событий тоже ставит отметку');
+  });
+});
+
+describe('«История» и связь с хостом', () => {
+  it('«История»: живой канал, не ответивший на list, вкладки хоста «нет связи» не помечает', async () => {
+    const links = new Links();
+    const w = await world({}, { onState: (s) => links.channel('dev1', s.online) });
+    await w.host.ensure();
+    links.track('11111111-1111-1111-1111-111111111111', 'dev1');
+    const service = new RemoteService({ host: () => w.host } as unknown as ServiceDeps);
+    const got = service.historyOf({ repos: ['/r/a'], hosts: ['dev1'] });
+    await until('запрос list ждёт ответа', () => w.clock.queue.some((t) => t.alive && t.ms === 15_000));
+    w.clock.fire(15_000);
+    assert.deepEqual((await got).unreachable.map((u) => u.host), ['dev1']);
+    assert.deepEqual(links.list(), []);
   });
 });

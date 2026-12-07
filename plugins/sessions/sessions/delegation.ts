@@ -381,7 +381,8 @@ export class Delegation {
       case 'session':
         if (meta.state === 'starting') meta.state = 'waiting';
         // Разговор дочерней: первый и новый после /clear. Журнал Claude Code не знает, кто её открыл, «История» узнаёт из этого перечня.
-        if (meta.lineage.parent !== undefined && e.resumeId !== meta.resumeId) void this.deps.children.add(e.resumeId, (error) => this.deps.log(`перечень дочерних сессий: ${String(error)}`, 'warn'));
+        // Разговор удалённой лежит в журнале на хосте: в здешней «Истории» его нет, и помечать там нечего.
+        if (meta.lineage.parent !== undefined && !this.remotes.has(tab.sessionId) && e.resumeId !== meta.resumeId) void this.deps.children.add(e.resumeId, (error) => this.deps.log(`перечень дочерних сессий: ${String(error)}`, 'warn'));
         meta.resumeId = e.resumeId;
         this.readJournal(tab, meta);
         break;
