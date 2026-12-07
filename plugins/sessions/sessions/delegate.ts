@@ -5,6 +5,7 @@ import { installAssets } from './assets.generated.ts';
 import { ChildSessions } from './child-sessions.ts';
 import { Delegation, type Lineage, type RemoteInfo } from './delegation.ts';
 import { Handoffs } from './handoff.ts';
+import { builtinPlugins, CORE_PLUGIN } from './builtin.ts';
 import type { Launcher, LauncherHooks } from './launcher.ts';
 import { MCP_PATH, mcpHandler, type McpBackend } from './mcp.ts';
 import type { Registry, Tab } from './registry.ts';
@@ -44,6 +45,7 @@ export interface Delegate {
 
 export function createDelegate(ctx: PluginContext, registry: Registry): Delegate {
   const tokens = new Tokens();
+  const builtins = builtinPlugins(ctx.os);
   /** Сессии, чьи клоны на хосте уже убраны вызовом close_agent: закрытие их вкладки хост больше не трогает. */
   const closedRemotely = new Set<string>();
   const children = new ChildSessions(`${ctx.os.paths.data}/child-sessions.json`, ctx.os.fs);
@@ -232,13 +234,15 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     async prepare(sessionId) {
       const url = await mcpUrl();
       const dir = await assets();
+      // Выключенное человеком ядро сессия не получает - ни скилла, ни повода делегировать.
+      const core = dir !== undefined && !(await builtins.disabled()).includes(CORE_PLUGIN);
       let tools: AgentToolsEndpoint | undefined;
       if (url !== undefined) tools = { url, token: tokens.issue(sessionId) };
       return {
         ...(tools && { tools }),
         // Повод для делегирования - только когда есть и инструменты, и скилл, на который он ссылается.
-        fragments: tools && dir !== undefined ? [PARALLEL_PROMPT] : [],
-        args: dir !== undefined ? [`--plugin-dir=${dir}`] : [],
+        fragments: tools && core ? [PARALLEL_PROMPT] : [],
+        args: core ? [`--plugin-dir=${dir}`] : [],
       };
     },
     lineageOf: (parent) => delegation.lineageOf(parent),
@@ -275,6 +279,9 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     registerCommands() {
       // Данные для вида: номер и подпись `CC<n> ↳<родитель>`, семья (цвет у всей семьи один; рисует вид).
       ctx.commands.register('sessions.family', () => delegation.family());
+      // Встроенные плагины Claude Code этих сессий: окно «Расширения Claude Code» (claude-extensions) показывает и выключает их.
+      ctx.commands.register('sessions.builtins.list', () => builtins.list());
+      ctx.commands.register('sessions.builtins.set', (name, enabled) => builtins.set(name, enabled));
       // Номера разговоров Claude Code, открытых другой сессией: «История» помечает их как дочерние.
       ctx.commands.register('sessions.children', async () => [...(await children.all())]);
       // Кнопки, которые предложили инструменты поставщиков; вид спрашивает их при открытии, дальше следит за сообщениями.

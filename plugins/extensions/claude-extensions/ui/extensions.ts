@@ -3,7 +3,7 @@ import { filterTree, flatten, hubTree, installedTree, marketplaceTree, mcpTree, 
 import { basename } from '../paths.ts';
 import { compileMatcher, queryProblem, type Matcher } from '../pattern.ts';
 import { DEFAULT_HEIGHT, MAX_HEIGHT, MIN_HEIGHT, TABS, type OpenData } from '../protocol.ts';
-import { marketplaceSourceProblem, type ActionReply, type ActionScope, type ExtensionsAction, type ExtensionsReply, type Hub, type HubContent, type HubOp, type ProbeEntry, type ProbeReply, type UsageCount, type UsageReply } from '../shared.ts';
+import { marketplaceSourceProblem, type ActionReply, type ActionScope, type BuiltinPlugin, type ExtensionsAction, type ExtensionsReply, type Hub, type HubContent, type HubOp, type ProbeEntry, type ProbeReply, type UsageCount, type UsageReply } from '../shared.ts';
 import { ago } from './ago.ts';
 import { el } from './dom.ts';
 import { bindTree, markItem, replaceTree } from './tree.ts';
@@ -84,6 +84,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   let loaded = false;
   const health = new Map<string, ProbeEntry>();
   let hubs: Hub[] = [];
+  let builtins: BuiltinPlugin[] = [];
   const hubContent = new Map<string, HubContent>();
   let usage: UsageReply | null = null;
   let usageLoading = false;
@@ -183,7 +184,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   };
 
   function build(): ExtNode[] {
-    const model: ExtData = { reply, hubs, hubContent, health, usage: usage?.calls ?? null };
+    const model: ExtData = { reply, hubs, hubContent, health, builtins, usage: usage?.calls ?? null };
     if (tab === 'hubs') return hubTree(model);
     if (tab === 'marketplaces') return marketplaceTree(model, view(), context);
     return tab === 'installed' ? installedTree(model, view(), context) : mcpTree(model, view(), context);
@@ -282,6 +283,11 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
         return hubs;
       },
     );
+    // Владельцы встроенных плагинов могут отсутствовать: без них группы просто нет.
+    const shipped = ctx.commands.run('claude-extensions.builtins').then(
+      (list) => list as BuiltinPlugin[],
+      (): BuiltinPlugin[] => [],
+    );
     let next: ExtensionsReply;
     try {
       next = (await ctx.commands.run('claude-extensions.load', { dirs: requestedDirs(context) })) as ExtensionsReply;
@@ -289,9 +295,11 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       next = { ...EMPTY, claude: { problem: messageOf(error) } };
     }
     const found = await listed;
+    const own = await shipped;
     if (mine !== ticket || closed) return;
     reply = next;
     hubs = found;
+    builtins = own;
     loaded = true;
     render();
     void loadUsage();
@@ -324,6 +332,15 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
         render();
       }),
     );
+  }
+
+  async function toggleBuiltin(plugin: BuiltinPlugin): Promise<void> {
+    const enable = !plugin.enabled;
+    const result = (await ctx.commands.run('claude-extensions.builtin-set', plugin.name, enable).catch((error: unknown) => ({ error: messageOf(error) }))) as { plugins?: BuiltinPlugin[]; error?: string };
+    if (closed) return;
+    if (result.plugins) builtins = result.plugins;
+    message = result.error ?? `${plugin.name} ${enable ? 'включён' : 'выключен'} для новых сессий Cyborg; открытые сессии не меняются`;
+    render();
   }
 
   // ---------- хабы ----------
@@ -366,6 +383,10 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
         message = messageOf(error);
         render();
       });
+      return;
+    }
+    if (action.type === 'builtin-toggle') {
+      void toggleBuiltin(action.plugin);
       return;
     }
     if (action.type === 'hub-toggle') {

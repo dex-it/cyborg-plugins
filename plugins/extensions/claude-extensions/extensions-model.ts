@@ -6,7 +6,7 @@
 
 import { basename } from './paths.ts';
 import type { Matcher } from './pattern.ts';
-import type { Component, ExtensionsReply, Hub, HubContent, InstalledPlugin, Marketplace, McpHealth, McpServer, ProbeEntry, Scope, StandaloneComponent, UsageCount } from './shared.ts';
+import type { BuiltinPlugin, Component, ExtensionsReply, Hub, HubContent, InstalledPlugin, Marketplace, McpHealth, McpServer, ProbeEntry, Scope, StandaloneComponent, UsageCount } from './shared.ts';
 
 export type ExtView = 'session' | 'project' | 'everywhere';
 export type ExtTab = 'marketplaces' | 'installed' | 'mcp' | 'hubs';
@@ -35,6 +35,7 @@ export type NodeAction =
   | { type: 'market-remove'; market: Marketplace; installed: string[] }
   | { type: 'market-add'; source: string; name: string }
   | { type: 'hub-toggle'; hub: Hub }
+  | { type: 'builtin-toggle'; plugin: BuiltinPlugin }
   | { type: 'hub-remove'; hub: Hub }
   | { type: 'open-url'; url: string };
 
@@ -232,6 +233,7 @@ export interface ExtData {
   hubs: Hub[];
   hubContent: Map<string, HubContent>;
   health: Map<string, ProbeEntry>;
+  builtins?: BuiltinPlugin[];
   /** Вызовы по ключам callKey и mcpKey; null - не прочитаны. */
   usage?: Record<string, UsageCount> | null;
 }
@@ -314,7 +316,28 @@ export function installedTree(data: ExtData, view: ExtView, ctx: ExtContext): Ex
     if (!where) continue;
     groups.of(where).children.push(standaloneNode(s, data.usage));
   }
-  return groups.result();
+  const builtins = data.builtins?.length ? [builtinGroup(data.builtins, data.usage)] : [];
+  return [...builtins, ...groups.result()];
+}
+
+const HOOK_LABEL = { hook: 'хук', mod: 'мод' } as const;
+
+/** Встроенные плагины Cyborg одинаковы в любой области: их получают все сессии Cyborg и только они. */
+function builtinGroup(plugins: BuiltinPlugin[], usage: ExtData['usage']): ExtNode {
+  const group = node('installed/builtin', 1, 'group', 'Встроенные Cyborg · в сессиях Cyborg', { open: true });
+  for (const p of plugins) {
+    const n = node(`installed/builtin/${p.name}`, 2, 'plugin', p.name, {
+      ...(p.version !== undefined && { detail: p.version }),
+      description: p.description,
+      badges: ['Cyborg', ...(p.core ? ['ядро'] : []), ...(p.enabled ? [] : ['выключен'])],
+      calls: callsOf(usage, p.components.map((c) => callKey(p.name, c))),
+    });
+    n.actions.push({ label: p.enabled ? 'Выключить' : 'Включить', action: { type: 'builtin-toggle', plugin: p } });
+    p.components.forEach((c, i) => n.children.push(componentNode(`${n.key}/c${i}`, 3, p.name, c, usage)));
+    p.hooks.forEach((h, i) => n.children.push(node(`${n.key}/h${i}`, 3, 'component', h.name, { detail: HOOK_LABEL[h.kind] })));
+    group.children.push(n);
+  }
+  return group;
 }
 
 function standaloneNode(s: StandaloneComponent, usage: ExtData['usage']): ExtNode {

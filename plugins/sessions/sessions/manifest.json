@@ -29,6 +29,8 @@
     "sessions.history.list": { "args": ["string"] },
     "sessions.history.delete": { "args": ["string", "string", "array", "string"] },
     "sessions.family": {},
+    "sessions.builtins.list": { "callers": "plugins" },
+    "sessions.builtins.set": { "args": ["string", "boolean"], "callers": "plugins" },
     "sessions.children": {},
     "sessions.actions": { "args": ["string"] }
   },
