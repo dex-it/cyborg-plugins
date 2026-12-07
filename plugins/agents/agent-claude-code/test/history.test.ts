@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { deleteHistory, historyExists, journalFacts, listHistory, projectDirName, resumeCwd } from '../history.ts';
+import { deleteHistory, historyExists, journalFacts, listHistory, namedHistory, projectDirName, resumeCwd } from '../history.ts';
 import { ID_A, ID_B, ID_C, journals, line, nodeFs, rig, bare } from './kit.ts';
 
 // Утверждения test/history.test.ts ai-cyborg (FR-8001, FR-8003, FR-5008): те же данные и проверки, поменялись только путь импорта и способ доступа
@@ -81,6 +81,12 @@ describe('история сессий', () => {
     );
     assert.deepEqual(await listHistory(fs, j.root, '/w/none'), []);
     assert.equal((await listHistory(fs, j.root, repo, 1)).length, 1);
+    // избранная старая сессия идёт сверх лимита и не съедает его место
+    assert.deepEqual((await listHistory(fs, j.root, repo, 1, new Set([ID_A]))).map((e) => e.id), [ID_B, ID_A]);
+    assert.deepEqual((await listHistory(fs, j.root, repo, 0, new Set([ID_A]))).map((e) => e.id), [ID_A]);
+    assert.deepEqual((await listHistory(fs, j.root, repo, 1, new Set([ID_C]))).map((e) => e.id), [ID_B]);
+    assert.deepEqual((await namedHistory(fs, j.root, repo, [ID_A, '../x', ID_C])).map((e) => e.id), [ID_A]);
+    assert.deepEqual(await namedHistory(fs, j.root, repo, 'не список'), []);
     assert.equal(await historyExists(fs, j.root, repo, ID_A), true);
     assert.equal(await historyExists(fs, j.root, repo, '../x'), false);
     assert.equal(await historyExists(fs, j.root, '/w/none', ID_A), false);

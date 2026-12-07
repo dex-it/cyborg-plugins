@@ -3,7 +3,7 @@ import { cleanMessage } from './args.ts';
 import { SUBMIT_DELAY_MS } from './input.ts';
 import type { ChildSessions } from './child-sessions.ts';
 import type { Registry, Tab } from './registry.ts';
-import { REPORT_ACCEPTED, REPORTED_ERROR, reportNote, reportText } from './report.ts';
+import { childExitText, REPORT_ACCEPTED, REPORTED_ERROR, reportNote, reportText } from './report.ts';
 import type { PeerInfo, ReportArgs, SayResult, SessionKind, SessionState } from './tools.ts';
 
 // Сведения о сессиях, нужные инструментам делегирования: номер `CC<n>`, состояние по событиям агента (FR-15005), очередь сообщений работающей вкладке (FR-15008),
@@ -32,6 +32,11 @@ interface Meta {
   readonly sessionId: string;
   readonly number: number;
   readonly dirs: readonly string[];
+  readonly project: string | undefined;
+  /** Только у вышедшей (state exited). */
+  exitCode?: number;
+  /** Номер сессии, закрывающей эту вкладку инструментом. */
+  closedBy?: number;
   cwd: string;
   state: SessionState;
   reason?: string | undefined;
@@ -98,6 +103,7 @@ export class Delegation {
   constructor(deps: DelegationDeps) {
     this.deps = deps;
     this.quietMs = deps.quietMs ?? OUTBOX_QUIET_MS;
+    deps.registry.onRemoved((sessionId) => this.released(sessionId));
   }
 
   /** Номер, под которым вкладку знает модель: из заголовка, если свободен, иначе следующий за наибольшим. */
@@ -116,6 +122,7 @@ export class Delegation {
       sessionId: tab.sessionId,
       number: this.allocate(tab.title),
       dirs: tab.dirs,
+      project: tab.project,
       cwd: tab.dirs[0] ?? '',
       // Подхваченная сессия: о её состоянии известно лишь то, что придёт дальше. Пока событий нет, ей не пишут (starting - отказ).
       state: 'starting',
@@ -146,7 +153,52 @@ export class Delegation {
     meta.outbox.length = 0;
   }
 
-  /** Вкладка закрыта или процесс вышел: очередь пропадает, токен отозван. Номер освобождается. */
+  /**
+   * Процесс вышел сам, вкладка осталась: открывшая должна её видеть (`exited`) и закрыть, а не счесть пропавшей. Удалённая уходит как раньше:
+   * её итог и судьбу ведёт демон на хосте. Токен отозван в любом случае.
+   */
+  exited(sessionId: string, code: number): void {
+    const meta = this.metas.get(sessionId);
+    if (!meta || this.remotes.has(sessionId) || !this.deps.registry.get(sessionId)) return this.forget(sessionId);
+    this.stop(meta);
+    this.setActions(meta, []);
+    meta.state = 'exited';
+    meta.exitCode = code;
+    meta.reason = undefined;
+    this.deps.revoke(sessionId);
+    this.tellParent(meta, { code, released: false });
+  }
+
+  /**
+   * Вкладку убрали: у идущей локальной дочерней открывшая узнаёт, кто закрыл (остальное снимет `forget` закрывающего или выход процесса).
+   * Вышедшую забывает это место: о ней открывшей уже сказано, а процесса, который сообщил бы о выходе, больше нет.
+   */
+  private released(sessionId: string): void {
+    const meta = this.metas.get(sessionId);
+    if (!meta) return;
+    if (meta.state === 'exited') this.forget(sessionId);
+    else if (!this.remotes.has(sessionId)) this.tellParent(meta, { code: 0, released: true });
+  }
+
+  private tellParent(meta: Meta, exit: { code: number; released: boolean }): void {
+    const parent = meta.lineage.parent;
+    // Открывшей, закрывшей свою дочернюю, сообщение не нужно.
+    if (this.disposed || parent === undefined || (meta.closedBy !== undefined && meta.closedBy === this.numberOf(parent))) return;
+    this.enqueue(parent, childExitText(meta.number, { ...exit, closedBy: meta.closedBy }));
+  }
+
+  /** Вкладку закрывает сессия инструментом. */
+  noteClosing(number: number, caller: number): void {
+    const meta = this.byNumber(number);
+    if (meta) meta.closedBy = caller;
+  }
+
+  /** Проект сессии (`cyborg.projects`). */
+  projectOf(number: number): string | undefined {
+    return this.byNumber(number)?.project;
+  }
+
+  /** Вкладка закрыта или запуск не удался: очередь пропадает, токен отозван. Номер освобождается. */
   forget(sessionId: string): void {
     const meta = this.metas.get(sessionId);
     if (meta) this.stop(meta);
@@ -227,18 +279,21 @@ export class Delegation {
     });
   }
 
-  /** Работающие сессии проекта вызывающей, она сама тоже: проект сессии - набор её каталогов запуска. null - сессии нет. */
+  /** Вкладки проекта вызывающей, она сама и вышедшие тоже. null - сессии нет либо она вышла. */
   peers(number: number): PeerInfo[] | null {
     const own = this.byNumber(number);
     if (!own || !this.deps.registry.live(own.sessionId)) return null;
     return [...this.metas.values()]
-      .filter((m) => sameDirs(m.dirs, own.dirs) && this.deps.registry.live(m.sessionId))
+      // Без id проекта (вкладка из документа прежней версии) соседи - по набору каталогов запуска, как раньше.
+      .filter((m) => (own.project !== undefined && m.project !== undefined ? m.project === own.project : sameDirs(m.dirs, own.dirs)))
+      .filter((m) => (m.state === 'exited' ? this.deps.registry.get(m.sessionId) : this.deps.registry.live(m.sessionId)))
       .map((m) => ({
         id: m.number,
         dirs: m.dirs,
         cwd: m.cwd,
         state: m.state,
         ...(m.reason !== undefined && { reason: m.reason }),
+        ...(m.exitCode !== undefined && { exitCode: m.exitCode }),
         ...(m.lastAnswer !== undefined && { lastAnswer: m.lastAnswer }),
         queued: m.outbox.length,
         ...(this.remotes.has(m.sessionId) && { host: this.remotes.get(m.sessionId)?.host ?? '', ...(this.offline.has(this.remotes.get(m.sessionId)?.sid ?? '') && { link: 'offline' as const }) }),
@@ -249,7 +304,8 @@ export class Delegation {
   /** Событие агента: состояние для list_sessions по тем же правилам, что у хуков в ai-cyborg (session-state.ts, `track`). */
   event(tab: Tab, e: AgentEvent): void {
     const meta = this.metas.get(tab.sessionId);
-    if (!meta) return;
+    // Событие агента, дочитанное после выхода процесса, вышедшую не оживляет.
+    if (!meta || meta.state === 'exited') return;
     meta.lastEventAt = Date.now();
     const turnOver = meta.turnOver;
     meta.turnOver = false;
@@ -442,7 +498,10 @@ export class Delegation {
   }
 
   /** Сессии, которым ещё идёт очередь: для остановки в `deactivate`. */
+  private disposed = false;
+
   dispose(): void {
+    this.disposed = true;
     for (const meta of this.metas.values()) this.stop(meta);
   }
 }

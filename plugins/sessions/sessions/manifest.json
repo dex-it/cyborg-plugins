@@ -20,6 +20,7 @@
     "sessions.active": { "args": ["string?"] },
     "sessions.tabs": {},
     "sessions.close-tab": { "args": ["string"] },
+    "sessions.return": { "args": ["string"] },
     "sessions.new-request": {},
     "sessions.font-reset": {},
     "sessions.open-path": { "args": ["string"] },
@@ -31,7 +32,9 @@
     "sessions.bar-shown": { "args": ["string"] },
     "sessions.history.list": { "args": ["string"] },
     "sessions.history.delete": { "args": ["string", "string", "array", "string"] },
+    "sessions.history.favorite": { "args": ["string", "string", "boolean"] },
     "sessions.family": {},
+    "sessions.side-ask": { "args": ["string", "string"] },
     "sessions.children": {},
     "sessions.actions": { "args": ["string"] }
   },

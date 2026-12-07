@@ -87,6 +87,8 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
   /** MR с открытой сессией проекта: «К сессии» вместо «Ревью». */
   let bound = new Map<string, string>();
   let marked: string | null = null;
+  /** Строка, к которой вернулись из сессии, ещё не показана: прокрутить, когда появится. */
+  let wanted: string | null = null;
   let disposed = false;
 
   const syncReload = (): void => {
@@ -213,6 +215,11 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
         for (const mr of sortByKey(result.mrs, sortKey)) nodes.push(row(mr));
     }
     body.replaceChildren(...nodes);
+    const returned = nodes.find((n) => wanted !== null && n.dataset.key === wanted);
+    if (returned) {
+      wanted = null;
+      returned.scrollIntoView?.({ block: 'center' });
+    }
   }
 
   async function refresh(force = false, trigger: RefreshTrigger = 'open'): Promise<void> {
@@ -303,6 +310,13 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
     if (ctx.visible && snapshotStale(snapshotAt, now())) void refresh(false, 'timer');
   }, SNAPSHOT_TICK_MS);
   const visible = ctx.onVisibilityChange((shown) => shown && void refresh(false, 'tab'));
+  // Возврат из сессии (FR-1031): метка на строку своего проекта.
+  const messages = ctx.channel.onMessage((message) => {
+    const msg = message as { type?: unknown; projectId?: unknown; key?: unknown } | null;
+    if (msg?.type !== 'reveal' || msg.projectId !== project?.id || typeof msg.key !== 'string') return;
+    marked = wanted = msg.key;
+    render();
+  });
   syncReload();
   render();
   void refresh(false, 'open');
@@ -311,6 +325,7 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
       disposed = true;
       gate.cancel();
       visible.dispose();
+      messages.dispose();
       if (deps.timers) deps.timers.clear(ticker);
       else clearInterval(ticker as ReturnType<typeof setInterval>);
       root.replaceChildren();

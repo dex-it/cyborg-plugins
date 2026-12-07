@@ -7,6 +7,7 @@
   "optional": { "cyborg.editor": "^1" },
   "commands": {
     "agent-claude-code.history.list": { "args": ["string"], "callers": "plugins", "guard": { "fs.read": 0 } },
+    "agent-claude-code.history.named": { "args": ["string", "array"], "callers": "plugins", "guard": { "fs.read": 0 } },
     "agent-claude-code.history.delete": { "args": ["string", "array"], "callers": "plugins", "guard": { "fs.write": 0 } },
     "agent-claude-code.builtins.list": { "callers": "plugins" },
     "agent-claude-code.builtins.set": { "args": ["string", "boolean"], "callers": "plugins" },
