@@ -36,6 +36,8 @@ export interface TermFacade {
 export interface TermInit {
   readonly fontSize: number;
   readonly tokens: ThemeTokens;
+  /** Удалённая вкладка: правый клик вставляет буфер (remote-paste.ts). */
+  readonly remote: boolean;
 }
 
 export type TermFactory = (hooks: TermHooks, init: TermInit) => TermFacade;
