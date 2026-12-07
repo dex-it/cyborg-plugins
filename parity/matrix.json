@@ -434,7 +434,7 @@
     {"id": "buttons:apply", "kind": "channel", "type": "handle", "owner": "command-buttons", "task": "T-10", "status": "not-started"},
     {"id": "buttons:undo", "kind": "channel", "type": "handle", "owner": "command-buttons", "task": "T-11", "status": "ported"},
     {"id": "claude-md:load", "kind": "channel", "type": "handle", "owner": "agent-claude-code", "task": "T-37", "status": "ported"},
-    {"id": "claude-md:save", "kind": "channel", "type": "handle", "owner": "agent-claude-code", "task": "T-37", "status": "not-started"},
+    {"id": "claude-md:save", "kind": "channel", "type": "handle", "owner": "agent-claude-code", "task": "T-37", "status": "allowlist", "reason": "Сохранение идёт после подтверждения человека в диалоге ядра на каждую запись; каталог ~/.claude плагин не создаёт, по символьной ссылке ядро не пишет (в ai-cyborg пишется цель ссылки). Решение: https://github.com/dex-it/cyborg-harness/pull/293"},
     {"id": "path:trash", "kind": "channel", "type": "handle", "owner": "files", "task": "T-14", "status": "ported"},
     {"id": "history:favorite", "kind": "channel", "type": "handle", "owner": "sessions", "task": "T-33", "status": "ported"},
     {"id": "env:view", "kind": "channel", "type": "handle", "owner": "managed-env", "task": "T-16", "status": "not-started"},

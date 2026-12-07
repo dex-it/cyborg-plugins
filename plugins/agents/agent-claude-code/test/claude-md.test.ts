@@ -1,14 +1,16 @@
-// Часть test/claude-md.test.ts ai-cyborg (ai-cyborg#100) без сохранения: ядро приложения не даёт плагинам писать CLAUDE.md (FR-CH-3031), поэтому
-// ядро теста получает то же правило защиты. Утверждения о записи ждут решения по этому запрету.
+// Перенос test/claude-md.test.ts ai-cyborg (ai-cyborg#100). Ядро теста получает правила приложения: `CLAUDE.md` плагинам закрыт (FR-CH-3031), а этот файл
+// пишется после подтверждения человека (cyborg-harness#293). Расхождения из-за этого: каталог `~/.claude` плагин не создаёт, а по символьной ссылке ядро не пишет.
 import assert from 'node:assert/strict';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync, existsSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { PluginContext } from '@cyborg-harness/contracts';
-import { startKernel, type InlinePlugin, type TestKernel } from '@cyborg-harness/testing';
+import { startKernel, type InlinePlugin, type StartKernelOptions, type TestKernel } from '@cyborg-harness/testing';
 import { claudeHome, toolbox } from '@cyborg-plugins/fixtures';
 import { claudeMdStore } from '../claude-md.ts';
 import { journals, nodeFs, PLUGIN_DIR, until } from './kit.ts';
+
+type ConfirmWriteRequest = Parameters<NonNullable<NonNullable<StartKernelOptions['os']>['confirmedWrite']>['confirm']>[0];
 
 interface Opened {
   title: string;
@@ -16,14 +18,26 @@ interface Opened {
   language?: string;
 }
 
-/** Ядро с плагином и подставным `cyborg.editor`: `answers` - что «человек» сохраняет по очереди, `null` - закрыл. */
-async function rig(options: { env?: Record<string, string>; editor?: boolean } = {}) {
+/**
+ * Ядро с плагином и подставным `cyborg.editor`: `answers` - что «человек» сохраняет по очереди, `null` - закрыл; `agree` - его ответы в диалоге ядра
+ * о записи (без ответа - «да»); `confirm: false` - приложение без исключения для этого файла.
+ */
+async function rig(options: { env?: Record<string, string>; editor?: boolean; confirm?: false } = {}) {
   const box = toolbox();
   const claude = claudeHome();
   const home = realpathSync(claude.dir);
   const opened: Opened[] = [];
   const system: string[] = [];
   const answers: (string | null | (() => string))[] = [];
+  const agree: boolean[] = [];
+  const asked: ConfirmWriteRequest[] = [];
+  const confirmedWrite = {
+    file: ['.claude', 'CLAUDE.md'],
+    confirm: async (request: ConfirmWriteRequest) => {
+      asked.push(request);
+      return agree.shift() ?? true;
+    },
+  };
   const editor: InlinePlugin = {
     manifest: { id: 'viewer', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'cyborg.editor': '1.0' } },
     module: {
@@ -42,7 +56,7 @@ async function rig(options: { env?: Record<string, string>; editor?: boolean } =
   const kernel: TestKernel = await startKernel({
     plugins: [PLUGIN_DIR, ...(options.editor === false ? [] : [editor])],
     // Правило приложения: `AGENT_FILES` адаптера Electron (cyborg-harness, electron/src/agent-files.ts).
-    os: { home, env: { PATH: box.env.PATH ?? '', HOME: home, SHELL: path.join(box.bin, 'shell'), ...options.env }, protectedFiles: [{ path: ['CLAUDE.md'], closed: 'write', label: 'конфигурация агента' }], shell: { openPath: async (p) => void system.push(p), openExternal: async () => undefined } },
+    os: { home, env: { PATH: box.env.PATH ?? '', HOME: home, SHELL: path.join(box.bin, 'shell'), ...options.env }, protectedFiles: [{ path: ['CLAUDE.md'], closed: 'write', label: 'конфигурация агента' }], ...(options.confirm !== false && { confirmedWrite }), shell: { openPath: async (p) => void system.push(p), openExternal: async () => undefined } },
   });
   const file = path.join(home, '.claude', 'CLAUDE.md');
   return {
@@ -52,6 +66,9 @@ async function rig(options: { env?: Record<string, string>; editor?: boolean } =
     opened,
     system,
     answers,
+    agree,
+    asked,
+    outcomes: () => kernel.journal.flatMap((e) => (e.kind === 'confirmed-write' ? [e.result] : [])),
     edit: () => kernel.run('agent-claude-code.claude-md.edit'),
     denied: () => kernel.journal.filter((e) => e.kind === 'denied'),
     notice: async (): Promise<string> => {
@@ -70,33 +87,81 @@ async function rig(options: { env?: Record<string, string>; editor?: boolean } =
 const content = (file: string): string => (existsSync(file) ? readFileSync(file, 'utf8') : '<нет>');
 
 describe('глобальный CLAUDE.md', () => {
-  const title = 'Глобальный CLAUDE.md (сохранение недоступно)';
+  const title = 'Глобальный CLAUDE.md';
+  const MARKDOWN = '# Заголовок\n\n- пункт\n```\nкод\n```\n';
+  const emptyClaudeDir = (file: string): void => {
+    rmSync(path.dirname(file), { recursive: true, force: true });
+    mkdirSync(path.dirname(file));
+  };
 
-  it('нет файла и каталога - пустой редактор без замечания', async () => {
+  it('нет файла - пустой редактор без замечания; сохранение спрашивает человека и создаёт файл', async () => {
     await using r = await rig();
-    rmSync(path.dirname(r.file), { recursive: true, force: true });
+    emptyClaudeDir(r.file);
+    r.answers.push('# Правила\n');
     await r.edit();
-    await until('редактор', () => r.opened.length === 1);
+    await until('записано', () => content(r.file) === '# Правила\n');
     assert.deepEqual(r.opened, [{ title, text: '', language: 'markdown' }]);
+    assert.deepEqual(readdirSync(path.dirname(r.file)), ['CLAUDE.md']);
+    assert.deepEqual(r.asked, [{ pluginId: 'agent-claude-code', path: r.file, text: '# Правила\n' }]);
     assert.equal(r.kernel.window.dialog, undefined);
-    assert.equal(existsSync(r.file), false);
-  });
-
-  it('«Сохранить» - отказ с причиной: файл не тронут, набранное не потеряно, записи плагин не пробует', async () => {
-    await using r = await rig();
-    mkdirSync(path.dirname(r.file), { recursive: true });
-    const text = '# Заголовок\n\n- пункт\n```\nкод\n```\n';
-    writeFileSync(r.file, text);
-    r.answers.push('моя правка');
-    await r.edit();
-    assert.match(await r.notice(), /не сохранён: ядро не даёт плагинам писать CLAUDE\.md/);
-    await until('редактор открыт снова', () => r.opened.length === 2);
-    assert.deepEqual(r.opened.map((o) => o.text), [text, 'моя правка']);
-    assert.equal(content(r.file), text);
     assert.deepEqual(r.denied(), []);
   });
 
-  it('файл изменился после открытия редактора - отказ называет это, файл не затёрт', async () => {
+  it('нет и каталога - пустой редактор; сохранение отказывает с причиной и ничего не создаёт', async () => {
+    await using r = await rig();
+    rmSync(path.dirname(r.file), { recursive: true, force: true });
+    r.answers.push('# Правила\n');
+    await r.edit();
+    assert.match(await r.notice(), /нет каталога .*\.claude\. Запустите claude/);
+    await until('редактор открыт снова', () => r.opened.length === 2);
+    assert.deepEqual(r.opened.map((o) => o.text), ['', '# Правила\n']);
+    assert.equal(existsSync(path.dirname(r.file)), false);
+    assert.deepEqual(r.asked, []);
+  });
+
+  it('текст пишется как есть: многострочный Markdown, пустой текст; вопрос - на каждое сохранение', async () => {
+    await using r = await rig();
+    mkdirSync(path.dirname(r.file), { recursive: true });
+    writeFileSync(r.file, 'старое');
+    r.answers.push(MARKDOWN);
+    await r.edit();
+    await until('многострочный', () => content(r.file) === MARKDOWN);
+    assert.equal(r.opened[0]?.text, 'старое');
+    r.answers.push('');
+    await until('пустой', async () => {
+      await r.edit();
+      return content(r.file) === '';
+    });
+    assert.deepEqual(r.asked.map((q) => q.text), [MARKDOWN, '']);
+    assert.deepEqual(r.outcomes(), ['written', 'written']);
+  });
+
+  it('человек не подтвердил - файл не тронут, набранное не потеряно, следующее сохранение спрашивает снова', async () => {
+    await using r = await rig();
+    mkdirSync(path.dirname(r.file), { recursive: true });
+    writeFileSync(r.file, 'было');
+    r.agree.push(false);
+    r.answers.push('моя правка', 'моя правка');
+    await r.edit();
+    assert.match(await r.notice(), /не сохранён: .*не подтвердил запись/);
+    await until('записано со второго раза', () => content(r.file) === 'моя правка');
+    assert.deepEqual(r.opened.map((o) => o.text), ['было', 'моя правка']);
+    assert.deepEqual(r.outcomes(), ['declined', 'written']);
+  });
+
+  it('приложение без исключения для этого файла - отказ ядра с причиной, файл не тронут', async () => {
+    await using r = await rig({ confirm: false });
+    mkdirSync(path.dirname(r.file), { recursive: true });
+    writeFileSync(r.file, MARKDOWN);
+    r.answers.push('моя правка');
+    await r.edit();
+    assert.match(await r.notice(), /не сохранён: .*конфигурация агента/);
+    await until('редактор открыт снова', () => r.opened.length === 2);
+    assert.deepEqual(r.opened.map((o) => o.text), [MARKDOWN, 'моя правка']);
+    assert.equal(content(r.file), MARKDOWN);
+  });
+
+  it('файл изменился после открытия редактора - отказ, файл не затёрт, набранное не потеряно', async () => {
     await using r = await rig();
     mkdirSync(path.dirname(r.file), { recursive: true });
     writeFileSync(r.file, 'как было при открытии');
@@ -106,7 +171,10 @@ describe('глобальный CLAUDE.md', () => {
     });
     await r.edit();
     assert.match(await r.notice(), /изменился на диске/);
+    await until('редактор открыт снова', () => r.opened.length === 2);
+    assert.equal(r.opened[1]?.text, 'моя правка');
     assert.equal(content(r.file), 'правка сессии');
+    assert.deepEqual(r.asked, [], 'о заведомо отклонённой записи человека не спрашивают');
   });
 
   it('файл не читается (каталог на месте файла) - замечание при чтении и отказ при записи', async () => {
@@ -115,27 +183,45 @@ describe('глобальный CLAUDE.md', () => {
     await r.edit();
     assert.match(await r.notice(), /не прочитан/);
     assert.deepEqual(r.opened, []);
-    assert.match((await claudeMdStore(nodeFs(), r.home).save('текст', '')).error, /не прочитан/);
+    assert.match((await claudeMdStore(nodeFs(), r.home).save('текст', '')).error ?? '', /не прочитан/);
+    assert.deepEqual(readdirSync(r.file), []);
   });
 
-  it('символьная ссылка читается и остаётся ссылкой', async () => {
+  // Расхождение с ai-cyborg (он пишет файл, на который указывает ссылка): ядро по ссылкам не пишет, решение cyborg-harness#293.
+  it('символьная ссылка читается и остаётся ссылкой: запись по ней ядро отклоняет, цель не меняется', async () => {
     await using r = await rig();
     const real = path.join(r.home, 'dotfiles', 'CLAUDE.md');
     mkdirSync(path.dirname(real), { recursive: true });
     mkdirSync(path.dirname(r.file), { recursive: true });
     writeFileSync(real, 'было');
     symlinkSync(real, r.file);
+    r.answers.push('стало');
     await r.edit();
-    await until('редактор', () => r.opened.length === 1);
+    assert.match(await r.notice(), /не сохранён: .*символьная ссылка/);
     assert.equal(r.opened[0]?.text, 'было');
     assert.ok(lstatSync(r.file).isSymbolicLink());
+    assert.equal(content(real), 'было');
+    assert.deepEqual(readdirSync(path.dirname(real)), ['CLAUDE.md']);
+    assert.deepEqual(r.asked, []);
+  });
+
+  it('ссылка в никуда остаётся ссылкой: отказ с причиной вместо редактора, цель не создаётся', async () => {
+    await using r = await rig();
+    const target = path.join(r.home, 'нет', 'CLAUDE.md');
+    mkdirSync(path.dirname(r.file), { recursive: true });
+    symlinkSync(target, r.file);
+    await r.edit();
+    assert.match(await r.notice(), /не прочитан/);
+    assert.deepEqual(r.opened, []);
+    assert.ok(lstatSync(r.file).isSymbolicLink());
+    assert.equal(existsSync(target), false);
   });
 
   it('не строка из канала - отказ без записи', async () => {
     using j = journals();
     const store = claudeMdStore(nodeFs(), j.root);
-    assert.match((await store.save(42, '')).error, /Некорректная запись/);
-    assert.match((await store.save('текст', undefined)).error, /Некорректная запись/);
+    assert.match((await store.save(42, '')).error ?? '', /Некорректная запись/);
+    assert.match((await store.save('текст', undefined)).error ?? '', /Некорректная запись/);
     assert.equal(existsSync(store.file), false);
   });
 
