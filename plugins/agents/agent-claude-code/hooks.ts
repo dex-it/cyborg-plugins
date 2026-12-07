@@ -30,10 +30,11 @@ export interface HookEvent {
  * Содержимое `--settings`: хуки и разрешение инструментов сервера cyborg без вопроса на каждый вызов.
  * Режим разрешений человека не меняется: больше ничего не разрешается и не запрещается (SAD 3.7).
  */
-export function hookSettings(): { hooks: Record<string, unknown[]>; permissions: { allow: string[] } } {
+export function hookSettings(): { hooks: Record<string, unknown[]>; permissions: { allow: string[]; ask: string[] } } {
   return {
     hooks: Object.fromEntries(HOOK_EVENTS.map((event) => [event, [{ ...(isToolEvent(event) ? { matcher: '*' } : {}), hooks: [{ type: 'command', command: HOOK_COMMAND }] }]])),
-    permissions: { allow: [`mcp__${MCP_SERVER}`] },
+    // `ask` сильнее `allow`: запись кнопок остаётся надолго, и вызов подтверждает человек в терминале (FR-15012 ai-cyborg, D-29).
+    permissions: { allow: [`mcp__${MCP_SERVER}`], ask: ['add_button', 'update_button', 'disable_button'].map((tool) => `mcp__${MCP_SERVER}__${tool}`) },
   };
 }
 

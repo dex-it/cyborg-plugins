@@ -23,7 +23,7 @@ import type { ProjectInfo } from '@cyborg-plugins/contracts';
 | `cyborg.projects` 1.1 | one | `projects` | `projects` | `list`, `selected`, `hasSelected`, `roots`, `onChange` и `mainRepo`, `markedRepo`, `projectFile`, `writeProjectFile` (`ProjectsV11`) |
 | `cyborg.project-settings` 1.1 | many | `projects` | `trackers`, `remote-sessions` и другие | `section`, `load`, `validate`, `save`, `onChange` и необязательный `fileFields` (`ProjectSettingsV11`) |
 | `cyborg.editor` 1 | one | `viewer` | `viewer` | `open`, `openWithValidation` |
-| `cyborg.session-bar` 1 | many | `sessions` | `command-buttons` | `state`, `press`, `shown`, `onChange` |
+| `cyborg.session-bar` 1.1 | many | `sessions` | `command-buttons` | `state`, `press`, `shown`, `onChange` и необязательный `seen`; у кнопки `menu` и `fresh`, у сообщения `actions` |
 | `cyborg.prompts` 1 | one | `command-buttons` | `command-buttons` | `template` |
 | `cyborg.pr-lookup` 1 | many | `command-buttons` | `trackers` | `find` |
 | `cyborg.terminal` 1 | one | `viewer` | `viewer` | `unavailable`, `run`, `runnable`, `runFile` |

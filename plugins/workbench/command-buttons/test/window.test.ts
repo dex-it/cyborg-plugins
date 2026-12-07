@@ -37,7 +37,8 @@ async function withWindow(t: Rig, body: (w: { doc: Document; closed: unknown[]; 
         return answer.value;
       },
     },
-    modal: { data: { mac: false }, close: async (result: unknown) => void closed.push(result) },
+    modal: { data: { mac: false, request: {}, fresh: [] }, close: async (result: unknown) => void closed.push(result) },
+    channel: { post: async () => undefined, onMessage: () => ({ dispose: () => undefined }) },
   } as unknown as UiContext;
   const root = window.document.body;
   const view = mountButtons(root, ctx);
@@ -99,7 +100,7 @@ describe('окно «Кнопки»', () => {
     });
   });
 
-  it('без файла проекта слой «Проект» недоступен, открыт слой «Все проекты»', async () => {
+  it('без проекта слой «Проект» недоступен, открыт слой «Все проекты»', async () => {
     await using t = await rig();
     await withWindow(t, async ({ byId }) => {
       await until('слои', () => byId('buttons-layer-global').getAttribute('aria-pressed') === 'true');

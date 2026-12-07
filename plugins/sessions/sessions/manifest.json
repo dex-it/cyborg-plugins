@@ -29,6 +29,7 @@
     "sessions.bar": { "args": ["string"] },
     "sessions.bar-press": { "args": ["string", "string", "string"] },
     "sessions.bar-shown": { "args": ["string"] },
+    "sessions.bar-seen": { "args": ["string", "string"] },
     "sessions.history.list": { "args": ["string"] },
     "sessions.history.delete": { "args": ["string", "string", "array", "string"] },
     "sessions.family": {},

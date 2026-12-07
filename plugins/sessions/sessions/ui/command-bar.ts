@@ -16,11 +16,16 @@ export interface CommandBars {
   refresh(): void;
 }
 
-export function commandBars(run: (command: string, ...args: unknown[]) => Promise<unknown>, target: () => BarTarget | undefined, visible: () => boolean): CommandBars {
+/** Меню у точки вида (диалог ядра); `undefined` - закрыто без выбора. */
+export type BarMenu = (items: readonly { readonly id: string; readonly label: string }[], at: { readonly x: number; readonly y: number }) => Promise<string | undefined>;
+
+export function commandBars(run: (command: string, ...args: unknown[]) => Promise<unknown>, target: () => BarTarget | undefined, visible: () => boolean, menu?: BarMenu): CommandBars {
   let reported = '';
   let generation = 0;
   /** Нарисованная полоса вкладки и то, из чего она нарисована. */
   const drawn = new WeakMap<HTMLElement, { node: HTMLElement; key: string }>();
+
+  const press = (source: string, at: BarTarget, itemId: string): Promise<unknown> => run('sessions.bar-press', source, at.sessionId, itemId);
 
   function render(at: BarTarget, view: BarView): void {
     const old = drawn.get(at.body);
@@ -39,22 +44,41 @@ export function commandBars(run: (command: string, ...args: unknown[]) => Promis
     const buttons = el('div', { className: 'command-buttons' });
     for (const item of view.items) {
       if (item.separated) buttons.append(el('span', { className: 'command-separator' }));
-      const button = el('button', { className: item.submit ? 'command-button' : 'command-button no-submit', textContent: item.label, title: item.title });
+      const classes = ['command-button', ...(item.submit ? [] : ['no-submit']), ...(item.fresh ? ['fresh'] : [])].join(' ');
+      const button = el('button', { className: classes, textContent: item.label, title: item.fresh ? `Новая: записана сессией\n${item.title}` : item.title });
       button.type = 'button';
       button.disabled = at.exited && !item.always;
       button.addEventListener('click', () => {
-        void run('sessions.bar-press', item.source, at.sessionId, item.id)
+        void press(item.source, at, item.id)
           .then(() => {
             if (!item.always) at.focus();
           })
           .catch(() => undefined);
       });
+      if (item.fresh) button.addEventListener('mouseenter', () => void run('sessions.bar-seen', item.source, item.id).catch(() => undefined));
+      const choices = item.menu;
+      if (choices?.length && menu) {
+        button.addEventListener('contextmenu', (event) => {
+          event.preventDefault();
+          void menu(choices, { x: event.clientX, y: event.clientY })
+            .then((chosen) => (chosen === undefined ? undefined : press(item.source, at, chosen)))
+            .catch(() => undefined);
+        });
+      }
       buttons.append(button);
     }
     const notice = el('div', { className: view.notices.some((n) => n.warn) ? 'command-notice warn' : 'command-notice' });
     notice.setAttribute('role', 'status');
     notice.textContent = view.notices.map((n) => n.text).join(' · ');
     notice.title = view.notices.map((n) => n.title ?? '').filter(Boolean).join('\n');
+    for (const said of view.notices) {
+      for (const choice of said.actions ?? []) {
+        const button = el('button', { className: 'command-notice-action', textContent: choice.label });
+        button.type = 'button';
+        button.addEventListener('click', () => void press(said.source, at, choice.id).catch(() => undefined));
+        notice.append(button);
+      }
+    }
     root.append(buttons, notice);
     old?.node.remove();
     at.body.append(root);

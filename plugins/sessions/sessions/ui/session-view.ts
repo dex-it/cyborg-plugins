@@ -118,6 +118,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       return { body: pane.body, sessionId, exited: pane.info.state === 'exited' || pane.exitCode !== undefined, fit: () => pane.term?.fit(), focus: () => pane.term?.focus() };
     },
     () => ctx.visible,
+    (items, at) => ctx.dialogs.show({ kind: 'menu', items: items.map((i) => ({ id: i.id, label: i.label })), at }),
   );
 
   // ---------- вкладки ----------

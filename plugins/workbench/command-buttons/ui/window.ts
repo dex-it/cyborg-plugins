@@ -1,12 +1,15 @@
 // Модальное окно «Кнопки»: разметка из index.html ai-cyborg и окно `dialog.ts`, каналы - команды плагина.
 
 import type { Disposable, UiContext } from '@cyborg-harness/contracts';
-import { initButtonsDialog, type Draft } from './dialog.ts';
+import { initButtonsDialog, type Draft, type OpenRequest } from './dialog.ts';
 import { el } from './dom.ts';
 
 interface WindowData {
   readonly mac: boolean;
-  readonly label?: string;
+  /** С чем открыто окно: слой, кнопка или новая кнопка из предложенной. */
+  readonly request: OpenRequest;
+  /** Кнопки с пометкой «новая». */
+  readonly fresh: readonly string[];
   readonly restore?: Draft;
 }
 
@@ -58,6 +61,7 @@ export function mountButtons(root: HTMLElement, ctx: UiContext): Disposable {
   root.append(sheet, element);
 
   const run = <T>(command: string, ...args: unknown[]): Promise<T> => ctx.commands.run(command, ...args) as Promise<T>;
+  const fresh = new Set(data.fresh);
   const dialog = initButtonsDialog({
     mac: data.mac,
     api: {
@@ -69,8 +73,10 @@ export function mountButtons(root: HTMLElement, ctx: UiContext): Disposable {
     },
     saved: () => undefined,
     rendered: () => report(),
-    isFresh: () => false,
-    seen: () => undefined,
+    isFresh: (key) => fresh.has(key),
+    seen: (key) => {
+      if (fresh.delete(key)) void run('command-buttons.seen', key).catch(() => undefined);
+    },
   });
 
   // Главная часть знает о несохранённой правке: крестик шапки окна и закрытие приложения переспрашивают по ней.
@@ -95,19 +101,26 @@ export function mountButtons(root: HTMLElement, ctx: UiContext): Disposable {
       .catch(() => undefined);
   });
   void dialog
-    .open({ ...(data.label !== undefined && { label: data.label }), ...(data.restore && { restore: data.restore }) })
+    .open({ ...data.request, ...(data.restore && { restore: data.restore }) })
     .then(report)
     .catch((error: unknown) => {
       root.append(el('p', 'dialog-error', error instanceof Error ? error.message : String(error)));
     });
-  // Файлы поменялись снаружи: перечитывает по возвращении фокуса.
+  // Файлы поменялись снаружи: перечитывает по возвращении фокуса и по сообщению о записи сессии.
   const focused = (): void => void dialog.refresh().catch(() => undefined);
   window.addEventListener('focus', focused);
+  const listening = ctx.channel.onMessage((message) => {
+    const changed = message as { type?: unknown; fresh?: readonly string[] };
+    if (changed.type !== 'changed') return;
+    for (const key of changed.fresh ?? []) fresh.add(key);
+    focused();
+  });
 
   return {
     dispose() {
       disposed = true;
       window.removeEventListener('focus', focused);
+      void listening.dispose();
       root.replaceChildren();
     },
   };
