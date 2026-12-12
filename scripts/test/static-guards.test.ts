@@ -33,8 +33,8 @@ function walk(root: string, dir = ''): string[] {
 const plugins = loadCatalog(REPO_ROOT).plugins;
 const sources: Source[] = plugins.flatMap((p) => walk(p.dir).map((file) => ({ plugin: p.id, file, text: strip(readFileSync(path.join(p.dir, file), 'utf8')) })));
 
-// Закрытые перечни ведутся по плагинам этапов 1-3. Плагины этапа 4 (#31-#34) переносят свои тесты сами и дописываются сюда вместе с переносом.
-const COVERED = new Set(['agent-claude-code', 'files', 'git', 'projects', 'search', 'viewer', 'remote-sessions', 'session-isolation', 'session-notifications', 'sessions', 'trackers']);
+// Закрытые перечни ведутся по плагинам приложения ai-cyborg: бандл `ai-cyborg` и то, что в него входит.
+const COVERED = new Set(['agent-claude-code', 'files', 'git', 'projects', 'search', 'viewer', 'remote-sessions', 'session-isolation', 'session-notifications', 'sessions', 'trackers', 'claude-extensions', 'command-buttons', 'next-actions', 'project-passport']);
 const covered = sources.filter((s) => COVERED.has(s.plugin));
 const at = (s: Source): string => `${s.plugin}/${s.file}`;
 
@@ -76,7 +76,7 @@ describe('привязка задачи и MR к сессии только в п
 
   it('в память вида пишут только настройки: перечень файлов и ключей закрыт, ни одной - про задачи, MR и сессии', () => {
     const files = [...new Set(covered.filter((s) => s.text.match(STATE_SET)).map(at))].sort();
-    assert.deepEqual(files, ['search/ui/search.ts', 'sessions/ui/view-memory.ts', 'trackers/ui/prefs.ts']);
+    assert.deepEqual(files, ['claude-extensions/ui/extensions.ts', 'search/ui/search.ts', 'sessions/ui/view-memory.ts', 'trackers/ui/prefs.ts']);
 
     const text = (name: string): string => covered.find((s) => at(s) === name)?.text ?? '';
     const fields = (name: string, type: string): string[] => {
@@ -87,6 +87,8 @@ describe('привязка задачи и MR к сессии только в п
     // sideBox - только место и размер окна «Вопрос по сессии».
     assert.deepEqual(fields('sessions/ui/side-geometry.ts', 'Box'), ['left', 'top', 'width', 'height']);
     assert.deepEqual(fields('search/ui/search.ts', 'Remembered'), ['mode', 'regex', 'caseSensitive', 'wholeWord']);
+    // Окно расширений Claude Code помнит вкладку, область и переключатели поиска.
+    assert.deepEqual(fields('claude-extensions/ui/extensions.ts', 'Remembered'), ['tab', 'view', 'regex', 'caseSensitive']);
 
     const keys = covered.filter((s) => s.plugin === 'trackers').flatMap((s) => [...s.text.matchAll(/prefs\.write\(\s*([^,]+),/g)].map((m) => (m[1] ?? '').trim()));
     const allowed = ["'cyborg.tasks.assigned'", "'cyborg.tasks.sort'", 'this.labelsKey(this.labelsProject)', 'FILTER_KEY', 'SORT_KEY'];
@@ -95,14 +97,26 @@ describe('привязка задачи и MR к сессии только в п
     assert.match(text('trackers/ui/mrs.ts'), /const FILTER_KEY = 'cyborg\.mrs\.filter';\nconst SORT_KEY = 'cyborg\.mrs\.sort';/);
   });
 
-  it('главные части пишут только настройки проектов и плагинов, хуки и файлы событий агента, одобрения запуска, правку Markdown, номера дочерних и избранных разговоров, включённость встроенных модов, зеркало настроек, токен Claude, буфер обмена; удаляют свои временные файлы запуска', () => {
+  it('главные части пишут только настройки проектов и плагинов, хуки и файлы событий агента, одобрения запуска, правку Markdown, номера дочерних и избранных разговоров, включённость встроенных модов, зеркало настроек, токен Claude, буфер обмена, кнопки и промпты, хабы и статистику вызовов, состояние паспорта; удаляют свои временные файлы запуска', () => {
     assert.deepEqual(writers(covered), [
       // builtin-plugins.json в данных плагина: какие встроенные моды Claude Code выключил человек.
       'agent-claude-code/builtin.ts',
       'agent-claude-code/history.ts',
       'agent-claude-code/index.ts',
+      // extensions-usage.json в данных плагина: счётчики вызовов скиллов и инструментов по файлам журналов, чтобы не читать их заново.
+      'claude-extensions/extensions-usage.ts',
+      // hubs.json в данных плагина (список хабов), сам каталог данных как нейтральный cwd для claude, высота окна в состоянии воркспейса.
+      'claude-extensions/index.ts',
+      // Память вида: вкладка, область, переключатели поиска (поля проверены выше).
+      'claude-extensions/ui/extensions.ts',
+      // Только создание своего каталога данных перед «показать файл кнопок».
+      'command-buttons/index.ts',
+      // commands.json и prompts.json в данных плагина: кнопки и промпты, написанные человеком или сессией по его просьбе.
+      'command-buttons/stores.ts',
       // Только буфер обмена (files.copy из меню строки дерева).
       'files/actions-host.ts',
+      // Состояние паспорта в .cyborg репозитория: исходы проверки, подтверждения и «не нужно»; задач и MR в нём нет.
+      'project-passport/files.ts',
       'projects/index.ts',
       // .cyborg/project.json репозитория: имя, описание, настройки трекеров, команды и действия.
       'projects/project-file.ts',
