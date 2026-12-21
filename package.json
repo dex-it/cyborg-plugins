@@ -26,10 +26,10 @@
   },
   "devDependencies": {
     "@types/jsdom": "^30.0.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
-    "jsdom": "^31.0.1",
-    "typescript": "^7.0.2"
+    "jsdom": "^31.3.0",
+    "typescript": "^7.1.2"
   },
   "workspaces": [
     "fixtures",
