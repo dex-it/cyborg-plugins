@@ -24,6 +24,8 @@ export interface RigOptions {
   readonly extra?: readonly InlinePlugin[];
   /** Хосты своих хабов, разрешённые человеком (слой пользователя `config`). */
   readonly hubHosts?: readonly string[];
+  /** Проект не заведён и не выбран. */
+  readonly noProject?: boolean;
 }
 
 export interface Rig extends AsyncDisposable {
@@ -80,7 +82,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   });
   await kernel.waitForJournal({ kind: 'activated', pluginId: 'claude-extensions' });
   await kernel.waitForJournal({ kind: 'activated', pluginId: 'projects' });
-  await kernel.run('projects.save', { projects: [{ id: 'p1', name: 'Проект', description: '', repos: [repo] }], lastProjectId: 'p1' });
+  if (!options.noProject) await kernel.run('projects.save', { projects: [{ id: 'p1', name: 'Проект', description: '', repos: [repo] }], lastProjectId: 'p1' });
   await kernel.refreshMenus();
 
   return {

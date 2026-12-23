@@ -1,7 +1,7 @@
 // Плагин на настоящем ядре: меню, команды, права шлюза, запись настроек только в своей области, проверка связи только по кнопке, поведение под защитой файлов агента.
 
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -12,20 +12,42 @@ import type { InlinePlugin } from '@cyborg-harness/testing';
 import manifest from '../manifest.json' with { type: 'json' };
 import { CHANNELS } from '../index.ts';
 import type { ExtensionsReply, ProbeReply, ActionReply } from '../shared.ts';
-import { openWindow, rig } from './kit.ts';
+import { TABS } from '../protocol.ts';
+import { openWindow, rig, type Rig } from './kit.ts';
 
 const lastArgs = (calls: { args: string }[]): string[] => calls.map((c) => c.args);
 
-describe('вклад в окно и права', () => {
-  it('три пункта меню «Инструменты», сочетание Cmd/Ctrl+Shift+X, доступны при выбранном проекте', async () => {
+describe('меню «Расширения»', () => {
+  const own = (t: Rig) => t.kernel.menus.filter((m) => m.pluginId === 'claude-extensions');
+  const searchManifest = path.resolve(import.meta.dirname, '../../../code/search/manifest.json');
+
+  it('пункты по вкладкам окна, сочетание у магазинов и никакого повтора', async () => {
     await using t = await rig();
-    const items = t.kernel.menus.filter((m) => m.pluginId === 'claude-extensions');
-    assert.deepEqual(items.map((m) => [m.menu, m.id, m.enabled]), [
-      ['tools', 'marketplaces', true],
-      ['tools', 'installed', true],
-      ['tools', 'mcp', true],
-    ]);
-    assert.equal(items[0]?.accelerator, 'CmdOrCtrl+Shift+X');
+    const found = own(t);
+    assert.deepEqual(found.map((i) => `${i.menu}:${i.id}`), TABS.map((tab) => `tools:${tab}`));
+    assert.equal(found.find((i) => i.id === 'marketplaces')?.accelerator, 'CmdOrCtrl+Shift+X');
+    const keys = found.map((i) => i.accelerator).filter(Boolean);
+    assert.equal(new Set(keys).size, keys.length);
+    const search = (JSON.parse(readFileSync(searchManifest, 'utf8')) as { contributes: { menus: { accelerator?: string }[] } }).contributes.menus.map((i) => i.accelerator);
+    for (const key of keys) assert.ok(!search.includes(key), `${key} занято поиском`);
+  });
+
+  it('доступны только при проекте и открывают свою вкладку', async () => {
+    await using without = await rig({ noProject: true });
+    await using t = await rig();
+    for (const tab of TABS) {
+      assert.equal(own(without).find((i) => i.id === tab)?.enabled, false, tab);
+      assert.equal(own(t).find((i) => i.id === tab)?.enabled, true, tab);
+      const opened = await openWindow(t, tab);
+      assert.deepEqual(opened.data.tab, tab);
+      t.kernel.closeModal('claude-extensions', 'extensions', undefined);
+      await opened.done;
+    }
+  });
+});
+
+describe('вклад в окно и права', () => {
+  it('у каждого канала ai-cyborg есть команда манифеста', () => {
     for (const command of Object.values(CHANNELS)) assert.ok(command.endsWith('*') || command in manifest.commands, command);
   });
 

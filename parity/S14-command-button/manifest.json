@@ -3,7 +3,7 @@
   "id": "S14",
   "title": "Кнопка-команда",
   "about": "Встроенная «Сливай» шлёт текст с Enter; набор из воркспейса (commands:save) добавляет кнопку с подстановкой {branch}, нажатие шлёт «ветка main».",
-  "status": "deferred",
+  "status": "played",
   "baseline": "ai-cyborg",
   "claudeCode": "2.1.314",
   "source": {
@@ -11,7 +11,7 @@
     "file": "test/parity/S14-command-button.json",
     "recordedOn": "e4beb72"
   },
-  "waits": [
-    "command-buttons"
+  "notPlayed": [
+    "встроенный набор кнопок: после ai-cyborg#104 его нет, те же четыре кнопки лежат в общем наборе мира"
   ]
 }

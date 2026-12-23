@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { access, mkdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { PARALLEL_PROMPT } from '../delegate.ts';
+import { CHILD_PROMPT, COORDINATION_PROMPT, COORDINATION_SKILL, EXECUTION_SKILL, PARALLEL_PROMPT } from '../delegate.ts';
 import { claudeArgs, rig, settle, until, type Proc, type Rig } from './kit.ts';
 import { echoTool, mcpOf, textsUnder, type Mcp } from './mcp-kit.ts';
 
@@ -100,7 +100,7 @@ test('инструменты: у сессии, открытой человеко
   await using r = await rig({ extra: [echoTool(calls)] });
   const { mcp, sessionId } = await human(r);
   const tools = await mcp.tools();
-  assert.deepEqual(tools.map((t) => t.name), ['open_session', 'list_sessions', 'send_to_session', 'close_session', 'echo', 'boom'], 'чужое имя, подделка под свой инструмент и плохое имя отброшены');
+  assert.deepEqual(tools.map((t) => t.name), ['open_session', 'list_sessions', 'send_to_session', 'set_task', 'close_session', 'echo', 'boom'], 'чужое имя, подделка под свой инструмент и плохое имя отброшены');
   assert.deepEqual(tools[0].inputSchema.properties.repo.enum, [r.repoA, r.repoB]);
   assert.ok(r.logs.some((m) => m.includes('open_session отброшен') || m.includes('open_session') && m.includes('занято')), 'причина отброса в журнале плагина');
   assert.ok(r.logs.some((m) => m.includes('без пробелов нельзя')));
@@ -121,7 +121,7 @@ test('инструменты: у сессии, открытой человеко
 test('без поставщиков инструментов сессия всё равно получает свои четыре', async () => {
   await using r = await rig();
   const { mcp } = await human(r);
-  assert.deepEqual((await mcp.tools()).map((t) => t.name), ['open_session', 'list_sessions', 'send_to_session', 'close_session']);
+  assert.deepEqual((await mcp.tools()).map((t) => t.name), ['open_session', 'list_sessions', 'send_to_session', 'set_task', 'close_session']);
 });
 
 test('S19, FR-15003, FR-15004: open_session открывает вкладку в фоне, задание - первым сообщением; ключ и промпт интерфейсу не видны', async () => {
@@ -189,7 +189,7 @@ test('FR-15005, FR-15006: list_sessions - вкладки проекта с со�
   assert.ok(other.sessionId && foreign);
 });
 
-test('S19, FR-15007, FR-15008: send_to_session отказывает, пока сессия запускается или стоит на вопросе; работающей - в очередь до конца хода; ждущей - вставкой и Enter', async () => {
+test('S19, FR-15007, FR-15008: send_to_session отказывает, пока сессия запускается или стоит на вопросе; во время вызова инструмента - в очередь, после него - вставкой и Enter посреди хода', async () => {
   await using r = await rig();
   const parent = await human(r);
   await r.sessions.create({ cwd: r.repoA, addDirs: [r.repoB] });
@@ -200,14 +200,15 @@ test('S19, FR-15007, FR-15008: send_to_session отказывает, пока с
   assert.equal(starting.isError, true);
   assert.match(starting.text, /ещё запускается/);
   await working(r, peer);
-  // Работает: в очередь Cyborg.
+  // Идёт вызов инструмента: в очередь Cyborg.
+  await r.hook(peer, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 't1' });
   const queued = await send(2, 'первое\r\nвторое');
   assert.equal(queued.isError, false);
   assert.match(queued.text, /в очереди Cyborg/);
   assert.deepEqual(JSON.parse((await parent.mcp.tool('list_sessions')).text).find((p: any) => p.id === 2).queued, 1);
-  assert.deepEqual(peer.writes, [], 'в работающую вкладку ничего не пишется');
-  // Ход закончился: после тишины в 2 с сообщение уходит вставкой и Enter отдельной записью.
-  await r.hook(peer, { hook_event_name: 'Stop' });
+  assert.deepEqual(peer.writes, [], 'пока идёт вызов, во вкладку ничего не пишется');
+  // Вызов закончился: сообщение уходит вставкой и Enter отдельной записью, не дожидаясь конца хода.
+  await r.hook(peer, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 't1' });
   await until('сообщение доставлено', () => peer.writes.length === 2, 6000);
   assert.deepEqual(peer.writes, ['\x1b[200~первое\nвторое\x1b[201~', '\r']);
   // Новый запрос человека запускает ход; на вопросе сессии ей не пишут и не ставят в очередь.
@@ -298,6 +299,8 @@ test('FR-15010: report_done дочерней идёт открывшей сес�
   const child = r.last();
   await working(r, child);
   const childMcp = await mcpOf(child);
+  // У открывшей идёт вызов инструмента: итог ждёт его конца.
+  await r.hook(parent.proc, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'p1' });
   const bad = await childMcp.tool('report_done', { status: 'готово', summary: 'x' });
   assert.equal(bad.isError, true);
   assert.match(bad.text, /status/);
@@ -307,9 +310,9 @@ test('FR-15010: report_done дочерней идёт открывшей сес�
   const again = await childMcp.tool('report_done', { status: 'ok', summary: 'ещё' });
   assert.equal(again.isError, true);
   assert.match(again.text, /уже отправлен/);
-  // Родитель работает: итог ждёт конца хода и тишины, потом приходит вставкой.
+  // Идёт вызов: итог ждёт, после вызова приходит вставкой.
   assert.deepEqual(parent.proc.writes, []);
-  await r.hook(parent.proc, { hook_event_name: 'Stop' });
+  await r.hook(parent.proc, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 'p1' });
   await until('итог доставлен родителю', () => parent.proc.writes.length === 2, 6000);
   assert.deepEqual(parent.proc.writes, ['\x1b[200~Итог сессии CC2: ok\nветка: feat-x\nPR: https://example.com/pr/1\n\nсделано\x1b[201~', '\r']);
   // Новый круг: запрос человека дочерней.
@@ -411,7 +414,7 @@ test('повод к делегированию и плагин Claude Code: си
   assert.ok(dir.startsWith(r.kernel.dataDir('sessions')), 'каталог - данные плагина sessions');
   assert.ok(proc.args.indexOf(flag) < proc.args.indexOf('--append-system-prompt'), 'ключ стоит перед аргументами claude');
   const prompt = proc.args[proc.args.indexOf('--append-system-prompt') + 1] ?? '';
-  assert.ok(prompt.endsWith(PARALLEL_PROMPT), 'повод - последним фрагментом');
+  assert.ok(prompt.endsWith(`${PARALLEL_PROMPT}\n\n${COORDINATION_PROMPT}`), 'поводы плагина - последними фрагментами');
   assert.ok(PARALLEL_PROMPT.includes('cyborg:parallel-sessions'));
 
   const manifest = JSON.parse(await readFile(path.join(dir, '.claude-plugin', 'plugin.json'), 'utf8'));
@@ -424,7 +427,7 @@ test('повод к делегированию и плагин Claude Code: си
   assert.ok(await exists(path.join(dir, 'hooks', 'lsp-reap.sh')));
   // Все ресурсы на месте без `.txt` и без бита исполнения: хук зовётся как `bash <файл>`.
   const files = (await textsUnder(dir)).map((f) => path.relative(dir, f.file)).sort();
-  assert.deepEqual(files, ['.claude-plugin/plugin.json', '.installed', 'hooks/hooks.json', 'hooks/lsp-reap.sh', 'mods/cyborg-ask/.claude-plugin/plugin.json', 'mods/cyborg-ask/hooks/ask.ts', 'mods/cyborg-ask/hooks/hooks.json', 'skills/parallel-sessions/SKILL.md']);
+  assert.deepEqual(files, ['.claude-plugin/plugin.json', '.installed', 'hooks/hooks.json', 'hooks/lsp-reap.sh', 'mods/cyborg-ask/.claude-plugin/plugin.json', 'mods/cyborg-ask/hooks/ask.ts', 'mods/cyborg-ask/hooks/hooks.json', 'skills/parallel-sessions/SKILL.md', 'skills/session-coordination/SKILL.md', 'skills/task-execution/SKILL.md']);
   r.clean();
 });
 
@@ -502,6 +505,58 @@ test('дочерняя открывается с нынешними репози
   const list = JSON.parse((await mcp.tool('list_sessions')).text) as any[];
   assert.deepEqual(list.map((p) => p.id), [1, 2]);
   assert.ok(sessionId);
+});
+
+test('model и effort open_session уходят дочерней и переживают восстановление; негодное значение - отказ; повод вести поручение - только дочерней', async () => {
+  await using r = await rig();
+  const parent = await human(r);
+  const promptOf = (proc: Proc): string => proc.args[proc.args.indexOf('--append-system-prompt') + 1] ?? '';
+  const valueOf = (proc: Proc, flag: string): string | undefined => (proc.args.includes(flag) ? proc.args[proc.args.indexOf(flag) + 1] : undefined);
+  assert.ok(!promptOf(parent.proc).includes(CHILD_PROMPT));
+  assert.ok(CHILD_PROMPT.includes(EXECUTION_SKILL));
+  const schema = (await parent.mcp.tools()).find((t) => t.name === 'open_session')?.inputSchema as { properties: Record<string, { enum?: string[] }> };
+  assert.deepEqual([schema.properties.model?.enum, schema.properties.effort?.enum], [['haiku', 'sonnet', 'opus', 'fable'], ['low', 'medium', 'high', 'xhigh', 'max']]);
+  for (const bad of [{ model: '--x' }, { effort: 'huge' }]) {
+    const refused = await parent.mcp.tool('open_session', { prompt: 'задание', repo: r.repoA, ...bad });
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, /одно из/);
+  }
+  assert.equal(r.pty.procs.length, 1);
+  await parent.mcp.tool('open_session', { prompt: 'задание', repo: r.repoA, model: 'sonnet', effort: 'medium' });
+  const child = r.last();
+  assert.deepEqual([valueOf(child, '--model'), valueOf(child, '--effort')], ['sonnet', 'medium']);
+  assert.ok(promptOf(child).includes(CHILD_PROMPT));
+  await parent.mcp.tool('open_session', { prompt: 'задание', repo: r.repoA });
+  assert.deepEqual([valueOf(r.last(), '--model'), valueOf(r.last(), '--effort')], [undefined, undefined], 'без них - как раньше');
+  child.exit(0);
+  await until('вышла', async () => ((await r.run('sessions.running')) as unknown[]).length === 2);
+  const previous = (await r.run('sessions.previous')) as { id: string }[];
+  await r.run('sessions.restore', previous[0]?.id);
+  assert.deepEqual([valueOf(r.last(), '--model'), valueOf(r.last(), '--effort')], ['sonnet', 'medium']);
+});
+
+test('set_task: задача видна соседям в list_sessions, brief отдаёт номер, состояние и ref, full - ещё summary; новый вызов заменяет прежний', async () => {
+  await using r = await rig();
+  const first = await human(r);
+  const second = await human(r);
+  assert.ok(COORDINATION_PROMPT.includes(COORDINATION_SKILL));
+  const list = async (detail?: string): Promise<any[]> => JSON.parse((await first.mcp.tool('list_sessions', detail ? { detail } : {})).text) as any[];
+  const done = await second.mcp.tool('set_task', { ref: ' T-31 ', summary: 'правлю\n  tools.ts' });
+  assert.equal(done.isError, false, done.text);
+  assert.deepEqual((await list()).map((p) => [p.id, p.ref, p.summary]), [[1, undefined, undefined], [2, 'T-31', 'правлю tools.ts']]);
+  const brief = await list('brief');
+  assert.deepEqual(Object.keys(brief[1]).sort(), ['id', 'ref', 'state']);
+  assert.deepEqual(Object.keys(brief[0]).sort(), ['id', 'self', 'state']);
+  await second.mcp.tool('set_task', { summary: 'жду слияния' });
+  assert.deepEqual((await list()).map((p) => [p.id, p.ref, p.summary])[1], [2, undefined, 'жду слияния']);
+  for (const [bad, re] of [[{ summary: '' }, /непустая/], [{ summary: 'я'.repeat(201) }, /длиннее 200/], [{ summary: 'x', ref: 'r'.repeat(81) }, /длиннее 80/]] as const) {
+    const refused = await second.mcp.tool('set_task', bad);
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, re);
+  }
+  const detail = await first.mcp.tool('list_sessions', { detail: 'всё' });
+  assert.equal(detail.isError, true);
+  assert.match(detail.text, /brief или full/);
 });
 
 test('вид получает документ открывшей у дочерней вкладки', async () => {

@@ -64,6 +64,7 @@ describe('PromptStore: файл промптов', () => {
     assert.deepEqual(await store.read(), { raw: undefined });
     assert.equal(await store.load(), undefined);
     await store.savePrompts({ 'mr.ci': { text: 'свой' } });
+    assert.deepEqual(JSON.parse(await readFile(d.file, 'utf8')), { 'mr.ci': { text: 'свой' } });
     assert.deepEqual(await store.load(), { 'mr.ci': { text: 'свой' } });
   });
 

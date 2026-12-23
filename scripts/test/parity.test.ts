@@ -197,15 +197,12 @@ describe('матрица паритета самого репозитория', 
     assert.ok(!m.rows.some((r) => r.owner === '?'), 'строк без владельца нет');
   });
 
-  it('каждый запланированный плагин владеет хотя бы одной строкой, кроме стендовых', () => {
+  it('каждый запланированный плагин владеет хотя бы одной строкой', () => {
     const { catalog } = checkRepo(REPO_ROOT);
     const m = loadMatrix(REPO_ROOT, []);
     assert.ok(m);
     const owners = new Set(m.rows.map((r) => r.owner));
-    const standalone = new Set(['agent-shell', 'pin-lock', 'trackers-http']);
-    for (const id of catalog.categories.flatMap((c) => c.planned.map((p) => p.id))) {
-      if (!standalone.has(id)) assert.ok(owners.has(id), `у плагина ${id} нет ни одной строки матрицы`);
-    }
+    for (const id of catalog.categories.flatMap((c) => c.planned.map((p) => p.id))) assert.ok(owners.has(id), `у плагина ${id} нет ни одной строки матрицы`);
   });
 
   it('страница сводки строится и совпадает с матрицей', () => {

@@ -1,9 +1,10 @@
 import type { Agent, Disposable, PluginModule } from '@cyborg-harness/contracts';
-import { claudeArgs, LAUNCH_SCRIPT, mcpConfig, SESSION_ID } from './args.ts';
+import { claudeArgs, EFFORTS, LAUNCH_SCRIPT, mcpConfig, MODELS, SESSION_ID } from './args.ts';
 import { builtinPlugins } from './builtin.ts';
 import { registerClaudeMd } from './claude-md.ts';
-import { deleteSessions, listHistory, namedHistory, resumeCwd } from './history.ts';
+import { deleteSessions, listHistory, namedHistory, resumeCwd, sessionFacts } from './history.ts';
 import { hookSettings, STOP_QUIET_MS, translate, waitAfterStop, type HookEvent } from './hooks.ts';
+import { inputStates } from './input.ts';
 
 export { claudeArgs, LAUNCH_SCRIPT } from './args.ts';
 export { waitAfterStop } from './hooks.ts';
@@ -79,6 +80,7 @@ const plugin: PluginModule = {
     }
 
     const sessions = new Map<string, Tracked>();
+    const inputs = inputStates(fs, sessionsDir, eventsFile);
     const builtins = builtinPlugins(ctx.os);
 
     const agent: Agent = {
@@ -90,7 +92,7 @@ const plugin: PluginModule = {
           title: 'Claude Code',
           found: result?.code === 0,
           ...(version !== undefined && { version }),
-          capabilities: { resume: true, history: true, events: true },
+          capabilities: { resume: true, history: true, events: true, models: MODELS, efforts: EFFORTS, input: true },
         };
       },
       async launch(request) {
@@ -107,6 +109,7 @@ const plugin: PluginModule = {
         const resumed = request.resumeId === undefined ? undefined : await resumeCwd(fs, projects, request.cwd, request.resumeId);
         await writeSettings();
         await fs.writeText(file, '');
+        inputs.drop(request.sessionId);
         if (request.tools && mcp !== undefined) await fs.writeText(mcp, JSON.stringify(mcpConfig(request.tools.url)));
         // Файл создан пустым при запуске: первая подписка читает его с начала, события до взвода наблюдателя не теряются (FR-5003).
         sessions.set(request.sessionId, { offset: 0, cwd: request.cwd, resume: request.resumeId !== undefined, ...(resumed !== undefined && resumed !== request.cwd && { resumed }) });
@@ -135,8 +138,9 @@ const plugin: PluginModule = {
           } catch {
             return;
           }
-          // Любое событие хука, даже не дошедшее до контракта, значит «сессия не молчит».
-          quiet.touch();
+          // Любое событие хука, даже не дошедшее до контракта, значит «сессия не молчит». Кроме конца субагента: служебные приходят и после Stop,
+          // и отложенное «ждёт» пропало бы.
+          if (hook.hook_event_name !== 'SubagentStop') quiet.touch();
           for (const event of translate(hook, state.cwd)) {
             if (event.type === 'cwd') state.cwd = event.cwd;
             quiet.listener(event);
@@ -201,8 +205,11 @@ const plugin: PluginModule = {
           },
         };
       },
+      acceptsInput: (sessionId) => inputs.accepts(sessionId),
+      onInput: (sessionId, listener) => inputs.watch(sessionId, listener),
       async ended(sessionId, exit) {
         const file = eventsFile(sessionId);
+        inputs.drop(sessionId);
         const state = sessions.get(sessionId);
         sessions.delete(sessionId);
         const journal = await fs.readText(file).catch(() => '');
@@ -218,11 +225,12 @@ const plugin: PluginModule = {
       },
       history: (cwd) => listHistory(fs, projects, cwd),
     };
-    ctx.contracts.provide('cyborg.agent', '1.0', agent);
+    ctx.contracts.provide('cyborg.agent', '1.2', agent);
 
     // Список и удаление по каталогу: вид «Сессии проекта» (history:list, history:delete) строится на них, когда появится cyborg.projects.
     ctx.commands.register('agent-claude-code.history.list', (cwd) => (typeof cwd === 'string' ? listHistory(fs, projects, cwd) : []));
     ctx.commands.register('agent-claude-code.history.named', (cwd, ids) => namedHistory(fs, projects, cwd, ids));
+    ctx.commands.register('agent-claude-code.history.facts', (cwd, id) => sessionFacts(fs, projects, cwd, id));
     ctx.commands.register('agent-claude-code.history.delete', (cwd, ids) => deleteSessions(fs, projects, cwd, ids));
     // Встроенные моды сессий: окно «Расширения» (T-39) показывает и переключает их этими командами, файлы плагина не читая.
     ctx.commands.register('agent-claude-code.builtins.list', () => builtins.list());

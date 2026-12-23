@@ -13,9 +13,11 @@ import {
   type HandoffRequest,
   MAX_TEXT_BYTES,
   type PeerInfo,
+  TASK_SUMMARY_MAX,
   validateClose,
   validateOpenSession,
   validateSend,
+  validateSetTask,
 } from '../tools.ts';
 
 const DIRS = ['/repo/a', '/repo/b'];
@@ -111,6 +113,42 @@ describe('describePeers', () => {
   });
 });
 
+describe('чем занята соседка', () => {
+  it('title и task - когда известны, last_request - только если отличается от task', () => {
+    const list = JSON.parse(describePeers([peer(1, 'working'), peer(2, 'waiting', { title: 'Ревью', task: 'сделай ревью', lastPrompt: 'сделай ревью' }), peer(3, 'working', { task: 'почини тест', lastPrompt: '[CC2 → CC3] вопрос' })], 1));
+    assert.deepEqual(['title' in list[0], 'task' in list[0], 'last_request' in list[0]], [false, false, false]);
+    assert.deepEqual([list[1].title, list[1].task, 'last_request' in list[1]], ['Ревью', 'сделай ревью', false]);
+    assert.deepEqual([list[2].task, list[2].last_request], ['почини тест', '[CC2 → CC3] вопрос']);
+  });
+});
+
+describe('set_task и подробность list_sessions', () => {
+  it('validateSetTask: одна строка в пределах, ref необязателен', () => {
+    assert.deepEqual(validateSetTask({ summary: ' ревью \n PR ' }), { summary: 'ревью PR' });
+    assert.deepEqual(validateSetTask({ ref: ' DEX-12 ', summary: 'чиню тест' }), { ref: 'DEX-12', summary: 'чиню тест' });
+    assert.match(validateSetTask({ summary: ' ' }) as string, /summary/);
+    assert.match(validateSetTask({ summary: 'x'.repeat(TASK_SUMMARY_MAX + 1) }) as string, /длиннее/);
+    assert.match(validateSetTask({ ref: 'x'.repeat(81), summary: 's' }) as string, /ref длиннее/);
+    assert.match(validateSetTask({ ref: 5, summary: 's' }) as string, /ref/);
+  });
+
+  it('объявленная задача видна соседке: brief - номер и состояние, full - ещё summary и всё прочее', async () => {
+    const declared = new Map<number, { ref?: string; summary: string }>();
+    const peers = (): PeerInfo[] => [peer(1, 'working', { title: 'Ревью', lastAnswer: 'хвост' }), peer(2, 'waiting', { ...declared.get(2), parent: 1 })];
+    const backend = createSessionTools(
+      { dirsOf: () => DIRS, peers, say: async () => 'sent', isChild: () => false, reportLocal: () => '', setTask: (id, task) => void declared.set(id, task) },
+      { request: async () => 1 },
+      () => {},
+    );
+    assert.equal(await backend.call(2, 'set_task', { ref: 'DEX-7', summary: 'пишу миграцию, этап тестов' }), 'Задача DEX-7 названа соседним сессиям.');
+    const brief = JSON.parse(await backend.call(1, 'list_sessions', { detail: 'brief' }));
+    assert.deepEqual(brief, [{ id: 1, self: true, state: 'working', title: 'Ревью' }, { id: 2, child: true, state: 'waiting', ref: 'DEX-7' }]);
+    const full = JSON.parse(await backend.call(1, 'list_sessions', {}));
+    assert.deepEqual([full[1].ref, full[1].summary, full[0].last_answer], ['DEX-7', 'пишу миграцию, этап тестов', 'хвост']);
+    await assert.rejects(backend.call(1, 'list_sessions', { detail: 'all' }), /brief или full/);
+  });
+});
+
 describe('reportText', () => {
   it('у локальной - без хоста, у удалённой - с хостом; ветка и PR - строками до итога', () => {
     assert.equal(reportText(3, undefined, { status: 'ok', summary: 'сделано', branch: 'feat-x' }), 'Итог сессии CC3: ok\nветка: feat-x\n\nсделано');
@@ -128,7 +166,12 @@ describe('createSessionTools', () => {
       {
         dirsOf: () => (peers ? DIRS : null),
         peers: () => peers,
-        say: async (id, text) => (said.push([id, text]), peers?.find((p) => p.id === id)?.state === 'working' ? 'queued' : 'sent'),
+        say: async (id, text) => {
+          said.push([id, text]);
+          const target = peers?.find((p) => p.id === id);
+          if (target?.state !== 'working') return 'sent';
+          return target.queued || target.host ? 'queued' : 'sent-working';
+        },
         isChild: (id) => peers?.find((p) => p.id === id)?.parent !== undefined,
         reportLocal: (id, report) => (reported.push([id, report]), 'принят'),
       },
@@ -155,13 +198,20 @@ describe('createSessionTools', () => {
     assert.deepEqual(closed, [2]);
   });
 
-  it('send_to_session пишет в ждущую сессию; о работающей говорит, что сообщение в очереди', async () => {
-    const { backend, said } = tools([peer(1, 'working'), peer(2, 'waiting'), peer(3, 'working')]);
-    assert.match(await backend.call(1, 'send_to_session', { id: 2, message: 'привет' }), /отправлено сессии 2/);
-    assert.match(await backend.call(1, 'send_to_session', { id: 3, message: 'ещё' }), /в очереди Cyborg/);
+  it('send_to_session: ответ говорит, отправлено ли сообщение, передаст ли его Claude Code посреди хода или оно ждёт в очереди', async () => {
+    const { backend, said } = tools([peer(1, 'working'), peer(2, 'waiting'), peer(3, 'working'), peer(4, 'working', { queued: 1 }), peer(5, 'working', { host: 'dev1' })]);
+    assert.equal(await backend.call(1, 'send_to_session', { id: 2, message: 'привет' }), 'Сообщение отправлено сессии 2.');
+    assert.equal(
+      await backend.call(1, 'send_to_session', { id: 3, message: 'ещё' }),
+      'Сообщение отправлено сессии 3: она работает, Claude Code передаст его после текущего вызова инструмента.',
+    );
+    assert.equal(await backend.call(1, 'send_to_session', { id: 4, message: 'и ещё' }), 'Сообщение сессии 4 в очереди Cyborg: уйдёт, как только она примет ввод.');
+    assert.equal(await backend.call(1, 'send_to_session', { id: 5, message: 'хосту' }), 'Сессия 5 работает: сообщение в очереди Cyborg и уйдёт, когда она закончит ход.');
     assert.deepEqual(said, [
       [2, 'привет'],
       [3, 'ещё'],
+      [4, 'и ещё'],
+      [5, 'хосту'],
     ]);
     await assert.rejects(backend.call(1, 'send_to_session', { id: 1, message: 'x' }), /этой же/);
   });

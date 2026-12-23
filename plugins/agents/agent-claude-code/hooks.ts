@@ -7,12 +7,18 @@ import { MCP_SERVER, SESSION_ID } from './args.ts';
  */
 export const HOOK_COMMAND = '{ cat; echo; } >> "$CYBORG_EVENTS" || true';
 // Упавший инструмент шлёт PostToolUseFailure, а не PostToolUse: без него ход из одних отказов выглядел бы простоем.
-export const HOOK_EVENTS: readonly string[] = ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'Notification'];
+export const HOOK_EVENTS: readonly string[] = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStop', 'Stop', 'Notification'];
 /** Пауза после Stop, в течение которой сессия обязана молчать, чтобы «ждёт» было объявлено. */
 export const STOP_QUIET_MS = 30_000;
 
-/** Инструмент отработал, успешно или нет: сессия (или её субагент) работает. */
-export const isToolEvent = (name: string | undefined): boolean => name === 'PostToolUse' || name === 'PostToolUseFailure';
+/** Вызов инструмента закончен, успешно или нет: сессия (или её субагент) работает. */
+export const isToolEnd = (name: string | undefined): boolean => name === 'PostToolUse' || name === 'PostToolUseFailure';
+/** Начало или конец вызова инструмента: такому хуку нужен `matcher`. */
+export const isToolEvent = (name: string | undefined): boolean => name === 'PreToolUse' || isToolEnd(name);
+/** Начало запроса в событии `prompt`: не длиннее этого (cyborg.agent 1.2). */
+export const MAX_PROMPT = 2000;
+// Вызовы-контейнеры сами человека не спрашивают, а вызовы внутри них дают свои PreToolUse: держать ввод всё время REPL или субагента незачем.
+const CONTAINER_TOOLS: ReadonlySet<string> = new Set(['REPL', 'Poll', 'Agent', 'Task']);
 
 /** Событие хука Claude Code, как оно лежит в файле сессии. */
 export interface HookEvent {
@@ -21,6 +27,10 @@ export interface HookEvent {
   session_id?: string;
   cwd?: string;
   tool_name?: string;
+  /** Связывает PreToolUse вызова с его PostToolUse или PostToolUseFailure. */
+  tool_use_id?: string;
+  /** Текст запроса у UserPromptSubmit. */
+  prompt?: string;
   notification_type?: string;
   last_assistant_message?: string;
   /** Есть у событий инструментов субагента, в том числе фонового, который работает после Stop главного хода. */
@@ -74,7 +84,7 @@ export function translate(hook: HookEvent, cwd: string | undefined): AgentEvent[
   const out: AgentEvent[] = hook.cwd && hook.cwd !== cwd ? [{ type: 'cwd', cwd: hook.cwd }] : [];
   const name = hook.hook_event_name;
   if (name === 'UserPromptSubmit') {
-    out.push({ type: 'prompt' });
+    out.push({ type: 'prompt', ...(typeof hook.prompt === 'string' && { text: hook.prompt.slice(0, MAX_PROMPT) }) });
   } else if (name === 'SessionStart') {
     // id уходит в argv `--resume` и в state воркспейса: чужая форма не доходит ни туда, ни туда.
     if (typeof hook.session_id === 'string' && SESSION_ID.test(hook.session_id)) out.push({ type: 'session', resumeId: hook.session_id });
@@ -84,11 +94,61 @@ export function translate(hook: HookEvent, cwd: string | undefined): AgentEvent[
   } else if (name === 'Notification') {
     const reason = waitingReason(hook);
     if (reason !== null) out.push({ type: 'waiting', reason });
-  } else if (isToolEvent(name) && !hook.agent_id) {
+  } else if (isToolEnd(name) && !hook.agent_id) {
     // Фоновый субагент хода главной модели не меняет.
     out.push({ type: 'activity', ...(typeof hook.tool_name === 'string' && { tool: hook.tool_name }) });
   }
   return out;
+}
+
+export interface InputGate {
+  note(hook: HookEvent): void;
+  /** Строка ввода claude примет текст и Enter: ни диалога разрешения, ни вопроса на экране быть не может. */
+  accepts(): boolean;
+}
+
+/**
+ * Вызовы инструментов в полёте по хукам: диалог разрешения и вопрос открываются только внутри вызова, после его PreToolUse (FR-15005, D-26 ai-cyborg).
+ * Отказ и Esc не дают Post*: зависший вызов снимают конец хода, конец субагента или простой; UserPromptSubmit не снимает - его шлёт и фоновая задача.
+ */
+export function inputGate(): InputGate {
+  let started = false;
+  let asking = false;
+  /** id вызова -> субагент; пустая строка - главная модель. */
+  const calls = new Map<string, string>();
+  const drop = (agent: string): void => {
+    for (const [id, owner] of calls) if (owner === agent) calls.delete(id);
+  };
+  return {
+    note(hook) {
+      const name = hook.hook_event_name;
+      const agent = hook.agent_id ?? '';
+      const call = hook.tool_use_id ?? `?${agent}`;
+      // Любой хук, кроме уведомления, значит «claude загрузился»; первым приходит SessionStart.
+      if (name !== undefined && name !== 'Notification') started = true;
+      // Сжатие контекста (SessionStart посреди хода) открытых вызовов не снимает.
+      if (name === 'SessionStart' || name === 'UserPromptSubmit') {
+        asking = false;
+      } else if (isToolEvent(name)) {
+        asking = false;
+        if (isToolEnd(name)) calls.delete(call);
+        else if (!CONTAINER_TOOLS.has(hook.tool_name ?? '')) calls.set(call, agent);
+      } else if (name === 'SubagentStop') {
+        drop(agent);
+      } else if (name === 'Stop') {
+        asking = false;
+        // Без фоновых задач не работает ни один субагент.
+        if ((hook.background_tasks?.length ?? 0) === 0) calls.clear();
+        else drop('');
+      } else if (name === 'Notification') {
+        if (hook.notification_type === 'idle_prompt') {
+          asking = false;
+          calls.clear();
+        } else if (WAITING.has(hook.notification_type ?? '')) asking = true;
+      }
+    },
+    accepts: () => started && !asking && calls.size === 0,
+  };
 }
 
 export interface QuietStop {

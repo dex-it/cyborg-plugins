@@ -254,7 +254,52 @@ test('проект сессии - id проекта: правка репозит
   assert.deepEqual([r.delegation.projectOf(1), r.delegation.projectOf(3), r.delegation.projectOf(9)], ['p', 'q', undefined]);
 });
 
-test('пауза после хода с фоновыми задачами ввод не принимает: фоновый вызов мог открыть запрос разрешения, а о нём ещё не сообщено', async () => {
+// Перенос «SessionManager.say: удалённая сессия начала ход между вставкой и Enter - Enter не отправлен» ai-cyborg 0406ec7.
+test('удалённой Enter не откладывают: перестала принимать ввод между вставкой и Enter - отказ, позже он не уходит', async () => {
+  const r = rig();
+  const tab = r.open('s1', 'Claude Code 1');
+  r.delegation.setRemote('s1', { host: 'dev1', sid: A });
+  let accepts = true;
+  r.delegation.useInput('s1', async () => accepts);
+  r.feed(tab, { type: 'session', resumeId: A });
+  const pending = r.delegation.say(1, 'x');
+  while ((r.writes.get('s1')?.length ?? 0) === 0) await sleep(5);
+  accepts = false;
+  await assert.rejects(pending, /Enter не отправлен/);
+  accepts = true;
+  r.delegation.input('s1', true);
+  await sleep(SUBMIT_DELAY_MS + 60);
+  assert.deepEqual(r.writes.get('s1'), ['\x1b[200~x\x1b[201~']);
+  assert.equal(peerOf(r, 1, 1)?.queued, 0);
+  r.delegation.dispose();
+});
+
+test('поставщик перестал отвечать: очередь не крутит повторы сама, следующая попытка - по новому поводу', async () => {
+  const r = rig();
+  const tab = r.open('s1', 'Claude Code 1');
+  let asked = 0;
+  let alive = false;
+  r.delegation.useInput('s1', async () => {
+    asked++;
+    if (!alive) throw new Error('плагин выгружен');
+    return true;
+  });
+  r.feed(tab, { type: 'session', resumeId: A });
+  r.delegation.input('s1', true);
+  assert.equal(await r.delegation.say(1, 'x'), 'queued');
+  await sleep(100);
+  const after = asked;
+  await sleep(100);
+  assert.equal(asked, after, 'без повода поставщика не спрашивают');
+  assert.deepEqual(r.writes.get('s1'), []);
+  alive = true;
+  r.delegation.input('s1', true);
+  await sleep(SUBMIT_DELAY_MS + 60);
+  assert.deepEqual(r.writes.get('s1'), ['\x1b[200~x\x1b[201~', '\r']);
+  r.delegation.dispose();
+});
+
+test('поставщик без признака ввода: пауза после хода с фоновыми задачами ввод не принимает - фоновый вызов мог открыть запрос разрешения, а о нём ещё не сообщено', async () => {
   const r = rig(20);
   const tab = r.open('s1', 'Claude Code 1');
   r.feed(tab, { type: 'prompt' }, { type: 'turnEnd', background: true });
@@ -330,4 +375,15 @@ test('запрос разрешения между вставкой и Enter с�
   r.feed(tab, { type: 'waiting', reason: 'Задаёт вопрос' });
   await assert.rejects(pending, /Enter не отправлен/);
   assert.deepEqual(r.writes.get('s1'), ['\x1b[200~x\x1b[201~']);
+});
+
+test('SessionManager: у удалённой вкладки spawn_agent есть parent, но разговоры в onChild не идут - их ведёт удалённая часть', async () => {
+  const r = rig();
+  r.open('s1', 'Claude Code 1');
+  r.delegation.setRemote('s2', { host: 'dev1', sid: A });
+  const agent = r.open('s2', 'Claude Code на SSH-хосте 2', ['/a'], r.delegation.lineageOf('s1'));
+  r.feed(agent, { type: 'session', resumeId: B });
+  await sleep(10);
+  assert.equal(peerOf(r, 1, 2)?.parent, 1);
+  assert.deepEqual([...(await r.children.all())], []);
 });

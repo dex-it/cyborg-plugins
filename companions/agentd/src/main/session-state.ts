@@ -18,13 +18,17 @@ export interface SessionEvent {
   transcript_path?: string;
   /** Есть у событий инструментов субагента, в том числе фонового, который работает после Stop главного хода. */
   agent_id?: string;
+  /** Связывает PreToolUse вызова с его PostToolUse или PostToolUseFailure. */
+  tool_use_id?: string;
   background_tasks?: unknown[];
   session_crons?: unknown[];
 }
 
-export const HOOK_COMMAND = '{ cat; echo; } >> "$CYBORG_EVENTS"';
+// Код 2 у PreToolUse запрещает вызов: недоступный файл событий не должен останавливать сессию.
+export const HOOK_COMMAND = '{ cat; echo; } >> "$CYBORG_EVENTS" || true';
 // Упавший инструмент шлёт PostToolUseFailure, а не PostToolUse: без него ход из одних отказов выглядел бы простоем.
-export const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'Notification'];
+// PreToolUse и SubagentStop состояние демона не меняют (`track`): по ним `remote-sessions` держит ввод, пока открыт вызов фонового субагента (#115).
+export const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStop', 'Stop', 'Notification'];
 
 /** Инструмент отработал, успешно или нет: сессия (или её субагент) работает. */
 export const isToolEvent = (name: string | undefined): boolean => name === 'PostToolUse' || name === 'PostToolUseFailure';
@@ -35,7 +39,7 @@ export function hookSettings(): { hooks: Record<string, unknown[]> } {
     hooks: Object.fromEntries(
       HOOK_EVENTS.map((event) => [
         event,
-        [{ ...(isToolEvent(event) ? { matcher: '*' } : {}), hooks: [{ type: 'command', command: HOOK_COMMAND }] }],
+        [{ ...(isToolEvent(event) || event === 'PreToolUse' ? { matcher: '*' } : {}), hooks: [{ type: 'command', command: HOOK_COMMAND }] }],
       ]),
     ),
   };

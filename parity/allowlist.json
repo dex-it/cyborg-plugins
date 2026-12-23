@@ -1,34 +1,5 @@
 [
   {
-    "scenario": [
-      "S01",
-      "S02",
-      "S05",
-      "S06",
-      "S07",
-      "S08",
-      "S13"
-    ],
-    "field": "claude.CC1.suggest",
-    "got": false,
-    "reason": "Кнопки следующих шагов модель получает инструментом MCP (плагин next-actions), а не фрагментом системного промпта; в наборе проигрывателя next-actions ещё нет",
-    "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/docs/guide/development/decisions.md#4-кнопки-от-модели"
-  },
-  {
-    "scenario": "S03",
-    "field": "claude.CC1.suggest",
-    "got": false,
-    "reason": "То же: кнопки приходят инструментом MCP, а не фрагментом промпта",
-    "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/docs/guide/development/decisions.md#4-кнопки-от-модели"
-  },
-  {
-    "scenario": "S03",
-    "field": "claude.CC2.suggest",
-    "got": false,
-    "reason": "То же: кнопки приходят инструментом MCP, а не фрагментом промпта",
-    "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/docs/guide/development/decisions.md#4-кнопки-от-модели"
-  },
-  {
     "scenario": "S03",
     "field": "notifications",
     "got": [
@@ -99,5 +70,84 @@
     "got": 2,
     "reason": "Рядом с подхваченной сессией остаётся мёртвая вкладка прошлого запуска: sessions не знает, чья она (cyborg-harness#268)",
     "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/plugins/sessions/remote-sessions/README.md#решения-m-05b"
+  },
+  {
+    "scenario": "S04",
+    "field": "views.кнопки",
+    "got": [
+      "Сливай",
+      "Сделай PR",
+      "Мердж",
+      "Приберись",
+      "✦ Отправь",
+      "✦ Вставь",
+      "⚙"
+    ],
+    "reason": "«⚙» (окно «Кнопки») стоит в конце полосы: на якоре ai-cyborg его на полосе не было, позже он появился там отдельным элементом не из набора кнопок; здесь это пункт cyborg.session-bar с тем же видом, что кнопки",
+    "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/plugins/workbench/command-buttons/README.md#что-делает"
+  },
+  {
+    "scenario": "S04",
+    "field": "views.кнопки после",
+    "got": [
+      "Сливай",
+      "Сделай PR",
+      "Мердж",
+      "Приберись",
+      "✦ Отправь",
+      "✦ Вставь",
+      "⚙"
+    ],
+    "reason": "«⚙» (окно «Кнопки») стоит в конце полосы: на якоре ai-cyborg его на полосе не было, позже он появился там отдельным элементом не из набора кнопок; здесь это пункт cyborg.session-bar с тем же видом, что кнопки",
+    "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/plugins/workbench/command-buttons/README.md#что-делает"
+  },
+  {
+    "scenario": "S14",
+    "field": "views.кнопки",
+    "got": [
+      "Сливай",
+      "Сделай PR",
+      "Мердж",
+      "Приберись",
+      "⚙"
+    ],
+    "reason": "«⚙» (окно «Кнопки») стоит в конце полосы: на якоре ai-cyborg его на полосе не было, позже он появился там отдельным элементом не из набора кнопок; здесь это пункт cyborg.session-bar с тем же видом, что кнопки",
+    "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/plugins/workbench/command-buttons/README.md#что-делает"
+  },
+  {
+    "scenario": "S14",
+    "field": "views.кнопки после",
+    "got": [
+      "Приберись",
+      "Сливай",
+      "Сделай PR",
+      "Мердж",
+      "Ветка",
+      "⚙"
+    ],
+    "reason": "«⚙» (окно «Кнопки») стоит в конце полосы: на якоре ai-cyborg его на полосе не было, позже он появился там отдельным элементом не из набора кнопок; здесь это пункт cyborg.session-bar с тем же видом, что кнопки",
+    "decision": "https://github.com/dex-it/cyborg-plugins/blob/master/plugins/workbench/command-buttons/README.md#что-делает"
+  },
+  {
+    "scenario": "S14",
+    "field": "cli.gh",
+    "got": [
+      "api --hostname github.com user --jq .login",
+      "api --hostname github.com user --jq .login"
+    ],
+    "reason": "Кнопки проекта лежат в его файле (.cyborg/project.json), поэтому запись набора - изменение проекта: «Статус» заново проверяет вход gh и jira. В ai-cyborg на якоре набор лежал в файле воркспейса; решения владельца нет",
+    "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
+  },
+  {
+    "scenario": "S14",
+    "field": "cli.jira",
+    "got": [
+      "issue list -q assignee = currentUser() AND statusCategory != Done --raw --order-by updated --paginate 0:50",
+      "issue list -q assignee = currentUser() AND statusCategory = \"In Progress\" --plain --no-headers --columns key --order-by updated --paginate 0:50",
+      "me",
+      "version"
+    ],
+    "reason": "Кнопки проекта лежат в его файле (.cyborg/project.json), поэтому запись набора - изменение проекта: «Статус» заново проверяет вход gh и jira. В ai-cyborg на якоре набор лежал в файле воркспейса; решения владельца нет",
+    "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
   }
 ]

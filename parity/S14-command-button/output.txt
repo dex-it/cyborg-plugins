@@ -1,0 +1,5 @@
+=== CC1
+fake-claude ready
+ARGS: <аргументы claude>
+got: [сливай]
+got: [ветка main]

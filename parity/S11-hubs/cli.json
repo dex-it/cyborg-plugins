@@ -1,0 +1,18 @@
+{
+  "gh": [
+    "api --hostname github.com user --jq .login"
+  ],
+  "jira": [
+    "issue list -q assignee = currentUser() AND statusCategory != Done --raw --order-by updated --paginate 0:50",
+    "issue list -q assignee = currentUser() AND statusCategory = \"In Progress\" --plain --no-headers --columns key --order-by updated --paginate 0:50"
+  ],
+  "plugin": [
+    "plugin list --json",
+    "plugin list --json",
+    "plugin list --json",
+    "plugin list --json",
+    "plugin marketplace add dex-it/ai-kit --scope local --json",
+    "plugin marketplace list --json",
+    "plugin marketplace list --json"
+  ]
+}

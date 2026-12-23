@@ -1,0 +1,21 @@
+{
+  "$schema": "../../../node_modules/@cyborg-harness/contracts/manifest.schema.json",
+  "id": "pin-lock",
+  "version": "1.0.0",
+  "engines": { "cyborg": "^1" },
+  "commands": {
+    "pin-lock.lock": {},
+    "pin-lock.unlock": { "args": ["string"] },
+    "pin-lock.status": {},
+    "pin-lock.set-pin": { "args": ["string", "string?"] },
+    "pin-lock.clear-pin": { "args": ["string"] }
+  },
+  "keybindings": [{ "key": "CmdOrCtrl+Shift+L", "command": "pin-lock.lock" }],
+  "config": { "version": 1, "schema": "./config.schema.json" },
+  "permissions": { "ui.lock": true },
+  "lock": { "onStart": true },
+  "ui": {
+    "views": { "main": { "module": "./ui/main.js", "area": "sidebar", "order": 900, "title": "Замок окна" } },
+    "overlay": "./ui/lock.js"
+  }
+}

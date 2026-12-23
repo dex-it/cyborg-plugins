@@ -31,7 +31,7 @@ test('собранный плагин несёт навык и хук строк
     assert.ok(flag);
     const dir = flag.slice('--plugin-dir='.length);
     assert.ok(dir.startsWith(r.kernel.dataDir('sessions')));
-    for (const file of ['.claude-plugin/plugin.json', 'skills/parallel-sessions/SKILL.md', 'hooks/hooks.json', 'hooks/lsp-reap.sh']) assert.ok(existsSync(path.join(dir, file)), file);
+    for (const file of ['.claude-plugin/plugin.json', 'skills/parallel-sessions/SKILL.md', 'skills/task-execution/SKILL.md', 'skills/session-coordination/SKILL.md', 'hooks/hooks.json', 'hooks/lsp-reap.sh']) assert.ok(existsSync(path.join(dir, file)), file);
     assert.equal(statSync(path.join(dir, 'hooks', 'lsp-reap.sh')).mode & 0o111, 0, 'бит исполнения не выставлен');
 
     // Команда хука из hooks.json, как её зовёт Claude Code: подстановка ${CLAUDE_PLUGIN_ROOT}, ввод - событие хука. Вне сессии claude хук ничего не делает и не падает.

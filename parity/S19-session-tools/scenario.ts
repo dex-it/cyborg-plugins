@@ -1,4 +1,4 @@
-// S19 «Инструменты сессий» (функция 15): сессия открывает соседнюю вкладку, сообщение работающей соседке ждёт конца её хода, работающую не закрыть без force.
+// S19 «Инструменты сессий» (функция 15): сессия открывает соседнюю вкладку, сообщение соседке посреди вызова инструмента ждёт, работающую не закрыть без force.
 // Ход соседки изображают события хуков, дописанные в её файл событий: так их пишет claude.
 
 import assert from 'node:assert/strict';
@@ -37,6 +37,8 @@ const scenario: Scenario = {
     await begin(child, 2, '0b1f6c4e-2d3a-4b5c-8d7e-9f0a1b2c3d4e');
     await begin(other, 3, '1c2f6c4e-2d3a-4b5c-8d7e-9f0a1b2c3d4e');
 
+    // Идёт вызов инструмента: в TUI может открыться запрос разрешения, и сообщение ждёт. Работающей без вызова локальной оно уходит сразу (D-26).
+    hook(child, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 't1' });
     const sent = await mcp.call('send_to_session', { id: 2, message: 'и тесты' });
     await sleep(500);
     const early = child.writes.join('');

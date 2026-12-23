@@ -5,7 +5,10 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { collectFragments } from '../prompt.ts';
-import { PARALLEL_PROMPT } from '../delegate.ts';
+import { COORDINATION_PROMPT, PARALLEL_PROMPT } from '../delegate.ts';
+
+/** Свои поводы плагина, всегда последними. */
+const OWN = `${PARALLEL_PROMPT}\n\n${COORDINATION_PROMPT}`;
 import { ISOLATION_DIR, promptProvider, rig } from './kit.ts';
 
 const isolation = (await readFile(path.join(ISOLATION_DIR, 'test', 'fixtures', 'isolation-prompt.txt'), 'utf8')).replace(/\n$/, '');
@@ -17,7 +20,7 @@ const KNOPKI = 'КНОПКИ СЛЕДУЮЩИХ ШАГОВ';
  */
 const systemPrompt = (args: readonly string[]): string | undefined => {
   const text = args[args.indexOf('--append-system-prompt') + 1];
-  return text === PARALLEL_PROMPT ? '' : text?.replace(`\n\n${PARALLEL_PROMPT}`, '');
+  return text === OWN ? '' : text?.replace(`\n\n${OWN}`, '');
 };
 
 test('в каждой сессии есть инструкция изоляции дословно (FR-9001, FR-9003): её передаёт sessions, worktree он не создаёт', async () => {

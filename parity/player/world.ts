@@ -4,14 +4,14 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { DialogSpec, Disposable as Sub, SessionEvent, UiContext, UiTerminal } from '@cyborg-harness/contracts';
 import { forkHosts, load, PLUGIN_API_VERSION, SectionStore, type Kernel, type ShownDialog } from '@cyborg-harness/core';
 import { memorySecrets, memoryStore, type MemoryStore } from '@cyborg-harness/testing';
-import { toolbox, type Toolbox } from '@cyborg-plugins/fixtures';
+import { fixturePath, MARKET, toolbox, type Toolbox } from '@cyborg-plugins/fixtures';
 import type { TermFacade, TermFactory, TermHooks } from '../../plugins/sessions/sessions/ui/term-facade.ts';
 import type { Delivery } from './delivery.ts';
 import { openDom, sleep, until, type Dom } from './dom.ts';
@@ -29,6 +29,18 @@ export interface WorldOptions {
   readonly ssh?: { readonly hosts: readonly string[]; readonly autopickup?: boolean };
   /** Программы перед подставными в PATH приложения: имя -> текст скрипта. */
   readonly programs?: Readonly<Record<string, string>>;
+  /** Общий набор кнопок-команд, заведённый человеком до запуска (`commands.json` плагина `command-buttons`). */
+  readonly buttons?: readonly object[];
+  /** Домашний каталог Claude Code, как у мира записей ai-cyborg: личный скилл, сервер MCP, клон магазина `smoke-market`, поиск по теме GitHub отключён. */
+  readonly claudeHome?: boolean;
+}
+
+/** Вызов команды своего плагина из вида: то, что у ai-cyborg шло каналом IPC от окна. */
+export interface ViewCall {
+  readonly plugin: string;
+  readonly command: string;
+  readonly args: readonly unknown[];
+  result?: unknown;
 }
 
 /** Терминал вида `sessions`: xterm в Node не живёт, всё остальное в виде настоящее. */
@@ -90,11 +102,12 @@ export interface ClaudeLaunch {
   addDirs: string[];
   /** В системном промпте дословный фрагмент изоляции ai-cyborg. */
   isolation: boolean;
-  /** В системном промпте фрагмент кнопок следующих шагов (`<!-- cyborg-buttons: ... -->`). */
+  /** В системном промпте фрагмент кнопок следующих шагов: здесь его даёт `next-actions` и зовёт инструмент вместо комментария в ответе (D-00, п. 4). */
   suggest: boolean;
 }
 
 const ISOLATION_HEAD = 'В этих репозиториях параллельно работают другие сессии.';
+const SUGGEST_HEAD = 'Если после ответа человеку понятны 1-2 следующих шага, последним действием хода вызови инструмент suggest_actions';
 
 /** Разбор аргументов claude после `--settings` (`plugins/agents/agent-claude-code/args.ts`); ключи делегирования (`--mcp-config=`, `--plugin-dir=`) появились после записей и не сравниваются. */
 export function claudeLaunch(args: readonly string[]): ClaudeLaunch {
@@ -105,7 +118,7 @@ export function claudeLaunch(args: readonly string[]): ClaudeLaunch {
     else if (arg === '--append-system-prompt') {
       const prompt = args[++i] ?? '';
       launch.isolation = prompt.includes(ISOLATION_HEAD);
-      launch.suggest = prompt.includes('cyborg-buttons');
+      launch.suggest = prompt.includes(SUGGEST_HEAD);
     } else if (arg === '--add-dir') {
       launch.addDirs = args.slice(i + 1);
       break;
@@ -122,7 +135,8 @@ export interface Observation {
   events: Record<string, Record<string, string[]>>;
   output: Record<string, string[]>;
   hooks: Record<string, unknown[]>;
-  cli: { gh: string[]; jira: string[] };
+  /** `plugin` - вызовы `claude plugin ...`; поля нет, если их не было. */
+  cli: { gh: string[]; jira: string[]; plugin?: string[] };
   opened: string[];
   notifications: string[];
   /** Отказы ядра: сбой, отклонённый плагин, вызов вне прав. */
@@ -144,6 +158,9 @@ export class World {
   readonly opened: string[] = [];
   readonly notifications: string[] = [];
   readonly terms: Term[] = [];
+  readonly viewCalls: ViewCall[] = [];
+  /** Клон магазина подставного `claude plugin ...` там, где его держит Claude Code; без `claudeHome` - каталог фикстур. */
+  private readonly market: string;
   /** Что тащат из вида в вид (`ctx.drag`). */
   dragged: { from: string; path: string } | null = null;
   pty: PipePty = pipePty();
@@ -175,7 +192,8 @@ export class World {
     this.bin = path.join(this.base, 'bin');
     this.sshHome = realpathSync(mkdtempSync('/tmp/cyp-'));
     for (const dir of [this.repo, this.home, this.userdata, this.bin]) mkdirSync(dir);
-    this.box = toolbox({ gh: options.gh ? { items: 3 } : false, env: { FAKE_SSH_HOME: this.sshHome } });
+    this.market = options.claudeHome ? path.join(this.home, '.claude', 'plugins', 'marketplaces', 'smoke-market') : MARKET;
+    this.box = toolbox({ gh: options.gh ? { items: 3 } : false, env: { FAKE_SSH_HOME: this.sshHome, FAKE_MARKET: this.market } });
     this.dom = openDom();
     this.config = memoryStore(options.ssh ? { workspace: { 'remote-sessions': { hosts: { p1: [...options.ssh.hosts] }, autopickup: options.ssh.autopickup ?? false } } } : {});
     this.state = memoryStore();
@@ -186,6 +204,7 @@ export class World {
     try {
       world.makeRepo();
       world.makePrograms();
+      world.makeUserFiles();
       await world.seed(world.defaultProjects(), world.options.workspace ?? 'workspace');
       return world;
     } catch (error) {
@@ -232,6 +251,20 @@ export class World {
       writeFileSync(path.join(this.bin, name), text);
       chmodSync(path.join(this.bin, name), 0o755);
     }
+  }
+
+  /** Что у человека уже лежит на диске к запуску приложения. */
+  private makeUserFiles(): void {
+    const data = (plugin: string, file: string, value: unknown): void => {
+      mkdirSync(path.join(this.userdata, plugin), { recursive: true });
+      writeFileSync(path.join(this.userdata, plugin, file), JSON.stringify(value));
+    };
+    if (this.options.buttons) data('command-buttons', 'commands.json', this.options.buttons);
+    if (!this.options.claudeHome) return;
+    cpSync(fixturePath('claude-home', 'skills'), path.join(this.home, '.claude', 'skills'), { recursive: true });
+    copyFileSync(fixturePath('claude-home', '.claude.json'), path.join(this.home, '.claude.json'));
+    cpSync(MARKET, this.market, { recursive: true });
+    data('claude-extensions', 'hubs.json', { custom: [], disabled: ['github-topic'] });
   }
 
   /** Каталог программ мира: сюда подставные программы пишут свои следы. */
@@ -333,7 +366,8 @@ export class World {
   }
 
   /** Пункт меню по названию. */
-  menu(pluginId: string, item: string): Promise<unknown> {
+  async menu(pluginId: string, item: string): Promise<unknown> {
+    await this.kernel.refreshMenus();
     return this.kernel.runMenuItem(pluginId, item);
   }
 
@@ -361,7 +395,14 @@ export class World {
     const ctx = {
       pluginId,
       view,
-      commands: { run: (command: string, ...args: unknown[]) => kernel().runOwn(pluginId, command, ...args) },
+      commands: {
+        run: async (command: string, ...args: unknown[]) => {
+          const call: ViewCall = { plugin: pluginId, command, args };
+          this.viewCalls.push(call);
+          call.result = await kernel().runOwn(pluginId, command, ...args);
+          return call.result;
+        },
+      },
       contracts: { get: contracts },
       theme: { tokens: {}, onChange: () => ({ dispose() {} }) },
       visible: true,
@@ -537,6 +578,7 @@ export class World {
   normalize<T>(value: T): T {
     const names: [string, string][] = (
       [
+        [this.market, '<fixtures>/market'],
         [this.worktree, '<worktree>'],
         [this.repo, '<repo>'],
         [this.server, '<server>'],
@@ -582,7 +624,8 @@ export class World {
     }
     // Вызовы программ идут пулом: порядок между ними не значим, сверяется набор.
     const calls = (program: 'gh' | 'jira'): string[] => this.box.log(program).filter((_, i) => !this.prepared[program].has(i)).sort();
-    observed.cli = { gh: calls('gh'), jira: calls('jira') };
+    const plugin = this.box.log('claudePlugin').sort();
+    observed.cli = { gh: calls('gh'), jira: calls('jira'), ...(plugin.length > 0 && { plugin }) };
     observed.journal = this.kernel.journal
       .filter((e) => ['failed', 'invalid', 'rejected', 'denied', 'unhandled-rejection'].includes(e.kind))
       // `projects` спрашивает физический путь репозитория до того, как объявил его корнем: отказ шлюза здесь часть его работы (projects/index.ts, `canonical`).

@@ -3,6 +3,7 @@ import type { SessionsV13 } from '@cyborg-plugins/contracts';
 import { registerCommands } from './commands.ts';
 import { CONTRACT_VERSION, createContract } from './contract.ts';
 import { createDelegate } from './delegate.ts';
+import { createEnvRestart } from './env-restart.ts';
 import { createInput } from './input.ts';
 import { createLauncher } from './launcher.ts';
 import { Registry } from './registry.ts';
@@ -21,16 +22,25 @@ const plugin: PluginModule = {
     const registry = new Registry((error) => ctx.log(`слушатель cyborg.sessions: ${String(error)}`, 'warn'));
     // Делегирование (M-04): MCP-сервер сессий, токены, плагин Claude Code. Launcher получает его только через `hooks`.
     const delegate = createDelegate(ctx, registry);
-    const launcher = createLauncher(ctx, pty, registry, delegate.hooks);
+    // Устаревшее окружение и перезапуск (T-17): отметка снимается, когда вкладка появилась.
+    const envRestart = createEnvRestart(ctx, registry, delegate);
+    const launcher = createLauncher(ctx, pty, registry, {
+      ...delegate.hooks,
+      attach: (tab, lineage, adopted) => {
+        delegate.hooks.attach(tab, lineage, adopted);
+        envRestart.started(tab);
+      },
+    });
     delegate.bind(launcher);
     const input = createInput(registry);
-    const bridge = createBridge(ctx, registry, launcher);
+    const bridge = createBridge(ctx, registry, launcher, envRestart.mark);
     const sessions: SessionsV13 = {
       ...bridge.decorate(createContract(ctx, registry, launcher, input, delegate.remoteOf)),
       adoptRemote: (sessionId, remote) => delegate.adoptRemote(sessionId, remote),
     };
     ctx.contracts.provide('cyborg.sessions', CONTRACT_VERSION, sessions);
     registerCommands(ctx, registry, launcher, input, bridge.opened);
+    envRestart.bind(launcher, bridge);
     delegate.registerCommands();
     await delegate.start();
     keepWindowTitle(ctx, bridge.projectChanged);

@@ -65,7 +65,7 @@ describe('плагин sessions', () => {
 
   it('каналы ai-cyborg -> команды плагина: соответствие сверено с манифестом', () => {
     for (const [channel, command] of Object.entries(CHANNELS)) assert.ok(command in manifest.commands, `${channel} -> ${command}`);
-    assert.deepEqual(Object.keys(CHANNELS).toSorted(), ['history:delete', 'history:list', 'session:create', 'session:kill', 'session:resume']);
+    assert.deepEqual(Object.keys(CHANNELS).toSorted(), ['history:delete', 'history:list', 'session:create', 'session:kill', 'session:restart', 'session:resume']);
   });
 
   it('на настоящем projects: сессия открывается в репозитории проекта, каталог вне проектов отвергается, рабочий каталог принят ядром как корень', async () => {

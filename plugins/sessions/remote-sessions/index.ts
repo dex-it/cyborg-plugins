@@ -274,7 +274,7 @@ const plugin: PluginModule = {
       },
       log: (message, level) => ctx.log(message, level),
     });
-    ctx.subscriptions.add(ctx.contracts.provide('cyborg.agent', '1.0', agent));
+    ctx.subscriptions.add(ctx.contracts.provide('cyborg.agent', '1.2', agent));
 
     // cyborg.project-settings: секция «Удалённые хосты (SSH)» формы свойств проекта.
     const listeners = new Set<(projectId: string) => void>();
@@ -327,6 +327,7 @@ const plugin: PluginModule = {
     reg('remote-sessions.disk', (projectId, host) => service.disk(projectId, host));
     reg('remote-sessions.purge', (projectId, host, sids, force) => service.purge(projectId, host, sids, force));
     reg('remote-sessions.close', (resumeId, keep) => service.close(resumeId, keep));
+    reg('remote-sessions.sleep', (resumeId) => service.sleep(resumeId));
     reg('remote-sessions.fs', (resumeId, op, path) => service.fs(resumeId, op, path));
     reg('remote-sessions.search', (resumeId, mode, request) => service.search(resumeId, mode, request));
     reg('remote-sessions.launch', (projectId, args) => ui.launch(String(projectId), args));

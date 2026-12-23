@@ -80,6 +80,8 @@ export function nodeFs(log: string[] = []): OsFs {
       log.push(p);
       await rm(p, { recursive: true, force: true });
     },
+    // `trash` есть в `OsFs` с ядра 1.0.0-rc.13; на ядре без него лишний член пропускает `as`.
+    trash: unsupported('trash'),
   } as OsFs;
 }
 
