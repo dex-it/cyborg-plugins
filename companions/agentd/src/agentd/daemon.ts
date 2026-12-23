@@ -1083,18 +1083,16 @@ export class Daemon {
   }
 
   private async dirtyReason(clone: string): Promise<string | null> {
-    // Конфиг клона писал не только демон: команды из него проверка не запускает.
+    // Конфиг клона писал не только демон: команды из него проверка не запускает, а дерево называет явно - core.worktree увёл бы её в другой каталог.
     const run = (args: string[], cwd = clone, env: Record<string, string> = SAFE_ENV): Promise<ExecResult> =>
-      this.deps.exec('git', [...SAFE_CONFIG, ...args], { cwd, env, timeoutMs: GIT_PROBE_TIMEOUT_MS });
+      this.deps.exec('git', [...SAFE_CONFIG, ...(fs.existsSync(path.join(cwd, '.git')) ? [`--work-tree=${cwd}`] : []), ...args], { cwd, env, timeoutMs: GIT_PROBE_TIMEOUT_MS });
     const trees = await run(['worktree', 'list', '--porcelain']);
     const paths = trees.code === 0 ? trees.stdout.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)) : [clone];
     for (const tree of paths.length ? paths : [clone]) {
       // status гоняет фильтры и хуки из конфига репозитория: они перекрываются. Без `.git` это не репозиторий, перекрывать нечего.
-      const repository = fs.existsSync(path.join(tree, '.git'));
-      const overrides = repository ? await filterOverrides(tree, GIT_PROBE_TIMEOUT_MS).catch(() => null) : {};
+      const overrides = fs.existsSync(path.join(tree, '.git')) ? await filterOverrides(tree, GIT_PROBE_TIMEOUT_MS).catch(() => null) : {};
       if (overrides === null) return UNCHECKED_CLONE;
-      // Дерево названо явно: core.worktree из конфига клона увёл бы проверку в другой каталог.
-      const status = await run([...(repository ? [`--work-tree=${tree}`] : []), 'status', '--porcelain=v1', '--untracked-files=all'], tree, { ...(overrides as Record<string, string>), ...SAFE_ENV });
+      const status = await run(['status', '--porcelain=v1', '--untracked-files=all'], tree, { ...(overrides as Record<string, string>), ...SAFE_ENV });
       if (status.code !== 0) return UNCHECKED_CLONE;
       if (status.stdout.trim()) return 'изменения в рабочем дереве';
     }
