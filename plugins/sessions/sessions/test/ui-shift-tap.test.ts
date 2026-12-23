@@ -73,4 +73,21 @@ describe('выделение, которое ведёт сама програм�
     app.pointerUp(80, 0, 400, true);
     assert.equal(app.live(410), false, 'выделение в xterm берётся у xterm');
   });
+
+  it('системный буфер годится, только если сменился после начала протяжки', () => {
+    const app = new AppSelection();
+    const down = app.pointerDown(0, 0);
+    assert.equal(app.fresh('новое'), false, 'буфер на начало протяжки ещё не прочитан');
+    app.baseline(down, 'пароль');
+    assert.equal(app.fresh('пароль'), false, 'прежний текст - чужой');
+    assert.equal(app.fresh('выделенное'), true);
+    assert.equal(app.fresh('  '), false);
+    const later = app.pointerDown(0, 0);
+    app.baseline(down, 'старое чтение');
+    assert.equal(app.fresh('выделенное'), false, 'чтение прошлого нажатия не засчитывается');
+    app.baseline(later, null);
+    assert.equal(app.fresh('выделенное'), false, 'буфер не прочитался - сравнить не с чем, чужой текст не уходит');
+    app.baseline(app.pointerDown(0, 0), '');
+    assert.equal(app.fresh('выделенное'), true, 'буфер был пуст - программа скопировала');
+  });
 });

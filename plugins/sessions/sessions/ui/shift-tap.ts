@@ -45,6 +45,9 @@ export class AppSelection {
   private text: string | null = null;
   private at: number | null = null;
   private downAt: { x: number; y: number } | null = null;
+  private downs = 0;
+  /** Системный буфер на начало протяжки: undefined - ещё не прочитан, null - не прочитался (окно без фокуса), протяжка не засчитывается. */
+  private before: string | null | undefined;
 
   /** Программа записала выделенное в буфер через OSC 52. */
   copied(text: string, at: number): void {
@@ -53,10 +56,22 @@ export class AppSelection {
     this.at = at;
   }
 
-  pointerDown(x: number, y: number): void {
+  /** Номер нажатия: буфер, прочитанный на нём, отдаётся в baseline с этим номером. */
+  pointerDown(x: number, y: number): number {
     this.text = null;
     this.at = null;
     this.downAt = { x, y };
+    this.before = undefined;
+    return ++this.downs;
+  }
+
+  baseline(down: number, clipboard: string | null): void {
+    if (down === this.downs) this.before = clipboard;
+  }
+
+  /** Буфер годится как выделение программы, только если сменился после начала протяжки: иначе там чужой прежний текст. */
+  fresh(clipboard: string): boolean {
+    return typeof this.before === 'string' && clipboard.trim() !== '' && clipboard !== this.before;
   }
 
   /** Протяжка мышью без выделения в xterm - выделяла программа; её копия могла уйти мимо OSC 52, в системный буфер. */

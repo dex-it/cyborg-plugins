@@ -41,7 +41,8 @@
     "sessions.family": {},
     "sessions.builtins.list": { "callers": "plugins" },
     "sessions.builtins.set": { "args": ["string", "boolean"], "callers": "plugins" },
-    "sessions.side-ask": { "args": ["string", "string"] },
+    "sessions.side-ask": { "args": ["string", "string", "string"] },
+    "sessions.side-cancel": { "args": ["string", "string"] },
     "sessions.children": {},
     "sessions.actions": { "args": ["string"] }
   },
