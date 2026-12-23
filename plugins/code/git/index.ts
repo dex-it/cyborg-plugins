@@ -49,7 +49,12 @@ const plugin: PluginModule = {
     const host: FilterHost = {
       git: (args, cwd, env) => run(args, cwd, env && { env }),
       async populated(dir) {
-        const [self, dotGit] = await Promise.all([fs.stat(dir).catch(() => undefined), fs.stat(`${dir}/.git`).catch(() => undefined)]);
+        // Вне области чтения не видно, заполнен ли подмодуль, а пропустить заполненный - дать его фильтру запуститься.
+        const absent = (error: unknown) => {
+          if ((error as { code?: unknown }).code === 'PermissionDenied') throw new Error('вложенный репозиторий вне области чтения: перекрыть его фильтры нельзя');
+          return undefined;
+        };
+        const [self, dotGit] = await Promise.all([fs.stat(dir).catch(absent), fs.stat(`${dir}/.git`).catch(absent)]);
         return self?.kind === 'dir' && dotGit !== undefined;
       },
       ...trees,

@@ -31,7 +31,8 @@ export const STATUS_ARGS = ['status', '--porcelain=v1', '-z', '--branch', '--unt
 /** Добавка к `STATUS_ARGS` при повторе после отказа: распознавание переименований читает содержимое объектов, а в partial clone его может не быть. */
 export const STATUS_PLAIN_FLAG = '--no-renames';
 export const FILTER_CONFIG_ARGS = [...CONFIG, OVERRIDE_KEY] as const;
-export const LS_STAGE_ARGS = ['ls-files', '--stage', '-z'] as const;
+/** Весь индекс с путями от корня рабочего дерева, откуда бы ни запускали: `status` из подкаталога смотрит на весь репозиторий. */
+export const LS_STAGE_ARGS = ['ls-files', '--stage', '-z', '--full-name', '--', ':/'] as const;
 export const FILES_ARGS = ['ls-files', '-z', '--cached', '--others', '--exclude-standard'] as const;
 export const ROOT_ARGS = ['rev-parse', '--show-toplevel'] as const;
 export const BRANCH_ARGS = ['rev-parse', '--abbrev-ref', 'HEAD'] as const;

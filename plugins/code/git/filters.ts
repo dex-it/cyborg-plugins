@@ -18,7 +18,7 @@ export const NOT_A_REPOSITORY = /not a git repository/i;
 export interface FilterHost {
   /** Запуск git в каталоге; `args` - после закреплённого начала (`SAFE_ARGS`), `env` - только имена из правила process. */
   git(args: readonly string[], cwd: string, env?: Readonly<Record<string, string>>): Promise<ProcessResult>;
-  /** Каталог есть и в нём свой `.git`. */
+  /** Каталог есть и в нём свой `.git`; каталог вне области чтения - отказ. */
   populated(dir: string): Promise<boolean>;
   /** Корень рабочего дерева каталога; `undefined` - не репозиторий. */
   workTree(dir: string): Promise<string | undefined>;
@@ -56,8 +56,11 @@ async function configKeys(host: FilterHost, dir: string): Promise<Set<string>> {
   return keys;
 }
 
-/** Ключи фильтров репозитория в `dir` и вложенных; `null` - `dir` не репозиторий. */
-async function repoFilterKeys(host: FilterHost, dir: string, depth: number): Promise<Set<string> | null> {
+/**
+ * Ключи фильтров репозитория и вложенных; `null` - не репозиторий. git запускается в `dir`, пути индекса - от корня рабочего дерева `top`:
+ * у проекта-подкаталога корень вне области чтения, и запустить git в нём нельзя.
+ */
+async function repoFilterKeys(host: FilterHost, dir: string, top: string, depth: number): Promise<Set<string> | null> {
   // Дочерний `git status` вложенного репозитория берёт `core.worktree` из его конфига: ключи другого дерева было бы неоткуда взять.
   if (depth > 0 && !(await host.ownTree(dir))) throw new Error('core.worktree вложенного репозитория уводит git из его каталога');
   // Конфиг и индекс читаются независимо, поэтому параллельно.
@@ -73,14 +76,14 @@ async function repoFilterKeys(host: FilterHost, dir: string, depth: number): Pro
     // Путь не в UTF-8 строкой не представим: проверить, заполнен ли подмодуль, и найти его фильтры нельзя, а пропустить - значит дать его фильтру запуститься.
     // ai-cyborg читал байты и отказывал только для заполненного подмодуля; здесь отказ и для пустого каталога (редкий случай, цена - статус без отметок).
     if (rel.includes(BROKEN_TEXT)) throw new Error('путь вложенного репозитория не в UTF-8, перекрыть его фильтры нельзя');
-    const sub = nested(dir, rel);
+    const sub = nested(top, rel);
     // Незаполненный подмодуль git status не открывает, а git из него нашёл бы родителя и зациклил рекурсию.
     if (sub === undefined || !(await host.populated(sub))) continue;
     populated.push(sub);
   }
   if (populated.length > 0 && depth >= MAX_DEPTH) throw new Error('вложенность репозиториев глубже предела');
   for (const sub of populated) {
-    for (const key of (await repoFilterKeys(host, sub, depth + 1)) ?? []) keys.add(key);
+    for (const key of (await repoFilterKeys(host, sub, sub, depth + 1)) ?? []) keys.add(key);
   }
   return keys;
 }
@@ -101,7 +104,7 @@ function overrides(keys: ReadonlySet<string>): Record<string, string> {
  * Ключи собираются с корня рабочего дерева: из подкаталога git смотрит на весь репозиторий.
  */
 export async function filterOverrides(host: FilterHost, dir: string): Promise<Record<string, string> | null> {
-  const keys = await repoFilterKeys(host, (await host.workTree(dir)) ?? dir, 0);
+  const keys = await repoFilterKeys(host, dir, (await host.workTree(dir)) ?? dir, 0);
   return keys === null ? null : overrides(keys);
 }
 

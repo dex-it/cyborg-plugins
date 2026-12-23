@@ -226,6 +226,43 @@ describe('git: status не запускает фильтры из конфига
     assert.equal(existsSync(marker), false, 'драйвер фильтра выполнен');
   });
 
+  // Проект - подкаталог репозитория: корень с `.git` вне области чтения плагина.
+  it('проект-подкаталог: status, root и branch работают; подмодуль вне области чтения - отказ, а не пропуск', async () => {
+    using inner = filterRepo();
+    using outer = repo({ files: { 'dir/a.txt': 'a\n' } });
+    const dir = path.join(outer.dir, 'dir');
+    await using t = await rig({ repos: [dir] });
+    const { marker, script } = driver(t.box.root);
+    outer.write('dir/a.txt', 'x\n');
+
+    assert.deepEqual((await t.git.status(dir))?.changes.map((c) => c.path), ['dir/a.txt']);
+    assert.equal(await t.git.root(dir), outer.dir);
+    assert.equal(await t.git.branch(dir), 'main');
+
+    sh(outer.dir, 'submodule', 'add', '-q', inner.dir, 'sub');
+    sh(outer.dir, 'commit', '-q', '-m', 'sub');
+    sh(path.join(outer.dir, 'sub'), 'config', 'filter.x.clean', script);
+    touchOld(path.join(outer.dir, 'sub', 'f.txt'));
+
+    await assert.rejects(t.git.status(dir), /вне области чтения/);
+    assert.equal(existsSync(marker), false, 'драйвер фильтра выполнен');
+  });
+
+  it('проект-подкаталог с подмодулем внутри: его фильтр перекрыт, статус есть', async () => {
+    using inner = filterRepo();
+    using outer = repo({ files: { 'dir/a.txt': 'a\n' } });
+    const dir = path.join(outer.dir, 'dir');
+    await using t = await rig({ repos: [dir] });
+    const { marker, script } = driver(t.box.root);
+    sh(outer.dir, 'submodule', 'add', '-q', inner.dir, 'dir/sub');
+    sh(outer.dir, 'commit', '-q', '-m', 'sub');
+    sh(path.join(dir, 'sub'), 'config', 'filter.x.clean', script);
+    touchOld(path.join(dir, 'sub', 'f.txt'));
+
+    assert.deepEqual((await t.git.status(dir))?.changes, []);
+    assert.equal(existsSync(marker), false, 'драйвер фильтра выполнен');
+  });
+
   it('status вне репозитория отвечает null: пустого статуса, как у ai-cyborg, нет - «не репозиторий» не смешивается с «чисто»', async () => {
     await using t = await rig();
     assert.equal(await t.git.status(t.plain), null);
@@ -456,7 +493,7 @@ describe('git: status не запускает фильтры из конфига
     const runs = t.runs();
     assert.equal(runs.length, 3, 'config, ls-files, status');
     assert.ok(runs.slice(0, 2).some((c) => c.includes('config --show-scope --null --name-only --get-regexp')));
-    assert.ok(runs.slice(0, 2).some((c) => c.endsWith('ls-files --stage -z')));
+    assert.ok(runs.slice(0, 2).some((c) => c.endsWith('ls-files --stage -z --full-name -- :/')));
     assert.ok(runs[2]?.endsWith(' status --porcelain=v1 -z --branch --untracked-files=all'));
   });
 });

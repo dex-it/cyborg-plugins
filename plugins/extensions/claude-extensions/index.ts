@@ -1,5 +1,5 @@
 import type { PluginContext, PluginModule, Remote, Sessions } from '@cyborg-harness/contracts';
-import type { AgentExtended, GitV11 } from '@cyborg-plugins/contracts';
+import type { AgentExtended, GitV11, SessionsV13 } from '@cyborg-plugins/contracts';
 import { createActionRunner } from './extensions-act.ts';
 import { AllowedPaths, createExtensionsHandlers } from './extensions-handlers.ts';
 import { codeOf } from './extensions-read.ts';
@@ -152,10 +152,9 @@ const plugin: PluginModule = {
     ctx.commands.register('claude-extensions.probe', (dir) => handlers.probe(dir));
     ctx.commands.register('claude-extensions.act', (value) => handlers.act(value));
     const run = (command: string, ...args: unknown[]) => Promise.resolve(ctx.commands.run(command, ...args));
-    // Переключатель агента - член контракта (только плагинам поставки), у `sessions` - команда.
+    // Переключатель - член контракта владельца (только плагинам поставки): `cyborg.sessions` у `sessions`, `cyborg.agent` у агента.
     const toggle = async (owner: string, name: string, enabled: boolean): Promise<unknown> => {
-      if (owner !== 'agent-claude-code') return run(`${owner}.builtins.set`, name, enabled);
-      const impl = ctx.contracts.all('cyborg.agent', 1).find((p) => p.pluginId === owner)?.impl as Remote<AgentExtended> | undefined;
+      const impl = (owner === 'sessions' ? ctx.contracts.get('cyborg.sessions', 1) : ctx.contracts.all('cyborg.agent', 1).find((p) => p.pluginId === owner)?.impl) as Remote<SessionsV13 | AgentExtended> | undefined;
       if (!impl?.setBuiltin) throw new Error(`${owner} не переключает встроенные плагины`);
       return impl.setBuiltin(name, enabled);
     };

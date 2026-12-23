@@ -45,7 +45,7 @@
       },
       {
         "program": "git",
-        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false", "ls-files", "--stage", "-z"],
+        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false", "ls-files", "--stage", "-z", "--full-name", "--", ":/"],
         "env": ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH", "GIT_WORK_TREE"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       },

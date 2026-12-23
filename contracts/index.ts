@@ -276,6 +276,11 @@ export interface SessionsV13 extends SessionsV12 {
    * Привязка живёт, пока жива сессия: выход процесса и закрытие вкладки отзывают токен.
    */
   adoptRemote(sessionId: string, remote: RemoteSessionBinding): Promise<void>;
+  /**
+   * Включить или выключить встроенный плагин Claude Code сессий для новых сессий; отвечает их списком, неизвестное имя - отказ.
+   * Член контракта, а не команда: команду нельзя закрыть от сторонних плагинов (`bundledOnly`).
+   */
+  setBuiltin?(name: string, enabled: boolean): Promise<unknown>;
 }
 
 // ---------- cyborg.git 1.1 ----------

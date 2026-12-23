@@ -7,10 +7,14 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import type { PluginOs } from '@cyborg-harness/contracts';
+import type { PluginOs, Remote } from '@cyborg-harness/contracts';
+import type { SessionsV13 } from '@cyborg-plugins/contracts';
 import { builtinPlugins, builtinRoots, CORE_PLUGIN, hooksOf } from '../builtin.ts';
 import { ASK_MOD_DIR, ASK_MOD_NAME, PARALLEL_PROMPT, PARALLEL_SKILL } from '../delegate.ts';
-import { rig } from './kit.ts';
+import { rig, type Rig } from './kit.ts';
+
+/** Переключатель - член контракта, а не команда. */
+const toggle = (r: Rig, name: string, enabled: boolean): Promise<unknown> => (r.sessions as Remote<SessionsV13>).setBuiltin!(name, enabled);
 
 const manifest = (name: string): string => JSON.stringify({ name, description: `про ${name}`, version: '0.1.0' });
 
@@ -90,11 +94,11 @@ describe('встроенные плагины Cyborg', () => {
       return { dir: args.some((a) => a.startsWith('--plugin-dir=') && a.includes('/sessions/') && !a.endsWith(ASK_MOD_DIR)), prompt: args.some((a) => a.includes(PARALLEL_PROMPT)) };
     };
     assert.deepEqual(await launch(), { dir: true, prompt: true });
-    await r.kernel.runOwn('sessions', 'sessions.builtins.set', CORE_PLUGIN, false);
+    await toggle(r, CORE_PLUGIN, false);
     assert.deepEqual(await launch(), { dir: false, prompt: false });
-    await r.kernel.runOwn('sessions', 'sessions.builtins.set', CORE_PLUGIN, true);
+    await toggle(r, CORE_PLUGIN, true);
     assert.deepEqual(await launch(), { dir: true, prompt: true });
-    await assert.rejects(Promise.resolve(r.kernel.runOwn('sessions', 'sessions.builtins.set', 'нет', false)), /Такого встроенного плагина нет/);
+    await assert.rejects(Promise.resolve(toggle(r, 'нет', false)), /Такого встроенного плагина нет/);
   });
 
   it('на ядре: мод cyborg-ask есть в списке и выключается отдельно от ядра', async () => {
@@ -106,10 +110,10 @@ describe('встроенные плагины Cyborg', () => {
     };
     assert.deepEqual(((await r.kernel.runOwn('sessions', 'sessions.builtins.list')) as { name: string }[]).map((p) => p.name), [CORE_PLUGIN, ASK_MOD_NAME]);
     assert.deepEqual(await dirs(), [true, true]);
-    await r.kernel.runOwn('sessions', 'sessions.builtins.set', ASK_MOD_NAME, false);
+    await toggle(r, ASK_MOD_NAME, false);
     assert.deepEqual(await dirs(), [true, false]);
-    await r.kernel.runOwn('sessions', 'sessions.builtins.set', ASK_MOD_NAME, true);
-    await r.kernel.runOwn('sessions', 'sessions.builtins.set', CORE_PLUGIN, false);
+    await toggle(r, ASK_MOD_NAME, true);
+    await toggle(r, CORE_PLUGIN, false);
     assert.deepEqual(await dirs(), [false, true]);
   });
 });

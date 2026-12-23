@@ -21,7 +21,7 @@ const skip = kit === undefined && 'нет @cyborg-harness/testing: npm run harne
 
 /** Что в каком контракте закрыто от сторонних плагинов: действия в сессии агента, запись в репозиторий и значения окружения. */
 const CLOSED: Readonly<Record<string, readonly string[]>> = {
-  'cyborg.sessions': ['adoptRemote', 'create', 'paste', 'send', 'setLabels'],
+  'cyborg.sessions': ['adoptRemote', 'create', 'paste', 'send', 'setBuiltin', 'setLabels'],
   'cyborg.session-bar': ['draft', 'press', 'shown'],
   'cyborg.tree-actions': ['run'],
   'cyborg.agent-tool': ['call'],

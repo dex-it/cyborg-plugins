@@ -14,16 +14,20 @@ export function createWorkTree(run: Run, fs: NonNullable<PluginOs['fs']>) {
     return result.code === 0 && !result.truncated ? result.stdout.trim() : undefined;
   };
   return {
-    /** Ближайший вверх от `dir` каталог с `.git`; `undefined` - не репозиторий. `core.worktree`, уводящий в сторону от `dir`, - отказ. */
+    /**
+     * Ближайший вверх от `dir` каталог с `.git`; `undefined` - не репозиторий. У проекта-подкаталога `.git` выше области чтения и не виден:
+     * тогда корень называет git. `core.worktree`, уводящий в сторону от `dir`, - отказ.
+     */
     async workTree(dir: string): Promise<string | undefined> {
       if (await hasDotGit(dir)) return dir;
       const top = await topOf(dir);
       if (top === undefined) return undefined;
-      for (let at = await fs.realpath(dir); at === top || within(top, at) !== null; at = dirname(at)) {
+      const real = await fs.realpath(dir);
+      if (real !== top && within(top, real) === null) throw new Error(`core.worktree в конфиге репозитория уводит git из ${dir}`);
+      for (let at = real; at !== top; at = dirname(at)) {
         if (await hasDotGit(at)) return at;
-        if (at === top) break;
       }
-      throw new Error(`core.worktree в конфиге репозитория уводит git из ${dir}`);
+      return top;
     },
     /** git в `dir` работает с самим `dir`. */
     async ownTree(dir: string): Promise<boolean> {
