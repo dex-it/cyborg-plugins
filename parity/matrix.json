@@ -309,7 +309,7 @@
     {"id": "session:cwd", "kind": "event", "owner": "sessions", "task": "M-03", "status": "parity"},
     {"id": "session:activity", "kind": "event", "owner": "sessions", "task": "M-03", "status": "parity"},
     {"id": "session:waiting", "kind": "event", "owner": "sessions", "task": "M-03", "status": "parity"},
-    {"id": "session:context", "kind": "event", "owner": "sessions", "task": "M-03", "status": "not-started"},
+    {"id": "session:context", "kind": "event", "owner": "sessions", "task": "M-03", "status": "ported"},
     {"id": "session:suggest", "kind": "event", "owner": "next-actions", "task": "M-18", "status": "allowlist", "reason": "Решение D-00, п. 4: кнопки приносит вызов инструмента, а не разбор Stop; окну их шлёт sessions сообщением actions своего канала вида. Решения: https://dex-it.github.io/cyborg-plugins/development/decisions/"},
     {"id": "session:reveal", "kind": "event", "owner": "session-notifications", "task": "M-07", "status": "parity"},
     {"id": "session:handoff", "kind": "event", "owner": "sessions", "task": "M-04", "status": "parity"},

@@ -53,6 +53,30 @@ test('sessions.tabs: состояние, каталог, метки и заго�
   assert.equal(second.killed, 'SIGHUP');
 });
 
+test('sessions.tabs: подсказка вкладки получает первый и последний запрос и название разговора из журнала; на диск они не пишутся (FR-5013 ai-cyborg)', async () => {
+  await using r = await rig();
+  await r.sessions.create({ cwd: r.repoA });
+  const proc = r.last();
+  await r.armed(proc);
+  const context = async () => ((await r.run('sessions.tabs')) as TabInfo[])[0]?.context;
+  assert.equal(await context(), undefined, 'пока запросов не было, поля нет');
+  await r.hook(proc, { hook_event_name: 'UserPromptSubmit', prompt: 'почини   тесты\nподсказки' });
+  await until(async () => (await context())?.first !== undefined, 'первый запрос');
+  const before = types(r, 'main').length;
+  await r.hook(proc, { hook_event_name: 'UserPromptSubmit', prompt: '<task-notification>фон</task-notification>' });
+  await r.hook(proc, { hook_event_name: 'UserPromptSubmit', prompt: 'и линт' });
+  await until(async () => (await context())?.last === 'и линт', 'последний запрос');
+  assert.deepEqual(await context(), { first: 'почини тесты подсказки', last: 'и линт' });
+  assert.ok(types(r, 'main').slice(before).includes('tabs'), 'вид получил толчок');
+  // название разговора и постановка - из журнала агента, как у продолженной сессии
+  const id = '11111111-1111-1111-1111-111111111111';
+  await writeJournal(r, r.repoA, id, 'постановка из журнала');
+  await r.hook(proc, { hook_event_name: 'SessionStart', session_id: id });
+  await until(async () => (await context())?.first === 'постановка из журнала', 'постановка из журнала');
+  const onDisk = JSON.stringify(r.kernel.documents);
+  assert.ok(!onDisk.includes('и линт') && !onDisk.includes('постановка из журнала'), 'запросы в документ вкладки не попали');
+});
+
 test('reveal просит вид показать вкладку; новая сессия, команда сочетания клавиш и смена проекта толкают виды', async () => {
   await using r = await rig();
   const { sessionId } = await r.sessions.create({ cwd: r.repoA });
