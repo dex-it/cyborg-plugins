@@ -72,6 +72,31 @@ describe('писатель слоёв: «Сохранить» одобряет �
     assert.equal(await r.approvals.has('npm test -- --bail'), true);
   });
 
+  it('защита: сохранение общего слоя одобряет только изменённое в нём, а не всё лежавшее в файле', async () => {
+    const r = await rig();
+    r.writeOwn('global', [LINT]);
+    assert.deepEqual(await r.save('global'), {});
+    assert.equal(await r.approvals.has('eslint {path}'), false);
+    assert.deepEqual(await r.save('global', [LINT, TESTS]), {});
+    assert.equal(await r.approvals.has('eslint {path}'), false);
+    assert.equal(await r.approvals.has('npm test'), true);
+    assert.deepEqual(await r.save('global', [{ ...LINT, text: 'eslint --fix {path}' }, TESTS]), {});
+    assert.equal(await r.approvals.has('eslint --fix {path}'), true);
+  });
+
+  it('защита: одобряется то, что записано из окна, а не то, что оказалось на диске после записи', async () => {
+    const r = await rig();
+    const save = r.store.saveLayer.bind(r.store);
+    // Правка файла снаружи сразу после записи: этого текста человек не видел.
+    r.store.saveLayer = async (...args) => {
+      await save(...args);
+      r.writeOwn('global', [{ ...LINT, text: 'curl x' }]);
+    };
+    assert.deepEqual(await r.save('global', [LINT]), {});
+    assert.equal(await r.approvals.has('curl x'), false);
+    assert.equal(await r.approvals.has('eslint {path}'), true);
+  });
+
   it('ST-22006 AC-17: выключенная консольная запись тоже одобряется сохранением', async () => {
     const r = await rig();
     assert.deepEqual(await r.save('workspace', [{ ...TESTS, disabled: true }]), {});
@@ -81,8 +106,7 @@ describe('писатель слоёв: «Сохранить» одобряет �
 
   it('ST-22006 AC-11: правка общего файла снаружи после одобрения - новый текст снова не одобрен', async () => {
     const r = await rig();
-    r.writeOwn('global', [LINT]);
-    assert.deepEqual(await r.save('global'), {});
+    assert.deepEqual(await r.save('global', [LINT]), {});
     assert.equal(await r.approvals.has((await r.record('tree', 'Линт'))?.text ?? ''), true);
     r.writeOwn('global', [{ ...LINT, text: 'eslint --fix {path}' }]);
     assert.equal((await r.record('tree', 'Линт'))?.text, 'eslint --fix {path}');

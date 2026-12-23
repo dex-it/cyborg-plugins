@@ -6,7 +6,7 @@ import type { ActionApprovals } from './action-approvals.ts';
 import type { ActionJobs } from './action-jobs.ts';
 import { findRecord, type ActionsView } from './action-layers.ts';
 import { shellTemplateIssues, shownCommand, toShellScript } from './action-shell.ts';
-import { agentText, baseName, checkRowPath, placeholdersIn, resolveValues, sendsWithEnter, staticReason, treeValues, type ValueCtx, type ValuePorts } from './action-values.ts';
+import { agentRefusal, agentText, baseName, checkRowPath, placeholdersIn, resolveValues, sendsWithEnter, staticReason, treeValues, type ValueCtx, type ValuePorts } from './action-values.ts';
 import { applicable, type ActionPlace, type ActionRecord, type RowRef, type RunMode } from './actions.ts';
 import { LABEL_MAX } from './commands.ts';
 
@@ -222,6 +222,9 @@ export function createActionRunner(deps: RunnerDeps): { run(req: unknown): Promi
     if (!ctx.session) return { refuse: 'нет открытой сессии' };
     const values = await resolveValues(placeholdersIn(rec.text, rec.place), ctx, deps.ports, false);
     if ('refuse' in values) return values;
+    // Значения взяты заново: ветка могла смениться после проверки выше.
+    const refused = agentRefusal(rec, values.values);
+    if (refused) return { refuse: refused };
     return { agent: { text: agentText(rec, values.values), submit: sendsWithEnter(rec) } };
   }
 
@@ -250,6 +253,8 @@ export function createActionRunner(deps: RunnerDeps): { run(req: unknown): Promi
       if (why) throw new Error(why);
       const values = await resolveValues(placeholdersIn(rec.text, rec.place), ctx, deps.ports, false);
       if ('refuse' in values) throw new Error(values.refuse);
+      const refused = agentRefusal(rec, values.values);
+      if (refused) throw new Error(refused);
       const text = agentText(rec, values.values);
       if (text.trim().startsWith('-')) throw new Error(DASH_FIRST);
       return text;

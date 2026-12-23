@@ -519,6 +519,12 @@ export interface ActionsConfig extends CommandsConfig {
 
 export type CommandsScope = FileLayer;
 
+// Ведущие «!» и «#» Claude Code исполняет сам: команда оболочки без запроса разрешения и запись в память. Пробелы и невидимые знаки форматирования перед ними не в счёт.
+const COMMAND_PREFIX = /^[\s\p{Cf}]*[!#]/u;
+/** Файл проекта приходит из репозитория, поэтому его текст с такими знаками в сессию агента не уходит; свой общий набор человека это не касается. */
+export const PROJECT_PREFIX_REASON = 'текст из файла проекта начинается с «!» или «#»: в сессию агента он не уходит';
+export const startsAsCommand = (text: string): boolean => COMMAND_PREFIX.test(text);
+
 export type LayerCheck = { ok: true; entries: CommandEntry[] } | { ok: false; issues: ButtonIssue[] };
 
 /** Проверка слоя перед записью: любое замечание в этом слое - отказ. Сочетания должны годиться на обеих системах (файл переносят). Повтор сочетания между слоями не замечание: верхняя кнопка забирает его у нижней. */
@@ -529,6 +535,7 @@ export function checkLayer(layer: FileLayer, raw: unknown, config: Pick<Commands
   const issues = resolved.issues.filter((i) => i.layer === layer);
   const parsed = parseLayer(raw, mac, layer);
   for (const entry of parsed.entries) {
+    if (layer === 'workspace' && entry.text !== undefined && startsAsCommand(entry.text)) issues.push({ place: 'bar', layer, label: entry.label, field: 'text', message: `«${entry.label}»: ${PROJECT_PREFIX_REASON}` });
     const other = typeof entry.hotkey === 'string' ? parseHotkey(entry.hotkey, !mac) : null;
     if (other && 'error' in other) issues.push({ place: 'bar', layer, label: entry.label, field: 'hotkey', message: `«${entry.label}»: сочетание ${entry.hotkey} не годится на ${mac ? 'Linux и Windows' : 'macOS'}: ${other.error}` });
   }
@@ -546,7 +553,8 @@ export type Expanded = { ok: true; text: string } | { ok: false; reason: string 
 
 const PLACEHOLDER = /\{(branch|pr|task)\}/g;
 // Ветка приходит из git и попадает в запрос к модели: пробелов и управляющих символов в имени ветки git не допускает, прочее отсекается здесь.
-const SAFE_BRANCH = /^[A-Za-z0-9._/-]+$/;
+export const SAFE_BRANCH = /^[A-Za-z0-9._/-]+$/;
+export const UNSAFE_BRANCH = '{branch}: значение содержит недопустимые знаки';
 const SAFE_REF = /^[^\s\u0000-\u001f\u007f]+$/;
 
 const MISSING: Record<Placeholder, string> = {
@@ -563,7 +571,7 @@ export function expandCommand(text: string, values: PlaceholderValues): Expanded
   for (const name of placeholdersOf(text)) {
     const value = values[name];
     if (!value) return { ok: false, reason: MISSING[name] };
-    if (!(name === 'branch' ? SAFE_BRANCH : SAFE_REF).test(value)) return { ok: false, reason: `{${name}}: значение содержит недопустимые знаки` };
+    if (!(name === 'branch' ? SAFE_BRANCH : SAFE_REF).test(value)) return { ok: false, reason: name === 'branch' ? UNSAFE_BRANCH : `{${name}}: значение содержит недопустимые знаки` };
   }
   return { ok: true, text: text.replace(PLACEHOLDER, (_all, name: Placeholder) => values[name] as string) };
 }

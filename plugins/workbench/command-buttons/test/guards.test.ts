@@ -1,0 +1,133 @@
+// Защита (расхождения с ai-cyborg, parity/matrix.json): что из файла проекта и из значений подстановок не доходит до сессии агента,
+// и какое право нужно потребителю пунктов дерева для запуска. Живое ядро с настоящим `projects`; разбор - чистыми функциями.
+
+import assert from 'node:assert/strict';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import type { TreeActions, TreeRowRequest } from '@cyborg-plugins/contracts';
+import { fixtureRepo } from '@cyborg-plugins/fixtures';
+import { checkActionsLayer, resolveActions } from '../action-layers.ts';
+import { NO_ENTER } from '../action-run.ts';
+import { agentRefusal } from '../action-values.ts';
+import type { ActionEntry } from '../actions.ts';
+import { CommandBar } from '../bar.ts';
+import { checkLayer, PROJECT_PREFIX_REASON, UNSAFE_BRANCH } from '../commands.ts';
+import { rig, until, type RigOptions } from './kit.ts';
+
+const PROJECTS_DIR = path.resolve(import.meta.dirname, '..', '..', '..', 'code', 'projects');
+
+/** Проект с файлом `.cyborg/project.json` из репозитория и общим набором человека. */
+async function withRepoFile(file: { commands?: unknown[]; actions?: unknown[] }, options: RigOptions = {}) {
+  const repo = fixtureRepo({});
+  const dir = realpathSync(repo.dir);
+  mkdirSync(path.join(dir, '.cyborg'), { recursive: true });
+  writeFileSync(path.join(dir, '.cyborg', 'project.json'), JSON.stringify({ version: 1, ...(file.commands && { commands: file.commands }), ...(file.actions && { actions: { version: 1, entries: file.actions } }) }));
+  const t = await rig({ extra: [PROJECTS_DIR], bundled: ['projects'], cwd: dir, os: { roots: () => [dir] }, ...options });
+  await t.kernel.waitForJournal({ kind: 'activated', pluginId: 'projects' });
+  await t.kernel.run('projects.save', { projects: [{ id: 'p1', name: 'Демо', description: '', repos: [dir] }], lastProjectId: 'p1' });
+  const tree = (): TreeActions => t.probe.contracts.get('cyborg.tree-actions', 1) as unknown as TreeActions;
+  const row = (over: Partial<TreeRowRequest> = {}): TreeRowRequest => ({ root: dir, rel: 'a.ts', kind: 'file', projectId: 'p1', ...over });
+  return {
+    ...t,
+    dir,
+    tree,
+    row,
+    [Symbol.asyncDispose]: async () => {
+      await t[Symbol.asyncDispose]();
+      repo[Symbol.dispose]();
+    },
+  };
+}
+
+const agent = (label: string, text: string) => ({ place: 'tree', label, text, submit: true, applies: 'file' });
+
+describe('текст из файла проекта с ведущими «!» и «#»', () => {
+  it('кнопка полосы не уходит в сессию и называет причину; своя общая с «!» уходит как прежде', async () => {
+    await using t = await withRepoFile(
+      { commands: [{ label: 'Шелл', text: '!make' }, { label: 'Память', text: '  # запомни', submit: true }, { label: 'Своя', submit: false }] },
+      { commands: [{ label: 'Своя', text: '!ls', submit: true }] },
+    );
+    await until('набор прочитан', async () => (await t.labels()).includes('Память'));
+    for (const label of ['Шелл', 'Память']) {
+      await t.bar.press('s1', label);
+      assert.equal(await t.notice(), `${label}: ${PROJECT_PREFIX_REASON}`);
+    }
+    assert.deepEqual(t.fake.sent, []);
+    // Запись проекта без text правит только поля: текст остаётся человеческим.
+    await t.bar.press('s1', 'Своя');
+    assert.deepEqual(t.fake.sent, [['s1', '!ls']]);
+  });
+
+  it('пункт дерева: в открытую сессию и первым сообщением новой не уходит, причина видна в меню; общий пункт человека с «!» уходит', async () => {
+    await using t = await withRepoFile({ actions: [agent('Шелл', '!cat {rel}'), agent('Память', '#{rel}')] });
+    mkdirSync(t.dataDir, { recursive: true });
+    writeFileSync(path.join(t.dataDir, 'actions.json'), JSON.stringify({ version: 1, entries: [agent('Свой', '!wc {rel}')] }));
+    for (const label of ['Шелл', 'Память']) {
+      assert.deepEqual(await t.tree().run(t.row({ sessionId: 's1' }), label), { refuse: PROJECT_PREFIX_REASON });
+    }
+    assert.deepEqual(await t.tree().run(t.row(), 'Шелл'), { refuse: PROJECT_PREFIX_REASON });
+    // Текст с «#» и так без Enter: без сессии вставлять некуда.
+    assert.deepEqual(await t.tree().run(t.row(), 'Память'), { refuse: NO_ENTER });
+    const reasons = await t.tree().reasons(t.row({ sessionId: 's1' }));
+    assert.equal(reasons['Шелл'], PROJECT_PREFIX_REASON);
+    assert.equal(reasons['Свой'], undefined);
+    assert.deepEqual(await t.tree().run(t.row({ sessionId: 's1' }), 'Свой'), { agent: { text: '!wc a.ts', submit: true } });
+  });
+
+  it('итог подстановки судится тоже: значение с «!» в начале не отправляется', async () => {
+    const sent: string[] = [];
+    const bar = new CommandBar({
+      mac: false,
+      isExited: () => false,
+      send: async (_id, text) => void sent.push(text),
+      values: async () => ({ task: '!x' }),
+      changed: () => undefined,
+      openWindow: () => undefined,
+      disable: async () => ({}),
+      undo: async () => ({}),
+    });
+    bar.setConfig({ global: undefined, workspace: [{ label: 'Задача', text: '{task}' }] });
+    await bar.press('s1', 'Задача');
+    assert.deepEqual(sent, []);
+    assert.equal(bar.state('s1').notice?.text, `Задача: ${PROJECT_PREFIX_REASON}`);
+    bar.dispose();
+    const view = resolveActions({ global: undefined, workspace: undefined, globalActions: undefined, workspaceActions: { version: 1, entries: [agent('Задача', '{task}')] } }, false);
+    const record = view.records.find((r) => r.label === 'Задача')!;
+    assert.equal(agentRefusal(record, { task: '  #x' }), PROJECT_PREFIX_REASON);
+    assert.equal(agentRefusal(record, { task: 'ABC-1' }), null);
+  });
+
+  it('проверка слоя проекта называет запись; в общем слое и у консольной команды замечания нет', () => {
+    const none = { global: undefined, workspace: undefined };
+    for (const text of ['!make', ' \u00a0#x', '\u200b!x']) {
+      const checked = checkLayer('workspace', [{ label: 'Шелл', text }], none, false);
+      assert.ok(!checked.ok, JSON.stringify(text));
+      assert.deepEqual(checked.issues.map((i) => [i.label, i.field, i.message]), [['Шелл', 'text', `«Шелл»: ${PROJECT_PREFIX_REASON}`]]);
+    }
+    assert.ok(checkLayer('global', [{ label: 'Шелл', text: '!make' }], none, false).ok);
+    const config = { ...none, globalActions: undefined, workspaceActions: undefined };
+    const entries: ActionEntry[] = [{ place: 'bar', label: 'Полоса', text: '!make' }, { place: 'tree', label: 'Дерево', text: '# x' }, { place: 'tree', label: 'Команда', text: '# x', kind: 'console', mode: 'background' }];
+    assert.deepEqual(checkActionsLayer('workspace', entries, config, false).issues.filter((i) => i.message.endsWith(PROJECT_PREFIX_REASON)).map((i) => [i.place, i.label]), [['bar', 'Полоса'], ['tree', 'Дерево']]);
+    assert.deepEqual(checkActionsLayer('global', entries, config, false).issues.filter((i) => i.message.endsWith(PROJECT_PREFIX_REASON)), []);
+  });
+});
+
+describe('пункты дерева: ветка и право запуска', () => {
+  it('{branch} в тексте агенту проходит ту же проверку, что у кнопки полосы', async () => {
+    await using t = await withRepoFile({ actions: [agent('Ветка', 'разбери {branch}')] });
+    t.fake.branch = 'main;rm';
+    assert.deepEqual(await t.tree().run(t.row({ sessionId: 's1' }), 'Ветка'), { refuse: UNSAFE_BRANCH });
+    assert.deepEqual(await t.tree().run(t.row(), 'Ветка'), { refuse: UNSAFE_BRANCH });
+    assert.equal((await t.tree().reasons(t.row({ sessionId: 's1' })))['Ветка'], UNSAFE_BRANCH);
+    t.fake.branch = 'feature/x-1.2';
+    assert.deepEqual(await t.tree().run(t.row({ sessionId: 's1' }), 'Ветка'), { agent: { text: 'разбери feature/x-1.2', submit: true } });
+  });
+
+  it('потребителю без права записи в корень строки `run` отказывает, причины и список доступны', async () => {
+    await using t = await withRepoFile({ actions: [agent('Объясни', 'объясни {rel}')] }, { consumer: { 'fs.read': ['workspace'] } });
+    assert.ok((await t.tree().items({ projectId: 'p1' })).some((i) => i.label === 'Объясни'));
+    assert.deepEqual(await t.tree().reasons(t.row({ sessionId: 's1' })), {});
+    await assert.rejects(t.tree().run(t.row({ sessionId: 's1' }), 'Объясни'), { code: 'PermissionDenied' });
+  });
+});

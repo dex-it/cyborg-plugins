@@ -107,11 +107,13 @@ describe('Кнопки: инструменты сессии', () => {
     assert.deepEqual(r.files.ws, [{ label: 'Компакт', text: '/compact' }]);
   });
 
-  it('фильтры инструментов строже предложений: «#» у полосы без Enter, у кнопки запуска - отказ', async () => {
+  it('фильтры инструментов строже предложений: «#» у полосы общего набора без Enter, в проекте и у кнопки запуска - отказ', async () => {
     const r = rig();
-    const said = await r.service.add('s1', { label: 'Память', text: '# запомни', submit: true });
+    const said = await r.service.add('s1', { label: 'Память', text: '# запомни', submit: true, layer: 'all' });
     assert.match(said, /«#»/);
-    assert.deepEqual(r.files.ws, [{ label: 'Память', text: '# запомни' }]);
+    assert.deepEqual(r.files.global, [{ label: 'Память', text: '# запомни' }]);
+    await rejects(r.service.add('s1', { label: 'Проектная', text: '# запомни' }), /из файла проекта/);
+    assert.equal(r.files.ws, undefined);
     await rejects(r.service.add('s1', { place: 'mr', label: 'Решётка', text: '#x {mr_url}', layer: 'all' }), /«#»/);
     await rejects(r.service.add('s1', { place: 'mr', label: 'Шелл', text: '!x {mr_url}', layer: 'all' }), /«!»/);
   });

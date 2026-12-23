@@ -10,7 +10,7 @@ import type { FileLayer } from '../commands.ts';
 import { ButtonsService } from '../service.ts';
 import { layerRig } from './layer-rig.ts';
 import { nodeFs } from './node-fs.ts';
-import { actionCtx, buttonsView, GROUP_TITLES, setActionFields, type ButtonRow, type ButtonsState } from '../buttons.ts';
+import { actionCtx, approvalTexts, buttonsView, GROUP_TITLES, setActionFields, type ButtonRow, type ButtonsState } from '../buttons.ts';
 import {
   actionFormFields,
   actionMarks,
@@ -23,6 +23,7 @@ import {
   moveActionRow,
   NOT_APPROVED_MARK,
   NOT_APPROVED_REPO_MARK,
+  NOT_APPROVED_SAVED_MARK,
   saveOutcome,
   saveRequest,
   unapprovedToSave,
@@ -70,19 +71,30 @@ const rowOf = (rows: ButtonRow[], place: string, label: string): ButtonRow => {
 const LINT = { place: 'tree', label: 'Линт', kind: 'console', mode: 'terminal', text: 'eslint {path}', applies: 'file' } as const;
 
 describe('окно «Кнопки»: одобрение консольных команд', () => {
-  it('ST-22006 AC-9: неодобренная команда от сессии в общем слое помечена, перед «Сохранить» названо число; после сохранения пометка снята, команда одобрена', async () => {
+  it('ST-22006 AC-9, защита: команда от сессии в общем слое без изменения не одобряется; изменённая в окне названа числом и после «Сохранить» одобрена', async () => {
     const r = await rig();
     assert.match(await r.service.add('s1', { ...LINT, layer: 'all' }), /не одобрена/);
     const before = await r.open('global');
     const row = rowOf(before.rows, 'tree', 'Линт');
-    assert.ok(actionMarks(row, before.approved, false).includes(NOT_APPROVED_MARK));
-    assert.deepEqual(unapprovedToSave(before.state, 'global', before.approved), ['eslint {path}']);
+    const disk = new Set(approvalTexts(before.state, 'global'));
+    assert.ok(actionMarks(row, before.approved, false, new Set(), disk).includes(NOT_APPROVED_SAVED_MARK));
+    assert.deepEqual(unapprovedToSave(before.state, 'global', before.approved, disk), []);
+    assert.deepEqual(await r.service.save(saveRequest(before.state, 'global', before.base)), {});
+    assert.equal(await r.approvals.has('eslint {path}'), false);
+    const opened = await r.open('global');
+    const edited = setActionFields(actionCtx(opened.state, 'global'), 'tree', 'Линт', { text: 'eslint --fix {path}', kind: 'console', mode: 'terminal' });
+    assert.ok(edited.ok);
+    const files = writeActionEntries(opened.state, 'global', edited.entries);
+    assert.ok(!('error' in files));
+    const state = { ...opened.state, actions: { global: files.actions, workspace: opened.state.actions?.workspace } };
+    assert.ok(actionMarks(rowOf(buttonsView(state, 'global').groups.flatMap((g) => g.rows), 'tree', 'Линт'), opened.approved, false, new Set(), disk).includes(NOT_APPROVED_MARK));
+    assert.deepEqual(unapprovedToSave(state, 'global', opened.approved, disk), ['eslint --fix {path}']);
     assert.equal(approveCountText(1), 'Сохранение одобрит неодобренных команд: 1');
-    const reply = await r.service.save(saveRequest(before.state, 'global', before.base));
+    const reply = await r.service.save(saveRequest(state, 'global', opened.base));
     assert.deepEqual(reply, {});
     assert.equal(saveOutcome(reply).close, true);
     const afterSave = await r.open('global');
-    assert.equal(await r.approvals.has('eslint {path}'), true);
+    assert.equal(await r.approvals.has('eslint --fix {path}'), true);
     assert.equal(actionMarks(rowOf(afterSave.rows, 'tree', 'Линт'), afterSave.approved, false).includes(NOT_APPROVED_MARK), false);
     assert.equal(unapprovedToSave(afterSave.state, 'global', afterSave.approved).length, 0);
     assert.equal(approveCountText(0), '');
@@ -141,9 +153,9 @@ describe('окно «Кнопки»: одобрение консольных к�
 
   it('цель п.7.15: «Сохранить» прошло, а одобрение не записалось - сообщение в окне, окно не закрывается, пометка «не одобрена» остаётся', async () => {
     const r = await rig({ approvalsFile: (u) => (fs.writeFileSync(path.join(u, 'blocker'), ''), path.join(u, 'blocker', 'action-approvals.json')) });
-    r.writeOwn('global', [LINT]);
     const o = await r.open('global');
-    const reply = await r.service.save(saveRequest(o.state, 'global', o.base));
+    const state = { ...o.state, actions: { global: { version: 1, entries: [LINT] }, workspace: o.state.actions?.workspace } };
+    const reply = await r.service.save(saveRequest(state, 'global', o.base));
     assert.equal(reply.approvalsFailed, true);
     const outcome = saveOutcome(reply);
     assert.equal(outcome.close, false);
