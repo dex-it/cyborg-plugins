@@ -133,13 +133,15 @@ describe('git: onChange', () => {
       const wt = path.join(base, 'wt');
       main.git('worktree', 'add', '-q', '-b', 'wt', wt);
       writeFileSync(path.join(wt, 'n.txt'), 'n\n');
-      await using t = await rig({ repos: [main.dir], probePermissions: { 'fs.read': ['workspace', 'workspace.worktrees'] } });
+      await using t = await rig({ repos: [main.dir], probePermissions: { 'fs.read': ['workspace', 'workspace.worktrees'], 'fs.write': ['workspace'] } });
       assert.equal(await t.git.root(wt), wt);
       assert.equal(await t.git.branch(wt), 'wt');
       assert.deepEqual((await t.git.status(wt))?.changes.map((c) => `${c.index}${c.worktree} ${c.path}`), ['?? n.txt']);
-      // Ветки и их смена - только у репозиториев проекта: worktree меняет сама сессия.
-      await assert.rejects(t.git.switch(wt, 'main'), /Некорректные аргументы git\.switch/);
       t.clean();
+      // Ветки и их смена - только у репозиториев проекта: worktree меняет сама сессия. Права записи на workspace мало: в worktree вне него
+      // записи нет, и ядро отказывает раньше плагина (отказ остаётся в журнале, поэтому clean() - до него).
+      await assert.rejects(t.git.switch(wt, 'main'), { code: 'PermissionDenied' });
+      assert.equal(await t.git.branch(wt), 'wt');
     } finally {
       rmSync(base, { recursive: true, force: true });
     }
