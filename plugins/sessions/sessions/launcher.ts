@@ -1,7 +1,7 @@
 import type { Agent, AgentEvent, AgentFacts, AgentToolsEndpoint, DocumentInfo, LaunchSpec, OsPty, PluginContext, Provider, PtyHandle, Remote } from '@cyborg-harness/contracts';
 import { validateCreateInput, type CreateInput } from './args.ts';
 import { describe, sessionChange } from './events.ts';
-import { assertNoPrelaunch, PRELAUNCH_AGENT, withPrelaunch } from './prelaunch.ts';
+import { assertNoPrelaunch, PRELAUNCH_AGENT, PRELAUNCH_GONE, PRELAUNCH_PROVIDER, withPrelaunch } from './prelaunch.ts';
 import { collectFragments } from './prompt.ts';
 import type { Registry, Tab } from './registry.ts';
 import type { Lineage } from './delegation.ts';
@@ -205,16 +205,39 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     return (named as { readonly id: string }[]).some((h) => h.id === id);
   }
 
-  const prelaunch = () => ctx.contracts.get('cyborg.prelaunch', 1);
+  let prelaunchSeen = false;
+  /** Согласие запускать без команды действует, пока поставщика нет: при перезапуске сессии вопрос не повторяется после остановки процесса. */
+  let withoutPrelaunch = false;
+  // `consumes` с отбором по плагину, а не `optional`: тот связал бы с любым поставщиком, когда `managed-env` выключен.
+  function prelaunch() {
+    const impl = ctx.contracts.all('cyborg.prelaunch', 1).find((p) => p.pluginId === PRELAUNCH_PROVIDER)?.impl;
+    if (impl) {
+      prelaunchSeen = true;
+      withoutPrelaunch = false;
+    }
+    return impl;
+  }
+  // На старте ядро поднимает владельца слоя окружения раньше остальных: пропажу поставщика после этого видно здесь.
+  ctx.subscriptions.add(ctx.contracts.onChange('cyborg.prelaunch', () => void prelaunch()));
+  prelaunch();
+
   async function confirmPrelaunch(agent: string, projectId: string): Promise<void> {
-    if (agent === PRELAUNCH_AGENT) await prelaunch()?.ready(projectId);
+    if (agent !== PRELAUNCH_AGENT) return;
+    const provider = prelaunch();
+    if (provider) return provider.ready(projectId);
+    if (!prelaunchSeen || withoutPrelaunch) return;
+    if ((await ctx.dialogs.show(PRELAUNCH_GONE)) !== 'skip') throw new Error('Запуск отменён: команда перед запуском недоступна, плагин «Окружение» не работает');
+    withoutPrelaunch = true;
   }
 
   /** Запуск с командой проекта; подтверждение сверяется заново: пока шли вопрос и подготовка, репозитории и команда могли смениться. */
   async function gated(agent: string, projectId: string, spec: LaunchSpec): Promise<LaunchSpec> {
     assertNoPrelaunch(spec);
     if (agent !== PRELAUNCH_AGENT) return spec;
-    const command = await prelaunch()?.command(projectId, spec.cwd);
+    const provider = prelaunch();
+    // Пропал между вопросом и запуском - отказ, а не запуск без команды.
+    if (!provider && prelaunchSeen && !withoutPrelaunch) throw new Error('Запуск отменён: плагин «Окружение» перестал отвечать, команда перед запуском не получена');
+    const command = await provider?.command(projectId, spec.cwd);
     return command ? withPrelaunch(spec, command) : spec;
   }
 

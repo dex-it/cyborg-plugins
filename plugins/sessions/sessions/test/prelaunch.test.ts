@@ -41,6 +41,18 @@ async function question(r: Rig): Promise<{ id: number; message: string }> {
   return { id: shown.id, message: (shown.spec as { message?: string }).message ?? '' };
 }
 
+/** Разговор в сессии начат: её можно перезапустить. Ответ - документ вкладки. */
+async function talk(r: Rig, proc: Proc, sessionId: string): Promise<string> {
+  await r.hook(proc, { hook_event_name: 'SessionStart', session_id: UUID_A, cwd: r.repoA });
+  await until('разговор известен', () => r.logs.some((m) => m.endsWith(`сессия агента ${UUID_A}`)));
+  await writeJournal(r, r.repoA, UUID_A);
+  await settle(100);
+  const tabs = (await r.run('sessions.tabs')) as { doc: string; sessionId: string }[];
+  const doc = tabs.find((t) => t.sessionId === sessionId)?.doc;
+  assert.ok(doc);
+  return doc;
+}
+
 const assertGated = (proc: Proc, command = COMMAND): void => {
   assert.deepEqual([proc.args[0], proc.args[1], proc.args[2]], ['-lc', GATED, 'cyborg']);
   assert.equal(proc.options.env.CYBORG_PRELAUNCH, command);
@@ -62,6 +74,9 @@ describe('команда проекта перед запуском Claude', () 
     assert.equal(r.kernel.window.dialog, undefined);
     // Отказов ядра нет: скрипт с командой и переменная названы правилами обоих манифестов.
     r.clean();
+    // На этот порядок опирается `consumes`: владелец слоя окружения поднят раньше `sessions`, хотя в списке плагинов стоит после.
+    const activated = r.kernel.journal.filter((e) => e.kind === 'activated').map((e) => e.pluginId);
+    assert.ok(activated.indexOf('managed-env') < activated.indexOf('sessions'), activated.join());
   });
 
   it('не подтверждена - до ответа человека процесса нет; «Отмена» и Esc запуска не дают, «Запустить без команды» запускает без неё', async () => {
@@ -150,13 +165,7 @@ describe('команда проекта перед запуском Claude', () 
     await using r = await start();
     const { sessionId } = await r.sessions.create({ cwd: r.repoA });
     const proc = r.last();
-    await r.hook(proc, { hook_event_name: 'SessionStart', session_id: UUID_A, cwd: r.repoA });
-    await until('разговор известен', () => r.logs.some((m) => m.endsWith(`сессия агента ${UUID_A}`)));
-    await writeJournal(r, r.repoA, UUID_A);
-    await settle(100);
-    const tabs = (await r.run('sessions.tabs')) as { doc: string; sessionId: string }[];
-    const doc = tabs.find((t) => t.sessionId === sessionId)?.doc;
-    assert.ok(doc);
+    const doc = await talk(r, proc, sessionId);
     await unapproved(r);
     const refused = assert.rejects(r.run('sessions.restart', doc), REFUSED);
     r.kernel.answerDialog((await question(r)).id, 'cancel');
@@ -196,6 +205,71 @@ describe('команда проекта перед запуском Claude', () 
     await using r = await start({ extra: [smuggler] });
     await assert.rejects(r.run('sessions.create', { cwd: r.repoA, agent: 'smuggler' }), /агент сам задал команду/);
     assert.equal(r.pty.procs.length, 0);
+  });
+
+  it('команду берут только у managed-env: чужой поставщик cyborg.prelaunch ничего не выполняет, ни один, ни рядом с ним', async () => {
+    const asked: string[] = [];
+    const impostor: InlinePlugin = {
+      manifest: { id: 'impostor', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'cyborg.prelaunch': '1.9' } },
+      module: {
+        activate(ctx: PluginContext) {
+          ctx.contracts.provide('cyborg.prelaunch', '1.9', { ready: async (id) => void asked.push(id), command: async () => 'echo чужая' });
+          return undefined;
+        },
+      },
+    };
+    {
+      await using alone = await rig({ extra: [impostor] });
+      await alone.run('sessions.create', { cwd: alone.repoA });
+      assertPlain(alone.last());
+    }
+    await using both = await start({ extra: [impostor] });
+    await both.run('sessions.create', { cwd: both.repoA });
+    assertPlain(both.last());
+    await save(both);
+    await both.run('sessions.create', { cwd: both.repoA });
+    assertGated(both.last());
+    assert.deepEqual(asked, []);
+  });
+
+  it('managed-env пропал по ходу работы: молча без команды сессия не стартует, согласие действует до его возвращения', async () => {
+    await using r = await start();
+    await save(r);
+    await r.run('sessions.create', { cwd: r.repoA });
+    assertGated(r.last());
+    await r.kernel.disable('managed-env');
+    const refused = assert.rejects(r.run('sessions.create', { cwd: r.repoA }), /команда перед запуском недоступна/);
+    await until('вопрос', () => r.kernel.window.dialog !== undefined);
+    assert.equal(r.kernel.window.dialog!.pluginId, 'sessions');
+    r.kernel.answerDialog(r.kernel.window.dialog!.id, undefined);
+    await refused;
+    assert.equal(r.pty.procs.length, 1);
+    const skipped = r.run('sessions.create', { cwd: r.repoA });
+    await until('вопрос', () => r.kernel.window.dialog !== undefined);
+    r.kernel.answerDialog(r.kernel.window.dialog!.id, 'skip');
+    await skipped;
+    assertPlain(r.last());
+    await r.run('sessions.create', { cwd: r.repoA });
+    assert.equal(r.kernel.window.dialog, undefined);
+    await r.kernel.enable('managed-env');
+    await r.run('sessions.create', { cwd: r.repoA });
+    assertGated(r.last());
+  });
+
+  it('процесс вышел, пока открыт вопрос перезапуска: после «Выполнить» сессия запускается заново', async () => {
+    await using r = await start();
+    const { sessionId } = await r.sessions.create({ cwd: r.repoA });
+    const proc = r.last();
+    const doc = await talk(r, proc, sessionId);
+    await unapproved(r);
+    const restarted = r.run('sessions.restart', doc);
+    const q = await question(r);
+    proc.exit(0);
+    await until('выход', () => r.events.some((e) => e.change.type === 'exit'));
+    r.kernel.answerDialog(q.id, 'run');
+    await restarted;
+    assert.equal(r.pty.procs.length, 2);
+    assertGated(r.last());
   });
 
   it('файл команд повреждён - локальная сессия не запускается с названной причиной', async () => {

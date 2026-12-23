@@ -79,7 +79,7 @@ export function createEnvRestart(ctx: PluginContext, registry: Registry, delegat
   /** Локальная продолжается `--resume` в своей вкладке (проект, каталоги и открывшая - из документа), удалённая засыпает на хосте и просыпается при запуске. */
   async function restart(launcher: Launcher, doc: string): Promise<Opened> {
     const tab = registry.byDoc(doc);
-    const handle = tab?.handle;
+    let handle = tab?.handle;
     if (!tab || !handle) throw new Error('Сессия уже завершена');
     if (restarting.has(doc)) throw new Error('Сессия уже перезапускается');
     const remote = tab.agent === REMOTE_AGENT;
@@ -91,6 +91,12 @@ export function createEnvRestart(ctx: PluginContext, registry: Registry, delegat
       if (typeof resumeId !== 'string') throw new Error('Сессию нельзя перезапустить: разговор в ней ещё не начат');
       // Вопрос о команде перед запуском - до остановки процесса: отказ не должен оставить вкладку без сессии.
       if (tab.project !== undefined) await launcher.confirmPrelaunch(tab.agent, tab.project);
+      // Пока шёл вопрос, вкладку могли закрыть, а процесс - выйти сам.
+      const now = registry.byDoc(doc);
+      if (!now) throw new Error('Вкладка уже закрыта');
+      if (!now.handle) return await launcher.restore(doc);
+      if (now.sessionId !== tab.sessionId) throw new Error('Сессия уже перезапущена');
+      handle = now.handle;
       const exit = exitOf(tab.sessionId);
       const opener = delegate.hush(tab.sessionId);
       try {

@@ -22,7 +22,7 @@ async function inheritedEnv(run: Run): Promise<Record<string, string>> {
  * Команда проекта перед запуском Claude: `cyborg.prelaunch` для `sessions` и команды блока окна. Подтверждают команду только человек в окне
  * (`managed-env.prelaunch-*` чужим плагинам не открыты) и кнопка вопроса ядра; членов контракта для этого нет.
  */
-function prelaunch(ctx: PluginContext, run: Run, shell: string): { commit(): Promise<void> } {
+function prelaunch(ctx: PluginContext, run: Run, shell: () => string): { commit(): Promise<void> } {
   // Раздел воркспейса: ядро держит его по пути файла воркспейса. Приложение без `state` - подтверждения живут до его закрытия.
   const state: ApprovalState = {
     get: () => ctx.state?.get() ?? {},
@@ -64,7 +64,7 @@ function prelaunch(ctx: PluginContext, run: Run, shell: string): { commit(): Pro
   const reg = (name: string, handler: (...args: unknown[]) => unknown): void => void ctx.subscriptions.add(ctx.commands.register(`managed-env.prelaunch-${name}`, handler));
   reg('view', async () => {
     const selected = (await projectsOf()?.selected()) ?? null;
-    const view = { project: selected && { id: selected.id, name: selected.name }, command: '', direnv: direnvCommand(shell) };
+    const view = { project: selected && { id: selected.id, name: selected.name }, command: '', direnv: direnvCommand(shell()) };
     if (!selected) return view;
     try {
       return { ...view, command: await store.of(selected.id) };
@@ -98,7 +98,10 @@ const plugin: PluginModule = {
     if (!processes) throw new Error('нет права process: проверьте манифест');
     if (!layer) throw new Error('нужно ядро с ctx.os.envLayer (контракты 1.0.0-rc.11 и новее)');
     const run = processes.run.bind(processes);
-    const inherited = await inheritedEnv(run);
+    let inherited: Record<string, string> = {};
+    // До первого `await`: запуск, пришедший, пока плагин поднимается, уже видит контракт и не уходит без команды.
+    const commands = prelaunch(ctx, run, () => inherited.SHELL || '/bin/bash');
+    inherited = await inheritedEnv(run);
 
     // Пока слой не отдан, программы других плагинов ждут: первый раз он уходит после стартового вычисления.
     let started = false;
@@ -157,7 +160,6 @@ const plugin: PluginModule = {
       },
     };
     ctx.subscriptions.add(ctx.contracts.provide('cyborg.env', '1.0', provided));
-    const commands = prelaunch(ctx, run, inherited.SHELL || '/bin/bash');
 
     const reg = (name: string, handler: (...args: unknown[]) => unknown): void => void ctx.subscriptions.add(ctx.commands.register(`managed-env.${name}`, handler));
     reg('open', async () => {

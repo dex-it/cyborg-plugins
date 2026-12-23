@@ -1,10 +1,23 @@
 // Команда проекта перед запуском claude (FR-21018, PRELAUNCH_GATE из src/main/claude-args.ts ai-cyborg). Что выполнять и где это подтверждено, решает
 // поставщик `cyborg.prelaunch` (плагин managed-env); здесь - только запуск: команда идёт оболочке входа переменной и встаёт перед проверкой входа.
-import type { LaunchSpec } from '@cyborg-harness/contracts';
+import type { AskDialog, LaunchSpec } from '@cyborg-harness/contracts';
 
 /** Команда проекта - только локальным сессиям этого агента: на хосте SSH и в простом терминале она не выполняется. */
 export const PRELAUNCH_AGENT = 'agent-claude-code';
 export const PRELAUNCH_ENV = 'CYBORG_PRELAUNCH';
+/** Команду берут только у этого плагина: она выполняется оболочкой, а контракт с тем же именем может отдать кто угодно. */
+export const PRELAUNCH_PROVIDER = 'managed-env';
+
+/** Поставщик был и пропал (хост перезапускается, плагин выключен): молча без команды сессия не стартует. */
+export const PRELAUNCH_GONE: AskDialog = {
+  kind: 'ask',
+  title: 'Запустить без команды перед запуском?',
+  message: 'Плагин «Окружение» сейчас не работает, поэтому команда проекта перед запуском Claude, если она задана, не выполнится. Её переменных у сессии не будет.',
+  buttons: [
+    { id: 'cancel', label: 'Отмена' },
+    { id: 'skip', label: 'Запустить без команды' },
+  ],
+};
 
 /** Функция, а не голый eval: аргументы claude иначе достались бы команде как её собственные (их разбирает `. nvm.sh`). */
 export const PRELAUNCH_GATE = [

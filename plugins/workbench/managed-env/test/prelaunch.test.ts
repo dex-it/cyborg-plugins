@@ -7,6 +7,7 @@ import { describe, it, type TestContext } from 'node:test';
 import type { PluginContext } from '@cyborg-harness/contracts';
 import type { ProjectPrelaunch, Projects } from '@cyborg-plugins/contracts';
 import { memoryStore, startKernel, type InlinePlugin } from '@cyborg-harness/testing';
+import plugin from '../index.ts';
 import { direnvCommand, PRELAUNCH_FILE, prelaunchDialog, PrelaunchGate, PrelaunchStore, type ApprovalState, type PrelaunchAnswer, type PrelaunchPlace } from '../prelaunch.ts';
 import { fileStorage } from '../storage.ts';
 import { kernel, sleep, tempDir, until } from './rig.ts';
@@ -251,6 +252,15 @@ describe('подтверждение команды для места запус
     assert.match(q.message ?? '', /\/r\/9\n {2}и ещё 2\n/);
     assert.match(prelaunchDialog('я'.repeat(5000), { name: 'П', repos: [] }).message ?? '', /показана не вся/);
   });
+
+  it('путь репозитория не режется посередине; не вошедшие в предел диалога считаются, предупреждение остаётся', () => {
+    const long = `/r/${'a'.repeat(300)}/чужой`;
+    assert.ok(prelaunchDialog('x', { name: 'П', repos: [long] }).message?.includes(`  ${long}\n`));
+    const many = prelaunchDialog('я'.repeat(5000), { name: 'П', repos: Array.from({ length: 10 }, (_, i) => `/r/${String(i)}/${'b'.repeat(900)}`) }).message ?? '';
+    assert.ok(many.length <= 4000);
+    assert.match(many, /\n {2}\/r\/0\/b{900}\n/);
+    assert.match(many, /и ещё \d+\n\nКоманда выполнится[\s\S]*не выполняйте её\.$/);
+  });
 });
 
 describe('команда перед запуском в плагине на ядре', () => {
@@ -350,5 +360,21 @@ describe('команда перед запуском в плагине на яд
     await again;
     await sleep(100);
     assert.deepEqual(s.stored(), { p1: 'из поля' });
+  });
+});
+
+describe('команда перед запуском: контракт при активации', () => {
+  it('cyborg.prelaunch отдаётся до первого ожидания: запуск во время подъёма плагина не уходит без команды', () => {
+    const provided: string[] = [];
+    const never = new Promise<never>(() => undefined);
+    const nothing = { dispose: () => undefined };
+    const ctx = {
+      subscriptions: { add: (x: unknown) => x },
+      commands: { register: () => nothing },
+      contracts: { provide: (name: string) => (provided.push(name), nothing), all: () => [] },
+      os: { process: { run: () => never }, envLayer: {}, fs: {}, paths: { data: '/nowhere' } },
+    } as unknown as PluginContext;
+    void plugin.activate(ctx);
+    assert.deepEqual(provided, ['cyborg.prelaunch']);
   });
 });

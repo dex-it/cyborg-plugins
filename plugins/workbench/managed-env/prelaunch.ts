@@ -90,31 +90,34 @@ export interface ApprovalState {
   set(layer: 'workspace', data: Record<string, unknown>): Promise<unknown>;
 }
 
-/** Имя и пути взяты из чужого файла: перенос строки и знаки направления подделали бы текст вопроса. Длинный путь сокращается в середине. */
-const oneLine = (text: string): string => {
-  const flat = text.replace(/[\p{Cc}\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '?');
-  return flat.length > SHOWN_LINE ? `${flat.slice(0, SHOWN_LINE / 2)}…${flat.slice(-SHOWN_LINE / 2)}` : flat;
-};
+/** Имя и пути взяты из чужого файла: перенос строки и знаки направления подделали бы текст вопроса. */
+const oneLine = (text: string): string => text.replace(/[\p{Cc}\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '?');
+const shortName = (name: string): string => (name.length > SHOWN_LINE ? `${name.slice(0, SHOWN_LINE)}…` : name);
 
 /** Вопрос в слое ядра: первой стоит «Отмена» - она с фокусом и она же ответ по Escape. */
 export function prelaunchDialog(command: string, place: PrelaunchPlace): AskDialog {
-  const rest = place.repos.length - SHOWN_REPOS;
+  const head = [
+    'Команда сохранена на этом компьютере, но для этого воркспейса с такими репозиториями ещё не подтверждена.',
+    '',
+    `Команда: ${command.length > SHOWN_COMMAND ? `${command.slice(0, SHOWN_COMMAND)}… (показана не вся)` : command}`,
+    `Проект: ${shortName(oneLine(place.name))}`,
+    'Репозитории:',
+  ];
+  const tail = ['', 'Команда выполнится в каталоге сессии с правами вашего пользователя и может запустить файлы из него. Если воркспейс или репозитории вам незнакомы, не выполняйте её.'];
+  // Путь показывается целиком: обрезанная середина спрятала бы, чем чужой каталог отличается от своего. Не вошедшие в предел ядра считаются.
+  let room = MAX_DIALOG_TEXT - [...head, ...tail].join('\n').length - 40;
+  const shown: string[] = [];
+  for (const repo of place.repos.slice(0, SHOWN_REPOS)) {
+    const line = `  ${oneLine(repo)}`;
+    if (line.length + 1 > room) break;
+    room -= line.length + 1;
+    shown.push(line);
+  }
+  const rest = place.repos.length - shown.length;
   return {
     kind: 'ask',
     title: 'Выполнить команду перед запуском Claude?',
-    message: [
-      'Команда сохранена на этом компьютере, но для этого воркспейса с такими репозиториями ещё не подтверждена.',
-      '',
-      `Команда: ${command.length > SHOWN_COMMAND ? `${command.slice(0, SHOWN_COMMAND)}… (показана не вся)` : command}`,
-      `Проект: ${oneLine(place.name)}`,
-      'Репозитории:',
-      ...place.repos.slice(0, SHOWN_REPOS).map((repo) => `  ${oneLine(repo)}`),
-      ...(rest > 0 ? [`  и ещё ${String(rest)}`] : []),
-      '',
-      'Команда выполнится в каталоге сессии с правами вашего пользователя и может запустить файлы из него. Если воркспейс или репозитории вам незнакомы, не выполняйте её.',
-    ]
-      .join('\n')
-      .slice(0, MAX_DIALOG_TEXT),
+    message: [...head, ...shown, ...(rest > 0 ? [`  и ещё ${String(rest)}`] : []), ...tail].join('\n').slice(0, MAX_DIALOG_TEXT),
     buttons: [
       { id: 'cancel', label: 'Отмена' },
       { id: 'run', label: 'Выполнить' },
