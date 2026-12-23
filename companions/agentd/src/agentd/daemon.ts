@@ -268,7 +268,12 @@ export class Daemon {
     const conn: Conn = { send: (m) => client.send(m), instance: '', open: true };
     this.conns.add(conn);
     return {
-      receive: (msg) => void this.handle(conn, msg).catch((e) => conn.send({ type: 'error', rid: msg.rid, message: String((e as Error)?.message ?? e).slice(0, 500) })),
+      receive: (msg) => {
+        // НОВОЕ: приславшее сообщение соединение живо. У плагина канал управления и терминалы вкладок - разные соединения одного экземпляра,
+        // и `attach` терминала помечал канал, создавший сессию, мёртвым насовсем: после этого `ack` и `attach` по нему не снимали вышедшую сессию.
+        conn.open = true;
+        void this.handle(conn, msg).catch((e) => conn.send({ type: 'error', rid: msg.rid, message: String((e as Error)?.message ?? e).slice(0, 500) }));
+      },
       close: () => {
         conn.open = false;
         this.conns.delete(conn);
