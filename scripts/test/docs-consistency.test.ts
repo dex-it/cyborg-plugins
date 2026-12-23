@@ -48,9 +48,11 @@ describe('документы и данные согласованы', () => {
     // Карта называет строки якоря: добавленное после него (since) растёт хвостовыми задачами.
     const anchored = matrix.rows.filter((r) => r.since === undefined);
     const count = (kind: string): number => anchored.filter((r) => r.kind === kind).length;
+    // Число файлов данных согласуется со словом: 31 файл, 32 файла, 35 файлов.
+    const dataFiles = (n: number): string => `${n % 10 === 1 && n % 100 !== 11 ? 'файл' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'файла' : 'файлов'} данных`;
     const roadmap = read('docs/guide/development/roadmap.md');
     assert.ok(roadmap.includes(`**${anchored.length} строк**`), `в карте нет «${anchored.length} строк»`);
-    for (const [kind, word] of [['requirement', 'требования'], ['channel', 'каналов IPC'], ['event', 'событий окну'], ['dialog', 'диалогов'], ['data', 'файлов данных']] as const) {
+    for (const [kind, word] of [['requirement', 'требования'], ['channel', 'каналов IPC'], ['event', 'событий окну'], ['dialog', 'диалогов'], ['data', dataFiles(count('data'))]] as const) {
       assert.ok(roadmap.includes(`${count(kind)} ${word}`), `в карте не совпало число: ${count(kind)} ${word}`);
     }
   });
