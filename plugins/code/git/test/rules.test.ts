@@ -86,7 +86,7 @@ describe('git: правила process закрепляют запуски', () =
 
   it('выражения ключей конфига закреплены дословно', () => {
     assert.equal(args.FILTER_KEY, '^filter\\..+\\.(clean|process|required)$');
-    assert.equal(args.SWITCH_RISK_KEY, '^(filter\\.|extensions\\.partialclone$|remote\\..*\\.promisor$)');
+    assert.equal(args.SWITCH_RISK_KEY, '^(filter\\.|extensions\\.partialclone$|remote\\..*\\.(promisor|partialclonefilter)$)');
   });
 
   it('чтение репозитория читает только workspace и его связанные worktree; записи вне своих каталогов у плагина нет', () => {
@@ -94,10 +94,10 @@ describe('git: правила process закрепляют запуски', () =
     assert.deepEqual(Object.keys(manifest.permissions).toSorted(), ['fs.read', 'process']);
   });
 
-  it('каналы владельца ai-cyborg заменены членами контракта: каждый член объявлен с guard fs.read на первый аргумент', () => {
+  it('каналы владельца ai-cyborg заменены членами контракта: каждый член объявлен с guard fs.read на первый аргумент, смена ветки - ещё и fs.write', () => {
     assert.deepEqual(CHANNELS, { 'git:root': 'root', 'git:branch': 'branch', 'git:status': 'status', 'git:branches': 'branches', 'git:switch': 'switch', 'git:headContent': 'headContent' });
     const guard = manifest.provides['cyborg.git']?.guard ?? {};
-    for (const member of [...Object.values(CHANNELS), 'remotes', 'files', 'grep', 'changes', 'onChange']) assert.deepEqual(guard[member], { 'fs.read': 0 }, member);
+    for (const member of [...Object.values(CHANNELS), 'remotes', 'files', 'grep', 'changes', 'onChange']) assert.deepEqual(guard[member], member === 'switch' ? { 'fs.read': 0, 'fs.write': 0 } : { 'fs.read': 0 }, member);
   });
 });
 

@@ -1,17 +1,25 @@
 # @cyborg-plugins/contracts
 
-Типы контрактов `cyborg.projects`, `cyborg.project-settings`, `cyborg.editor`, `cyborg.session-bar`, `cyborg.prompts`, `cyborg.pr-lookup`, `cyborg.project-badge`, `cyborg.terminal`, `cyborg.tree-actions`, `cyborg.launch-buttons`, `cyborg.env`, `cyborg.prelaunch` и расширения `cyborg.sessions` 1.2 (`SessionsV12`), `cyborg.git` 1.1 (`GitV11`) и `cyborg.git` 1.2 (`GitV12`). Только типы: `declare module '@cyborg-harness/contracts'` дополняет карту `Contracts`, кода в пакете нет.
+Типы контрактов `cyborg.session-bar`, `cyborg.prompts`, `cyborg.pr-lookup`, `cyborg.project-badge`, `cyborg.terminal`, `cyborg.tree-actions`, `cyborg.launch-buttons`, `cyborg.env`, `cyborg.prelaunch` и расширения `cyborg.sessions` 1.2 (`SessionsV12`), `cyborg.git` 1.1 (`GitV11`) и `cyborg.git` 1.2 (`GitV12`). Только типы: `declare module '@cyborg-harness/contracts'` дополняет карту `Contracts`, кода в пакете нет.
 
 ## Типы временные
 
-В `@cyborg-harness/contracts` этих трёх контрактов пока нет: их описывает каталог контрактов ядра, но в типах они не объявлены (задача ядра [cyborg-harness#256](https://github.com/dex-it/cyborg-harness/issues/256)). Чтобы перенос не ждал другого репозитория, плагины берут объявления отсюда (решение 11 в [решениях по переносу](https://dex-it.github.io/cyborg-plugins/development/decisions/)). Когда #256 выйдет, типы **переезжают в пакет ядра**, а этот пакет удаляется вместе с флагом `--declarations-package` в скриптах репозитория. Набор членов уточнён по коду ai-cyborg и может измениться при переезде: если ядро примет другие имена, правятся плагины репозитория.
+Этих контрактов в типах `@cyborg-harness/contracts` пока нет, и плагины берут объявления отсюда (решение 11 в [решениях по переносу](https://dex-it.github.io/cyborg-plugins/development/decisions/)). По мере появления в ядре типы **переезжают в его пакет**, а этот пакет удаляется вместе с флагом `--declarations-package` в скриптах репозитория.
+
+`cyborg.projects`, `cyborg.project-settings` и `cyborg.editor` ядро объявляет с кандидата rc.17 ([cyborg-harness#256](https://github.com/dex-it/cyborg-harness/issues/256)): их типы отсюда только переэкспортируются, а `ProjectsV11` и `ProjectSettingsV11` - те же интерфейсы с обязательными членами версии 1.1.
+
+Члены `cyborg.sessions` и `cyborg.git` ниже ядро с rc.17 тоже объявляет (необязательными, [#257](https://github.com/dex-it/cyborg-harness/issues/257) и [#258](https://github.com/dex-it/cyborg-harness/issues/258)); свои интерфейсы с обязательными членами здесь пока остаются.
+
+## Члены только для плагинов поставки
+
+Члены, действующие в сессии агента или с данными человека, поставщики помечают `provides.<контракт>.bundledOnly`: плагину не из поставки ядро отвечает `PermissionDenied`. Помечены `create`, `send`, `paste`, `setLabels`, `adoptRemote` у `cyborg.sessions`; `press`, `draft`, `shown` у `cyborg.session-bar`; `run` у `cyborg.tree-actions`; `call` у всех поставщиков `cyborg.agent-tool`; `writeProjectFile` у `cyborg.projects`; `snapshot` у `cyborg.env`. Перечень сверяет `scripts/test/bundled-only.test.ts`.
 
 ## Как подключать
 
 Плагин берёт типы только через `import type`:
 
 ```ts
-import type { ProjectInfo } from '@cyborg-plugins/contracts';
+import type { SessionBar } from '@cyborg-plugins/contracts';
 ```
 
 `cyborg-plugin check`, `build` и `delivery` скрипты репозитория запускают с `--declarations-package @cyborg-plugins/contracts`: значения из этого пакета в код плагина не пускаются.

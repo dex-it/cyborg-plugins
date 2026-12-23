@@ -18,7 +18,7 @@ const sh = (cwd: string, ...args: string[]): string => execFileSync('git', ['-C'
 test('git.switch: пока в репозитории идёт сессия sessions, ветка не меняется; после выхода сессии меняется', async () => {
   let ctx: PluginContext | undefined;
   const consumer: InlinePlugin = {
-    manifest: { id: 'git-consumer', version: '1.0.0', engines: { cyborg: '^1' }, requires: { 'cyborg.git': '^1.1' }, permissions: { 'fs.read': ['workspace'] } },
+    manifest: { id: 'git-consumer', version: '1.0.0', engines: { cyborg: '^1' }, requires: { 'cyborg.git': '^1.1' }, permissions: { 'fs.read': ['workspace'], 'fs.write': ['workspace'] } },
     module: {
       activate(c: PluginContext) {
         ctx = c;

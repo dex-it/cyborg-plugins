@@ -8,7 +8,8 @@ export const ISOLATION_PROMPT =
 
 const plugin: PluginModule = {
   activate(ctx) {
-    ctx.contracts.provide('cyborg.session-prompt', '1.0', { fragment: () => ISOLATION_PROMPT });
+    // `order` меньше умолчания (1000): изоляция идёт первой, до кнопок следующих шагов (порядок ai-cyborg, FR-9001).
+    ctx.contracts.provide('cyborg.session-prompt', '1.1', { fragment: () => ISOLATION_PROMPT, order: 100 });
     return undefined;
   },
 };

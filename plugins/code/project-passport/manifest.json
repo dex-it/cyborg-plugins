@@ -3,7 +3,7 @@
   "id": "project-passport",
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
-  "provides": { "cyborg.project-badge": "1.0", "cyborg.agent-tool": "1.1" },
+  "provides": { "cyborg.project-badge": "1.0", "cyborg.agent-tool": { "version": "1.1", "bundledOnly": ["call"] } },
   "requires": { "cyborg.projects": "^1.1" },
   "optional": { "cyborg.sessions": "^1" },
   "consumes": { "cyborg.agent": "^1" },

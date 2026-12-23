@@ -1,5 +1,5 @@
 // Плагин trackers как целое: проверка состава ядром, права словами, соответствие каналов ai-cyborg командам, канал `trackers:status` на подставных gh и glab,
-// источники по remote репозиториев на настоящем `git`, секрет не попадает в журнал, config, state и окружение программ (NFR-1001).
+// источники по remote репозиториев на настоящем `git`, секрет не попадает в журнал, config и state (NFR-1001).
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -96,14 +96,14 @@ describe('плагин trackers', () => {
 });
 
 describe('NFR-1001: токен трекера не проходит через Cyborg', () => {
-  it('секрет окружения не доходит до gh и glab и не попадает в журнал, config, state, журнал плагина; `auth token` не вызывается', async () => {
+  it('токен GitHub доходит до gh, токен GitLab до glab не идёт, ничего не попадает в журнал, config, state, журнал плагина; `auth token` не вызывается', async () => {
     const SECRET = 'ghp_SECRETSECRETSECRETSECRET0123456789';
     using files = scratch();
     using r = repo({ remote: 'git@github.com:acme/demo.git' });
     // gh и glab записывают своё окружение и аргументы, затем отвечают как подставные из fixtures.
     await using probe = await rig({ tools: { gh: true, glab: true } });
     const real = probe.box.bin;
-    for (const tool of ['gh', 'glab']) files.file(`bin/${tool}`, `#!/bin/sh\nenv >> '${files.dir}/env.log'\necho "$*" >> '${files.dir}/args.log'\nexec '${real}/${tool}' "$@"\n`, 0o755);
+    for (const tool of ['gh', 'glab']) files.file(`bin/${tool}`, `#!/bin/sh\nenv >> '${files.dir}/env-${tool}.log'\necho "$*" >> '${files.dir}/args.log'\nexec '${real}/${tool}' "$@"\n`, 0o755);
     await using t = await rig({
       tools: { gh: true, glab: true },
       env: { PATH: `${files.dir}/bin:${probe.box.env.PATH ?? ''}`, GH_TOKEN: SECRET, GITHUB_TOKEN: SECRET, GITLAB_TOKEN: SECRET, GLAB_TOKEN: SECRET },
@@ -114,9 +114,11 @@ describe('NFR-1001: токен трекера не проходит через C
     await until('программы вызваны', () => files.read('args.log').includes('auth status'));
     const everything = JSON.stringify([t.kernel.journal, [...t.config.docs], [...t.state.docs], t.logs]);
     assert.ok(!everything.includes(SECRET));
-    const env = files.read('env.log');
-    assert.ok(env.includes('NO_COLOR=1') && env.includes('GH_PROMPT_DISABLED=1'));
-    assert.ok(!env.includes(SECRET) && !/TOKEN/.test(env), 'программам идёт только PATH, HOME, локаль и названное в правиле');
+    const [gh, glab] = [files.read('env-gh.log'), files.read('env-glab.log')];
+    for (const env of [gh, glab]) assert.ok(env.includes('NO_COLOR=1') && env.includes('GH_PROMPT_DISABLED=1'));
+    assert.deepEqual([...new Set(gh.match(/^\w*TOKEN\w*/gm))].toSorted(), ['GH_TOKEN', 'GITHUB_TOKEN'], 'gh получает только свои токены');
+    // Адрес сервера у glab правилом не закреплён, а токен из переменной он отдал бы любому хосту.
+    assert.ok(!glab.includes(SECRET) && !/TOKEN/.test(glab), 'glab берёт вход из своей настройки, переменные токенов ему не идут');
     assert.ok(!files.read('args.log').split('\n').some((l) => /(^| )auth token\b|--show-token/.test(l)));
     t.clean();
   });

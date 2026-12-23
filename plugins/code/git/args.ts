@@ -10,8 +10,11 @@ export const SAFE_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '
 
 /** Выражение для `config --get-regexp`: драйверы фильтров, которые исполнил бы `git status`. */
 export const FILTER_KEY = String.raw`^filter\..+\.(clean|process|required)$`;
-/** Ключи, из-за которых смена ветки запустила бы команду из конфига репозитория: фильтры (smudge) и докачка partial clone транспортом из конфига. */
-export const SWITCH_RISK_KEY = String.raw`^(filter\.|extensions\.partialclone$|remote\..*\.promisor$)`;
+/**
+ * Ключи, из-за которых git запустил бы команду из конфига репозитория: фильтры (smudge при смене ветки) и докачка partial clone транспортом из конфига.
+ * Удалённый репозиторий становится источником докачки и по одному `partialclonefilter`, без `promisor`.
+ */
+export const SWITCH_RISK_KEY = String.raw`^(filter\.|extensions\.partialclone$|remote\..*\.(promisor|partialclonefilter)$)`;
 
 const CONFIG = ['config', '--show-scope', '--null', '--name-only', '--get-regexp'] as const;
 
@@ -39,9 +42,10 @@ export const GREP_REPO_ARGS = [...GREP_BASE, '--untracked'] as const;
 export const GREP_PLAIN_ARGS = [...GREP_BASE, '--no-index', '--exclude-standard'] as const;
 /**
  * Изменения рабочего дерева и индекса против HEAD: только строки `+` и `-`, без внешнего diff и textconv. `core.quotePath=false` - пути не в ASCII без escape-последовательностей.
+ * `--relative` - только изменения под каталогом запуска и пути от него: корень поиска бывает подкаталогом репозитория.
  * Драйверы clean-фильтров этой команде перекрываются тем же `GIT_CONFIG_*`, что у `status` (`filters.ts`).
  */
-export const DIFF_ARGS = ['-c', 'core.quotePath=false', 'diff', 'HEAD', '-U0', '--no-ext-diff', '--no-textconv', '--no-color', '--no-prefix', '--no-renames', '--ignore-submodules=all'] as const;
+export const DIFF_ARGS = ['-c', 'core.quotePath=false', 'diff', 'HEAD', '-U0', '--no-ext-diff', '--no-textconv', '--no-color', '--no-prefix', '--no-renames', '--ignore-submodules=all', '--relative'] as const;
 /** Новые файлы без игнорируемых: все их строки поиск по изменениям считает добавленными. */
 export const UNTRACKED_ARGS = ['ls-files', '-z', '--others', '--exclude-standard'] as const;
 /** Флаги `git grep`, которыми запрос или чужой вызов мог бы запустить программу или сменить область поиска. */
