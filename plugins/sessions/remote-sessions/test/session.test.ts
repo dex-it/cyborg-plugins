@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { bundle, CLAUDE_TOKEN, manifest, rig, until } from './kit.ts';
+import { fixtureRepo } from '@cyborg-plugins/fixtures';
+import { bundle, CLAUDE_TOKEN, manifest, rig, until, type Rig } from './kit.ts';
 
 /** Файлы под каталогом, в которых встречается строка. */
 function filesWith(dir: string, needle: string): string[] {
@@ -24,6 +25,21 @@ interface Info {
   cwd: string;
   roots: string[];
   notes: string[];
+  reported?: boolean;
+}
+
+/** Сессия, уснувшая по просьбе человека. Журнал разговора на хосте записан: без него пробуждение начало бы разговор заново. */
+async function asleep(r: Rig, branch: string): Promise<Info> {
+  const info = (await r.call('remote-sessions.create', 'p1', { host: 'dev1', repo: r.repos?.work.dir, branch })) as Info;
+  const events = r.cyborg('sessions', info.sid, 'events.jsonl');
+  await until('claude на хосте записал SessionStart', () => existsSync(events) && readFileSync(events, 'utf8').includes('SessionStart'));
+  const journal = path.join(r.sshHome, '.claude', 'projects', info.cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+  mkdirSync(journal, { recursive: true });
+  writeFileSync(path.join(journal, `${info.sid}.jsonl`), `${JSON.stringify({ type: 'ai-title', aiTitle: 'разговор' })}\n`);
+  await r.call('remote-sessions.sleep', info.resumeId);
+  const meta = r.cyborg('sessions', info.sid, 'meta.json');
+  await until('сессия спит', () => (JSON.parse(readFileSync(meta, 'utf8')) as { state: string }).state === 'asleep' && !existsSync(r.cyborg('sessions', info.sid, 'mcp.json')));
+  return info;
 }
 
 describe('создание и запуск удалённой сессии на подставном хосте с настоящим демоном', () => {
@@ -41,12 +57,23 @@ describe('создание и запуск удалённой сессии на 
     // Клонирование идёт в фоне демона: клон с нужной веткой появляется следом за ответом.
     await until('клон на хосте на ветке feat/x', () => existsSync(path.join(info.cwd, '.git', 'HEAD')) && readFileSync(path.join(info.cwd, '.git', 'HEAD'), 'utf8').includes('feat/x'));
     assert.equal(statSync(r.cyborg('sessions', info.sid)).mode & 0o777, 0o700);
+    assert.equal(spawnSync('git', ['-C', info.cwd, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).stdout.trim(), r.repos.server.dir, 'клон берёт адрес origin локального репозитория');
     const meta = JSON.parse(readFileSync(r.cyborg('sessions', info.sid, 'meta.json'), 'utf8')) as Record<string, unknown>;
     assert.equal(meta.branch, 'feat/x');
     assert.deepEqual(meta.limits, { maxPerHost: 4, taskMs: 4 * 3600_000, idleMs: 30 * 60_000 });
     // Токен Claude, токены gh и glab и токен сессии на диск хоста не пишутся (NFR-17001).
     assert.deepEqual(filesWith(r.cyborg(), CLAUDE_TOKEN), [], 'токен Claude в файлах хоста');
     assert.deepEqual(r.sshLog().filter((c) => c.includes(CLAUDE_TOKEN)), [], 'токен Claude в аргументах ssh');
+  });
+
+  it('адрес origin; без origin и вне репозитория - отказ до хоста', async () => {
+    const work = fixtureRepo();
+    await using r = await rig({ reuseRepos: { work, server: fixtureRepo() } });
+    const create = () => r.call('remote-sessions.create', 'p1', { host: 'dev1', repo: work.dir, branch: 'b' });
+    await assert.rejects(create(), /нет origin/);
+    rmSync(path.join(work.dir, '.git'), { recursive: true, force: true });
+    await assert.rejects(create(), /нет origin/);
+    assert.deepEqual(r.sshLog(), []);
   });
 
   it('аргументы create проверяются: хост не из проекта, чужой репозиторий, ветка с «-», задание из окна не принимается', async () => {
@@ -126,6 +153,7 @@ describe('создание и запуск удалённой сессии на 
     await until('claude на хосте готов', () => first.term.out.includes('fake-claude ready'));
     first.child.stdin.write('привет\n');
     await until('ввод дошёл до claude и вернулся выводом', () => first.term.out.includes('got: [привет]'));
+    assert.match(first.term.out, /got: \[привет\]/, 'вывод claude приходит в терминал своей вкладки');
     // Обрыв связи: ssh убит, как при потере сети; claude на хосте об этом не знает.
     first.child.kill('SIGKILL');
     await first.closed;
@@ -135,6 +163,7 @@ describe('создание и запуск удалённой сессии на 
     await until('прежний вывод из кольца', () => second.term.out.includes('got: [привет]'));
     second.child.stdin.write('снова\n');
     await until('ввод после подхвата', () => second.term.out.includes('got: [снова]'));
+    assert.equal(second.term.out.split('got: [привет]').length, 2, 'прежний вывод показан один раз');
     second.child.stdin.end();
     await second.closed;
   });
@@ -151,8 +180,15 @@ describe('создание и запуск удалённой сессии на 
     // Правка и смена ветки каналом не доступны; путь вне клонов - отказ демона, а не чтение чужого файла.
     await assert.rejects(r.call('remote-sessions.fs', info.resumeId, 'write', info.cwd), /Некорректная/);
     await assert.rejects(r.call('remote-sessions.fs', info.resumeId, 'read', '/etc/passwd'), /вне|не найден|Путь/i);
+    await assert.rejects(r.call('remote-sessions.fs', info.resumeId, 'list', '/etc'), /Путь вне каталогов удалённой сессии/);
     const hits = (await r.call('remote-sessions.search', info.resumeId, 'text', { root: info.cwd, query: 'Фикстура', options: { regex: false, caseSensitive: true, wholeWord: false } })) as { hits: { rel: string; line: number }[] };
     assert.deepEqual(hits.hits.map((h) => [h.rel, h.line]), [['README.md', 1]]);
+    writeFileSync(path.join(info.cwd, 'f.ts'), 'needle\n');
+    const options = { regex: false, caseSensitive: true, wholeWord: false };
+    const reply = (await r.call('remote-sessions.search', info.resumeId, 'text', { root: info.cwd, query: 'needle', options })) as { hits: { rel: string; line: number; range: unknown }[] };
+    assert.deepEqual(reply.hits.map((h) => [h.rel, h.line, h.range]), [['f.ts', 1, { start: 0, end: 6 }]]);
+    // Локальный репозиторий лежит вне клонов сессии: отказывает демон.
+    await assert.rejects(r.call('remote-sessions.search', info.resumeId, 'text', { root: r.repos.work.dir, query: 'x', options }), /вне каталогов/);
   });
 
   it('события: хуки claude на хосте доходят до watch опросом файла сессии; прошлое подхваченной живой сессии не повторяется', async () => {
@@ -175,6 +211,58 @@ describe('создание и запуск удалённой сессии на 
     } finally {
       await sub.dispose();
     }
+  });
+
+  it('«История» отдаёт спящую с хостом; wake поднимает вкладку с --resume в тех же клонах, вывод доходит, строка уходит из «Истории»', async () => {
+    await using r = await rig({ repos: true });
+    assert.ok(r.repos);
+    const cwd = r.repos.work.dir;
+    const info = await asleep(r, 'wk');
+    const list = ((await r.call('remote-sessions.history', 'p1')) as { entries: { id: string; host: string; cwd: string }[] }).entries;
+    assert.equal(list.length, 1);
+    assert.equal(list[0]?.id, info.sid);
+    assert.equal(list[0]?.host, 'dev1');
+    assert.equal(list[0]?.cwd, cwd);
+    const woke = (await r.call('remote-sessions.wake', 'p1', 'dev1', info.sid)) as Info;
+    const launch = () => readFileSync(r.cyborg('sessions', info.sid, 'launch.sh'), 'utf8');
+    await until('claude на хосте запущен снова', () => launch().includes('--resume'));
+    assert.ok(launch().includes(`'--resume' '${info.sid}'`));
+    assert.equal(woke.cwd, info.cwd);
+    assert.equal(woke.reported, false);
+    assert.equal(woke.resumeId, info.sid);
+    const spec = await r.agent.launch({ sessionId: 'tab-wk', cwd, resumeId: woke.resumeId });
+    const child = spawn(spec.program, [...spec.args], { env: { ...r.box.env }, stdio: 'pipe' });
+    const term = { out: '' };
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (d: string) => (term.out += d));
+    const closed = new Promise<void>((resolve) => child.on('close', () => resolve()));
+    child.stdin.write('снова здесь\n');
+    await until('вывод разбуженной доходит до вкладки', () => term.out.includes('got: [снова здесь]'));
+    child.kill('SIGKILL');
+    await closed;
+    assert.deepEqual(((await r.call('remote-sessions.history', 'p1')) as { entries: unknown[] }).entries, []);
+  });
+
+  it('второе пробуждение той же сессии, пока идёт первое, отклоняется и не отнимает у вкладки вывод', async () => {
+    await using r = await rig({ repos: true });
+    const info = await asleep(r, 'wk2');
+    const wake = () => r.call('remote-sessions.wake', 'p1', 'dev1', info.sid);
+    const results = await Promise.allSettled([wake(), wake()]);
+    assert.equal(results.filter((x) => x.status === 'fulfilled').length, 1);
+    const refused = results.filter((x): x is PromiseRejectedResult => x.status === 'rejected');
+    assert.equal(refused.length, 1);
+    // Второй отказывает демон («сессия не спит») либо, если он опоздал и к списку, - служба.
+    assert.match(String(refused[0]?.reason), /не спит|спящая сессия не найдена/);
+    await assert.rejects(wake(), /спящая сессия не найдена/);
+  });
+
+  it('удаление спящей: клоны убраны, грязный клон - текст отказа; запись снята, wake больше не находит; чужой хост - отказ', async () => {
+    await using r = await rig({ repos: true });
+    const info = await asleep(r, 'rm');
+    writeFileSync(path.join(info.cwd, 'work.txt'), 'не закоммичено\n');
+    assert.match((await r.call('remote-sessions.remove-asleep', 'p1', 'dev1', info.sid)) as string, /изменения в рабочем дереве/);
+    assert.deepEqual(((await r.call('remote-sessions.history', 'p1')) as { entries: unknown[] }).entries, []);
+    await assert.rejects(r.call('remote-sessions.wake', 'p1', 'dev1', info.sid), /не найдена/);
   });
 
   it('лимит хоста: пятая живая сессия отвергается демоном с числом 4; закрытие одной освобождает место', async () => {

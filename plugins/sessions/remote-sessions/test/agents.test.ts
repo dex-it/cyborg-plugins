@@ -73,11 +73,19 @@ describe('удалённые агенты по MCP: spawn_agent, report_done, se
     const agent = await spawnRemote(r, boss, 'sp2');
     const answer = await agent.mcp.tool('report_done', { status: 'ok', summary: 'готово: ветка запушена', branch: 'sp2', pr: 'https://example.com/pr/1' });
     assert.equal(answer.isError, false, answer.text);
+    assert.match(answer.text, /Итог принят\. Сессия остаётся открытой/);
     await until('итог доставлен руководителю вставкой', () => delivered(boss.proc).includes(`Итог удалённой сессии CC${String(agent.number)} (dev1): ok`));
     assert.match(delivered(boss.proc), /ветка: sp2/);
     assert.match(delivered(boss.proc), /PR: https:\/\/example\.com\/pr\/1/);
     assert.match(delivered(boss.proc), /готово: ветка запушена/);
-    await until('итог отмечен на хосте', () => /"reported":\s*true/.test(readFileSync(r.cyborg('sessions', agent.sid, 'meta.json'), 'utf8')));
+    const meta = (): string => readFileSync(r.cyborg('sessions', agent.sid, 'meta.json'), 'utf8');
+    const reports = (): number => delivered(boss.proc).split('Итог удалённой сессии').length - 1;
+    await until('итог отмечен на хосте', () => /"reported":\s*true/.test(meta()));
+    assert.match(meta(), /"reported":\s*true/);
+    assert.equal(reports(), 1);
+    const peers = await peersOf(boss.mcp);
+    assert.equal(peers.length, 2, 'после итога вкладка не закрыта');
+    assert.equal(peers.find((p) => p.id === agent.number)?.host, 'dev1');
     // Один итог за круг.
     const again = await agent.mcp.tool('report_done', { status: 'ok', summary: 'ещё' });
     assert.equal(again.isError, true);
@@ -88,8 +96,18 @@ describe('удалённые агенты по MCP: spawn_agent, report_done, se
     await until('сообщение дошло до claude на хосте', () => agent.term.out.text.includes('got: ['));
     assert.match(agent.term.out.text, /продолжай, добавь тест/);
     appendFileSync(agent.events, `${JSON.stringify({ hook_event_name: 'UserPromptSubmit' })}\n`);
-    await until('новый круг: итог снова можно сдать', async () => (await agent.mcp.tool('report_done', { status: 'blocked', summary: 'нужен человек' })).isError === false);
+    await until('хост начал новый круг', () => /"reported":\s*false/.test(meta()));
+    assert.match(meta(), /"reported":\s*false/);
+    let second = '';
+    await until('новый круг: итог снова можно сдать', async () => {
+      const res = await agent.mcp.tool('report_done', { status: 'blocked', summary: 'второй круг' });
+      second = res.text;
+      return res.isError === false;
+    });
+    assert.match(second, /Итог принят/);
     await until('второй итог доставлен', () => delivered(boss.proc).includes('blocked'));
+    assert.equal(reports(), 2);
+    assert.match(delivered(boss.proc), /второй круг/);
   });
 
   it('list_sessions: пока хост не отвечает опросу событий, вкладка удалённого агента отмечена link: offline, локальная - нет; хост вернулся - отметка снята (M-05b)', async () => {
@@ -176,6 +194,7 @@ describe('удалённые агенты по MCP: spawn_agent, report_done, se
     const refused = await boss.mcp.tool('spawn_agent', { host: 'dev1', repo: r.repos.work.dir, branch: 'sp8', prompt: 'ещё', limits: { max_agents_per_host: 1 } });
     assert.equal(refused.isError, true);
     assert.match(refused.text, /уже 1 удалённых сессий \(предел 1\)/);
+    assert.equal((await peersOf(boss.mcp)).length, 2, 'вкладка под отвергнутый вызов не открыта');
     const bad = await boss.mcp.tool('spawn_agent', { host: 'evil', repo: r.repos.work.dir, branch: 'x', prompt: 'p' });
     assert.equal(bad.isError, true);
     assert.match(bad.text, /один из хостов проекта: dev1/);

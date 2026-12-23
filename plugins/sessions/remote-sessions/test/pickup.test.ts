@@ -66,6 +66,13 @@ describe('remote:disk-low: предупреждение о нехватке ме
     return { w, modals, logs };
   }
 
+  it('места достаточно - предупреждения нет', async () => {
+    const { w, modals } = windows({ p1: ['dev1'] });
+    w.lowSpace('dev1', { free: 50 * GiB, total: 100 * GiB });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(modals.length, 0);
+  });
+
   it('мало места (меньше 5 ГиБ или 10 %): окно «Хосты» открывается на вкладке «Место» с этим хостом и предупреждением, одно на хост; места достаточно - тишина', async () => {
     const { w, modals } = windows({ p1: ['dev1', 'dev2'] });
     w.lowSpace('dev1', { free: 50 * GiB, total: 1000 * GiB });

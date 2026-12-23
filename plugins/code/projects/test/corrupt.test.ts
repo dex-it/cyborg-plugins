@@ -60,7 +60,25 @@ describe('повреждённый файл воркспейса', () => {
     await using box = await sandbox('corrupt-');
     const o = await open(box);
     try {
-      assert.deepEqual(await o.kernel.run('projects.load'), { projects: [], lastProjectId: null, problem: null });
+      const loaded = (await o.kernel.run('projects.load')) as { projects: unknown; lastProjectId: unknown; problem: unknown };
+      assert.deepEqual({ projects: loaded.projects, lastProjectId: loaded.lastProjectId }, { projects: [], lastProjectId: null });
+      assert.equal(loaded.problem, null);
+      assert.deepEqual(await copies(box), []);
+    } finally {
+      await close(o);
+    }
+  });
+
+  it('исправный файл - замечаний нет', async () => {
+    await using box = await sandbox('corrupt-');
+    const first = await open(box);
+    await first.kernel.run('projects.save', { projects: [], lastProjectId: null });
+    await close(first);
+    const o = await open(box);
+    try {
+      const loaded = (await o.kernel.run('projects.load')) as LoadReply;
+      assert.deepEqual(loaded.projects, []);
+      assert.equal(await o.kernel.run('projects.problem'), null);
       assert.deepEqual(await copies(box), []);
     } finally {
       await close(o);
@@ -162,6 +180,7 @@ describe('повреждённый файл воркспейса', () => {
     await writeFile(file, '{one');
     for (let i = 0; i < 3; i++) await close(await open(box));
     assert.equal((await copies(box)).length, 1);
+    const [first] = await copies(box);
     await writeFile(file, '{two');
     await close(await open(box));
     const all = await copies(box);
@@ -170,6 +189,7 @@ describe('повреждённый файл воркспейса', () => {
       (await Promise.all(all.map((n) => readFile(path.join(box.root, n), 'utf8')))).sort(),
       ['{one', '{two'],
     );
+    assert.equal(await readFile(path.join(box.root, first ?? 'нет'), 'utf8'), '{one', 'прежняя копия не тронута');
   });
 
   const canChmod = process.platform !== 'win32' && process.getuid?.() !== 0;
@@ -183,13 +203,14 @@ describe('повреждённый файл воркспейса', () => {
     try {
       o = await open(box);
       assert.deepEqual([...o.kernel.active].sort(), ['projects', 'reader']);
+      assert.deepEqual(((await o.kernel.run('projects.load')) as LoadReply).projects, []);
       await assert.rejects(o.kernel.run('projects.save', { projects: [{ id: '1', name: 'п', description: '', repos: [] }], lastProjectId: null }), /Проекты не сохранены/);
       const problem = (await o.kernel.run('projects.problem')) as { kind: string; text: string } | null;
       assert.ok(problem && (problem.kind === 'refused' || problem.kind === 'corrupt'), JSON.stringify(problem));
       assert.deepEqual(await copies(box), []);
       await chmod(file, 0o600);
       assert.equal(await readFile(file, 'utf8'), text);
-      await o.kernel.run('projects.save', { projects: [{ id: '1', name: 'п', description: '', repos: [] }], lastProjectId: null });
+      await assert.doesNotReject(o.kernel.run('projects.save', { projects: [{ id: '1', name: 'п', description: '', repos: [] }], lastProjectId: null }));
       assert.equal(((await o.kernel.run('projects.problem')) as unknown), null, 'после удачной записи замечание снято');
     } finally {
       await chmod(file, 0o600);

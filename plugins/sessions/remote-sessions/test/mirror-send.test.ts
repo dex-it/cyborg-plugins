@@ -42,19 +42,19 @@ function stub(config: string | null, fail = false) {
   return { host, rpc, requests };
 }
 
-function service(host: Host, mirror: ClaudeMirror, consent: { enabled: boolean; mcp: string[]; env: string[] } = { enabled: true, mcp: [], env: [] }): RemoteService {
+function service(host: Host, mirror: ClaudeMirror | (() => ClaudeMirror), consent: { enabled: boolean; mcp: string[]; env: string[] } = { enabled: true, mcp: [], env: [] }, asked: string[][] = []): RemoteService {
   return new RemoteService({
     host: () => host,
     project: async () => ({ repos: ['/r/a'], hosts: ['dev1'] }),
-    originUrl: async () => 'git@gl.example.com:o/a.git',
-    gitAuth: async () => [],
+    originUrl: async () => 'git@h:o/a.git',
+    gitAuth: async (urls) => (asked.push(urls), []),
     claudeToken: async () => null,
     uuid: () => SID,
     secret: () => 's'.repeat(43),
     hostOf: () => undefined,
     remember: () => undefined,
     aliases: () => ['dev1'],
-    mirror: async () => ({ mirror, consent }),
+    mirror: async () => ({ mirror: typeof mirror === 'function' ? mirror() : mirror, consent }),
   });
 }
 
@@ -105,6 +105,43 @@ describe('зеркало настройки Claude: отправка частя�
     assert.equal(broken.requests.some((r) => r.msg.type === 'config'), false, 'без частей config не шлётся');
     assert.equal(broken.host.config, null);
     assert.ok(broken.requests.some((r) => r.msg.type === 'spawn'));
+  });
+
+  it('уходит на хост при смене хэша и один раз; маркетплейсы получают свой git-доступ; spawn несёт env, MCP и память', async () => {
+    // Память проекта на хост не отправляется (FR-17017, allowlist манифеста): в spawn только env и MCP.
+    const market = async (hash: string): Promise<ClaudeMirror> => ({ ...(await mirrorOf({ 'CLAUDE.md': 1 })), hash, marketplaces: [{ name: 'm', source: 'org/m' }], env: { FOO: 'bar' }, mcp: { web: { type: 'http', url: 'https://x' } }, skipped: ['плагин x не уходит: локальный маркетплейс'] });
+    const first = await market('a'.repeat(64));
+    let current = first;
+    const asked: string[][] = [];
+    const { host, requests } = stub(null);
+    const svc = service(host, () => current, { enabled: true, mcp: ['web'], env: ['FOO'] }, asked);
+    const create = (branch: string) => svc.create('p1', { host: 'dev1', repo: '/r/a', branch });
+    const configs = () => requests.filter((r) => r.msg.type === 'config').map((r) => r.msg);
+    const info = await create('feat/x');
+    assert.deepEqual(configs().map((m) => m.hash), ['a'.repeat(64)]);
+    assert.deepEqual(asked[0], ['https://github.com/org/m.git'], 'доступ маркетплейсам собирается отдельно от доступа сессии');
+    assert.deepEqual(configs()[0]?.auth, { git: [] });
+    const spawn = requests.find((r) => r.msg.type === 'spawn')?.msg;
+    assert.deepEqual([spawn?.env, Object.keys(spawn?.mcp as object), spawn?.memory], [{ FOO: 'bar' }, ['web'], []], 'память не отправляется');
+    assert.ok(info.notes?.includes(current.skipped[0] as string));
+    await create('feat/y');
+    assert.equal(configs().length, 1, 'тот же хэш не шлётся повторно');
+    current = await market('b'.repeat(64));
+    await create('feat/z');
+    assert.equal(configs().length, 2);
+  });
+
+  it('отказ хоста принять зеркало не мешает запуску: заметка называет причину', async () => {
+    const mirror = { ...(await mirrorOf({})), hash: 'нехэш' };
+    const { host, requests } = stub(null);
+    const request = host.request.bind(host);
+    host.request = async (msg, timeoutMs) => {
+      if (msg.type === 'config') throw new Error('некорректная настройка Claude');
+      return request(msg, timeoutMs);
+    };
+    const info = await service(host, mirror).create('p1', { host: 'dev1', repo: '/r/a', branch: 'b' });
+    assert.deepEqual(info.notes, ['для h нет токена gh или glab на этой машине: клон и push идут ключами хоста', 'настройка Claude на хост не передана: некорректная настройка Claude']);
+    assert.ok(requests.some((r) => r.msg.type === 'spawn'));
   });
 
   it('env и серверы MCP идут в spawn только отмеченные', async () => {
