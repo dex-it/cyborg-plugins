@@ -4,10 +4,10 @@ import { newScopeState, type RootSpec, type ScopeState } from './live.ts';
 import type { ScopeInfo } from './protocol.ts';
 import type { RemoteSide } from './remote.ts';
 
-// Области дерева. В ai-cyborg у каждой сессии своё дерево и оно сменяется вместе с активной вкладкой; в плагинах активная вкладка плагину неизвестна (контракт `cyborg.sessions` её не отдаёт),
-// поэтому областей две разновидности: проект (репозитории проекта, когда сессий нет) и сессия. Сессию плагин узнаёт по событиям `cyborg.sessions.onChange`: любое событие заводит её, `cwd` ведёт её корень
-// (корень git каталога), `exit` убирает. Вид показывает область, выбранную человеком, иначе (auto) ту сессию, от которой событие пришло последним. Корни сессии строит `cyborg.projects.roots`:
-// свой корень первым, затем остальные репозитории проекта (FR-4004, FR-4005).
+// Области дерева: проект (репозитории проекта) и сессии. Дерево следует за выбранной вкладкой (FR-4008): поставщик `cyborg.sessions` 1.4 называет активную (`active`, `onActive`), и по умолчанию
+// (auto) показана она, без активной - проект; поставщик старше её не называет, тогда по умолчанию сессия, от которой событие пришло последним. Смена вкладки снимает область, выбранную человеком.
+// Сессию плагин узнаёт по событиям `cyborg.sessions.onChange` (любое событие заводит её, `cwd` ведёт корень git, `exit` убирает), а активную до первого события - по `list`; вышедшая остаётся,
+// пока её вкладка активна. Корни сессии строит `cyborg.projects.roots`: свой корень первым, затем остальные репозитории проекта (FR-4004, FR-4005).
 
 export const PROJECT = 'project';
 export const SESSION_PREFIX = 'session:';
@@ -30,6 +30,8 @@ interface Track {
   repo: string | undefined;
   /** Определение репозитория и корня; события одной сессии идут по очереди. */
   ready: Promise<void>;
+  /** Вышла, пока её вкладка активна: уходит вместе с переходом на другую. */
+  exited?: boolean;
 }
 
 export interface Resolved {
@@ -41,7 +43,7 @@ export interface Resolved {
 export interface Scopes {
   /** Подписки на проекты и сессии; снимает `dispose`. */
   start(): void;
-  list(): Promise<{ readonly infos: ScopeInfo[]; readonly auto: string }>;
+  list(): Promise<{ readonly infos: ScopeInfo[]; readonly auto: string; readonly switched: number }>;
   rootsOf(scope: string): Promise<Resolved>;
   state(scope: string): ScopeState;
   /** Репозитории проектов (для `switchable`): обновляются при каждом `rootsOf` и перемене проектов. */
@@ -53,6 +55,9 @@ export function createScopes(ctx: PluginContext, changed: () => void, remote: Re
   const tracks = new Map<string, Track>();
   const states = new Map<string, ScopeState>();
   let seq = 0;
+  /** Id активной вкладки (для `exit`) и счёт её смен. */
+  let activeId: string | null = null;
+  let switched = 0;
   let repos = new Set<string>();
   const subs: {
     sessions: Subscription | undefined;
@@ -108,36 +113,47 @@ export function createScopes(ctx: PluginContext, changed: () => void, remote: Re
     return owner;
   }
 
+  function trackOf(id: string, title: string): Track {
+    let track = tracks.get(id);
+    if (track === undefined) {
+      const created: Track = { id, title, seq: ++seq, cwd: undefined, root: undefined, repo: undefined, ready: Promise.resolve() };
+      track = created;
+      tracks.set(id, created);
+      created.ready = startRepo(undefined).then((repo) => void (created.repo ??= repo), () => undefined);
+    }
+    track.title = title;
+    return track;
+  }
+
+  function moveTo(t: Track, cwd: string): void {
+    t.cwd = cwd;
+    t.ready = t.ready.then(async () => {
+      const root = await rootOfCwd(cwd);
+      if (tracks.get(t.id) !== t || t.cwd !== cwd) return;
+      t.root = root;
+      // Сессия ушла из каталога запуска в другой репозиторий проекта или в worktree, а репозиторий запуска так и не определился: им считается владелец корня.
+      t.repo ??= (await loadRepos()).filter((r) => inside(root, r)).sort((a, b) => b.length - a.length)[0];
+    });
+  }
+
+  const drop = (id: string): void => {
+    tracks.delete(id);
+    states.delete(SESSION_PREFIX + id);
+  };
+
   function onEvent(event: SessionEvent): void {
     if (disposed) return;
     const { sessionId, change } = event;
     if (change.type === 'exit') {
-      tracks.delete(sessionId);
-      states.delete(SESSION_PREFIX + sessionId);
+      const t = tracks.get(sessionId);
+      if (t !== undefined && sessionId === activeId) t.exited = true;
+      else drop(sessionId);
       changed();
       return;
     }
-    let track = tracks.get(sessionId);
-    if (track === undefined) {
-      const created: Track = { id: sessionId, title: event.title, seq: ++seq, cwd: undefined, root: undefined, repo: undefined, ready: Promise.resolve() };
-      track = created;
-      tracks.set(sessionId, created);
-      created.ready = startRepo(undefined).then((repo) => void (created.repo ??= repo), () => undefined);
-    }
-    const t = track;
-    t.title = event.title;
+    const t = trackOf(sessionId, event.title);
     t.seq = ++seq;
-    if (change.type === 'cwd') {
-      const cwd = change.cwd;
-      t.cwd = cwd;
-      t.ready = t.ready.then(async () => {
-        const root = await rootOfCwd(cwd);
-        if (tracks.get(sessionId) !== t || t.cwd !== cwd) return;
-        t.root = root;
-        // Сессия ушла из каталога запуска в другой репозиторий проекта или в worktree, а репозиторий запуска так и не определился: им считается владелец корня.
-        t.repo ??= (await loadRepos()).filter((r) => inside(root, r)).sort((a, b) => b.length - a.length)[0];
-      });
-    }
+    if (change.type === 'cwd') moveTo(t, change.cwd);
     void t.ready.then(() => changed());
   }
 
@@ -153,12 +169,17 @@ export function createScopes(ctx: PluginContext, changed: () => void, remote: Re
     } else if (s === undefined && subs.sessions !== undefined) {
       subs.sessions = undefined;
       subs.active = undefined;
+      activeId = null;
       tracks.clear();
       changed();
     }
     if (s !== undefined && subs.active === undefined && typeof s.onActive === 'function') {
       try {
-        subs.active = await s.onActive(() => void remote.refresh().then(() => changed()));
+        subs.active = await s.onActive((id) => {
+          activeId = id;
+          switched++;
+          void remote.refresh().then(() => changed());
+        });
       } catch (error) {
         ctx.log(`cyborg.sessions.onActive: ${messageOf(error)}`, 'warn');
       }
@@ -192,6 +213,16 @@ export function createScopes(ctx: PluginContext, changed: () => void, remote: Re
     },
     async list() {
       await remote.refresh();
+      // Активная вкладка получает своё дерево и без единого события; вышедшие уходят, как только активна не она.
+      const tab = remote.current();
+      if (tab !== undefined) {
+        activeId = tab?.id ?? null;
+        for (const t of [...tracks.values()]) if (t.exited === true && t.id !== activeId) drop(t.id);
+        if (tab !== null && tab.remote === undefined) {
+          const t = tracks.get(tab.id) ?? trackOf(tab.id, tab.title);
+          if (t.cwd === undefined && tab.cwd !== '') moveTo(t, tab.cwd);
+        }
+      }
       const selected = await projects()
         ?.selected()
         .catch(() => null);
@@ -216,11 +247,12 @@ export function createScopes(ctx: PluginContext, changed: () => void, remote: Re
           title: tab.roots[0] ?? tab.title,
         });
       const newest = live[live.length - 1];
-      // Активная вкладка удалённая - дерево её клонов; иначе прежнее правило (сессия последнего события).
-      const activeRemote = remote.activeRemote();
+      // Поставщик не называет активную - сессия последнего события; называет - она, а без неё (или без её корня) проект.
+      const followed = tab === undefined ? (newest === undefined ? undefined : SESSION_PREFIX + newest.id) : tab === null ? undefined : (tab.remote === undefined ? SESSION_PREFIX : REMOTE_PREFIX) + tab.id;
       return {
         infos,
-        auto: activeRemote !== null ? REMOTE_PREFIX + activeRemote : newest === undefined ? PROJECT : SESSION_PREFIX + newest.id,
+        auto: followed !== undefined && infos.some((i) => i.id === followed) ? followed : PROJECT,
+        switched,
       };
     },
     async rootsOf(scope) {

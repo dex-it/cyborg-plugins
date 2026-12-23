@@ -108,6 +108,11 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     const mine = ++asked;
     const value = (await call('files.view', pinned, forced)) as ViewReply | undefined;
     if (!value || mine !== asked) return;
+    // Человек перешёл на другую вкладку сессии (FR-4008): выбранная им область снимается, дерево следует за вкладкой.
+    if (pinned !== '' && reply !== null && value.epoch === reply.epoch && value.switched !== reply.switched) {
+      pinned = '';
+      return reload(forced);
+    }
     // Выбранной человеком области уже нет (сессия вышла): плагин вернул область по умолчанию, выбор снимается.
     if (pinned !== '' && value.scope !== pinned && !value.scopes.some((x) => x.id === pinned)) pinned = '';
     apply(value);
