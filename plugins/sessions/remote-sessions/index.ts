@@ -134,7 +134,7 @@ const plugin: PluginModule = {
     // Итоги сессий без смотрящего терминала: принимает `sessions`, окно с отказом уборки показывает этот плагин.
     const outcomes = new Outcomes({
       host: (alias) => hostFor(alias),
-      tell: (sid, outcome) => ctx.commands.run('sessions.remote-outcome', sid, { ...outcome }),
+      tell: (sid) => ctx.commands.run('sessions.remote-outcome', sid),
       warn: (title, message) =>
         void ctx.dialogs.show({ kind: 'ask', title, message: message.slice(0, MAX_DIALOG_TEXT), buttons: [{ id: 'ok', label: 'Закрыть' }] }).catch((error: unknown) => ctx.log(`${title}: ${message} (окно не показано: ${String(error)})`, 'warn')),
       log: (message) => ctx.log(message, 'warn'),
@@ -345,6 +345,7 @@ const plugin: PluginModule = {
     reg('remote-sessions.purge', (projectId, host, sids, force) => service.purge(projectId, host, sids, force));
     reg('remote-sessions.close', (resumeId, keep) => service.close(resumeId, keep));
     reg('remote-sessions.sleep', (resumeId) => service.sleep(resumeId));
+    reg('remote-sessions.outcome', (sid) => outcomes.current(String(sid)));
     reg('remote-sessions.fs', (resumeId, op, path) => service.fs(resumeId, op, path));
     reg('remote-sessions.search', (resumeId, mode, request) => service.search(resumeId, mode, request));
     reg('remote-sessions.launch', (projectId, args) => ui.launch(String(projectId), args));

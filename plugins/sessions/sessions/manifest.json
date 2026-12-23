@@ -43,7 +43,7 @@
     "sessions.builtins.set": { "args": ["string", "boolean"], "callers": "plugins" },
     "sessions.side-ask": { "args": ["string", "string"] },
     "sessions.children": {},
-    "sessions.remote-outcome": { "args": ["string", "record"], "callers": "plugins" },
+    "sessions.remote-outcome": { "args": ["string"], "callers": "plugins" },
     "sessions.actions": { "args": ["string"] }
   },
   "keybindings": [

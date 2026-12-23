@@ -1,6 +1,7 @@
 // Чем кончилась удалённая сессия, пока на неё никто не смотрел: итог лимита и сбоя запуска, сон, выход claude. Терминал вкладки - отдельный `ssh`, и после его
 // выхода (или без вкладки вовсе: подхват при запуске) судьбу сессии читает плагин своим каналом: `list`, а у вышедшей - `attach`, на который демон шлёт `ended` и `exit`.
-// Итог принимает `sessions` (`sessions.remote-outcome`), и только после этого `ack` стирает его на хосте. В ai-cyborg всё это приходило по тому же долгоживущему каналу.
+// Итог принимает `sessions` (`sessions.remote-outcome` называет только сессию, сам итог берётся командой `remote-sessions.outcome`), и только после этого `ack`
+// стирает его на хосте. В ai-cyborg всё это приходило по тому же долгоживущему каналу.
 import { realTimers, type Host, type Msg, type Timers } from './host.ts';
 import { closeText, hostCleanup, hostText } from './service.ts';
 
@@ -48,6 +49,10 @@ export class Outcomes {
   /** Итог принят, а `ack` ещё мог не дойти: второй раз его не отдают. */
   private readonly told = new Set<string>();
   private readonly warned = new Set<string>();
+  /** Сессии, которые плагин усыпляет ради перезапуска вкладки: их сон - не итог. */
+  private readonly restarting = new Set<string>();
+  /** Итоги, отдаваемые `sessions` прямо сейчас: отсюда он их и читает. */
+  private readonly offered = new Map<string, RemoteOutcome>();
   private timer: unknown = null;
   private disposed = false;
 
@@ -67,6 +72,18 @@ export class Outcomes {
     this.pending.delete(sid);
     this.told.delete(sid);
     this.warned.delete(sid);
+    this.restarting.delete(sid);
+  }
+
+  /** Плагин усыпляет сессию ради перезапуска (FR-21016): вкладка остаётся и будит её. Вызов результата - сон не состоялся. */
+  sleeping(sid: string): () => void {
+    this.restarting.add(sid);
+    return () => void this.restarting.delete(sid);
+  }
+
+  /** Итог, который сейчас принимает `sessions`; другого времени у него нет. */
+  current(sid: string): RemoteOutcome | undefined {
+    return this.offered.get(sid);
   }
 
   /** Спросить о сессии сейчас; не вышло или она жива - спросить позже. */
@@ -96,7 +113,16 @@ export class Outcomes {
 
   /** Уборка кончилась позже, чем её ждал вызвавший `close`. */
   async late(sid: string, alias: string, refusal: string | undefined): Promise<void> {
-    await this.deps.tell(sid, { kind: 'closed', host: alias, ...(refusal !== undefined && { refusal }) });
+    await this.tell(sid, { kind: 'closed', host: alias, ...(refusal !== undefined && { refusal }) });
+  }
+
+  private async tell(sid: string, outcome: RemoteOutcome): Promise<void> {
+    this.offered.set(sid, outcome);
+    try {
+      await this.deps.tell(sid, outcome);
+    } finally {
+      if (this.offered.get(sid) === outcome) this.offered.delete(sid);
+    }
   }
 
   /** Сообщение демона без `rid`. */
@@ -174,7 +200,7 @@ export class Outcomes {
     // Записи нет - вышедшую уже снял тот, кто её видел; занята - её ведёт другое окно.
     if (!item || item.busy === true) return this.done(sid, entry);
     if (item.asleep === true) {
-      await this.deps.tell(sid, { kind: 'slept', host: entry.alias });
+      if (!this.restarting.has(sid)) await this.tell(sid, { kind: 'slept', host: entry.alias });
       return this.done(sid, entry);
     }
     if (item.exited === true) await this.collect(host, sid, entry);
@@ -198,7 +224,7 @@ export class Outcomes {
     const refusal = kept.length > 0 ? closeText(sid.slice(0, 8), entry.alias, { removed: [], kept }) : undefined;
     if (got.ended) {
       if (!this.told.has(sid)) {
-        await this.deps.tell(sid, { kind: 'ended', host: entry.alias, reason: hostText(got.ended.reason), ...(refusal !== undefined && { refusal }) });
+        await this.tell(sid, { kind: 'ended', host: entry.alias, reason: hostText(got.ended.reason), ...(refusal !== undefined && { refusal }) });
         this.told.add(sid);
       }
       // Связь оборвалась перед ack - сессия остаётся в очереди, и ack уйдёт со следующей проверкой.

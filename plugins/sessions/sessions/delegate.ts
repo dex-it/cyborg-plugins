@@ -42,10 +42,10 @@ export const PARALLEL_PROMPT = `Cyborg ведёт работу в паралле
 export { REMOTE_AGENT };
 
 const SID = /^[0-9a-f-]{8,64}$/;
-/** Предел одного поля итога с хоста: сами поля режет `remote-sessions`, здесь - от чужого вызова команды. */
+/** Предел одного поля итога с хоста: сами поля режет `remote-sessions`, здесь - второй предел на входе в ввод сессии. */
 const MAX_OUTCOME_TEXT = 8000;
 
-/** Итог удалённой сессии из аргумента команды: тексты уходят в ввод сессии и в уведомление, поэтому чистятся здесь же. */
+/** Итог удалённой сессии из ответа `remote-sessions`: тексты с хоста уходят в ввод сессии и в уведомление, поэтому чистятся здесь же. */
 function readOutcome(value: unknown): RemoteOutcome {
   const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   const text = (x: unknown): string => (typeof x === 'string' ? cleanMessage(x).slice(0, MAX_OUTCOME_TEXT) : '');
@@ -358,9 +358,12 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
         if (typeof sessionId !== 'string' || typeof prompt !== 'string' || prompt.length > MAX_SIDE_PROMPT) return { ok: false, reason: 'bad-request' };
         return sideQuestions.ask(sessionId, prompt);
       });
-      // Итог удалённой сессии от remote-sessions: он подтверждает его хосту, только когда эта команда выполнилась.
-      ctx.commands.register('sessions.remote-outcome', async (sid, outcome) => {
+      // Итог удалённой сессии: remote-sessions подтверждает его хосту, только когда эта команда выполнилась. Вызывающий называет лишь сессию: тексты уходят
+      // в ввод и в уведомление, поэтому берутся у remote-sessions - команды с этим префиксом ядро даёт зарегистрировать только ему.
+      ctx.commands.register('sessions.remote-outcome', async (sid) => {
         if (typeof sid !== 'string' || !SID.test(sid)) throw new Error('итог удалённой сессии: sid не годится');
+        const outcome = await ctx.commands.run('remote-sessions.outcome', sid);
+        if (!outcome) throw new Error('итог удалённой сессии: у remote-sessions его нет');
         await delegation.remoteOutcome(sid, readOutcome(outcome));
       });
       // Номера разговоров Claude Code, открытых другой сессией: «История» помечает их как дочерние.

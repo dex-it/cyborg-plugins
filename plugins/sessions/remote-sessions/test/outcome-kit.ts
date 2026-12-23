@@ -92,6 +92,14 @@ export const metaOf = (r: Rig, sid: string): Meta | undefined => {
   }
 };
 
+/** Демон хоста убит, а итог в записи сессии заменён: следующий демон читает его с диска. */
+export function rewriteEnded(r: Rig, sid: string, ended: object): void {
+  const pid = Number(readFileSync(r.cyborg('run', 'agentd.lock'), 'utf8'));
+  assert.ok(pid > 1, 'демон не запускался');
+  process.kill(pid, 'SIGKILL');
+  writeFileSync(r.cyborg('sessions', sid, 'meta.json'), JSON.stringify({ ...metaOf(r, sid), ended }));
+}
+
 /** claude на хосте запущен: у записи сессии есть группа процессов, и подставной уже читает ввод. */
 export async function launched(r: Rig, sid: string): Promise<void> {
   await until('claude на хосте запущен', () => metaOf(r, sid)?.pgid !== undefined && existsSync(r.cyborg('sessions', sid, 'events.jsonl')) && readFileSync(r.cyborg('sessions', sid, 'events.jsonl'), 'utf8').includes('SessionStart'));

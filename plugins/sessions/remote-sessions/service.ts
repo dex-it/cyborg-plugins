@@ -121,7 +121,7 @@ export interface ServiceDeps {
   /** Зеркало настройки Claude и выбор человека; без него (или `consent.enabled` false) на хост ничего не уходит. */
   mirror?: () => Promise<{ mirror: ClaudeMirror; consent: MirrorConsent } | null>;
   /** Итоги сессий, чей терминал не смотрит: вышедшие при подхвате, отказ уборки, поздний ответ close. */
-  outcomes?: Pick<Outcomes, 'found' | 'closing' | 'refused' | 'late'>;
+  outcomes?: Pick<Outcomes, 'found' | 'closing' | 'refused' | 'late' | 'sleeping'>;
   /** Таймер срока `close`. */
   timers?: Timers;
   log?(message: string): void;
@@ -569,7 +569,14 @@ export class RemoteService {
     if (!item) throw new Error(`сессия ${id.sid.slice(0, 8)} не найдена на ${id.alias}`);
     if (item.origin === 'tool') throw new Error('перезапуск недоступен: сессию ведёт вызвавшая');
     if (!id.host.features.includes('sleep')) throw new Error('демон на хосте старой версии не усыпляет сессию по запросу: закройте её и откройте заново');
-    await id.host.request({ type: 'sleep', sid: id.sid });
+    // Отметка до запроса: терминал вкладки выходит от `slept` раньше, чем приходит ответ.
+    const release = this.deps.outcomes?.sleeping(id.sid);
+    try {
+      await id.host.request({ type: 'sleep', sid: id.sid });
+    } catch (error) {
+      release?.();
+      throw error;
+    }
   }
 
   /**
