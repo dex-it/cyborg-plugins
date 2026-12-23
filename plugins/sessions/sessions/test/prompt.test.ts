@@ -1,5 +1,5 @@
 // Сборка системного промпта сессии из фрагментов cyborg.session-prompt (FR-9001, FR-9002, FR-9003).
-// Порядок: по id плагина-поставщика (решение владельца D-00, п. 3; явного порядка в ядре нет - cyborg-harness#259). Фактический порядок зафиксирован тестом.
+// Порядок: по `order` вклада (без него 1000), при равных - по id плагина-поставщика (D-00, п. 3; порядок ai-cyborg: изоляция первой).
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -32,18 +32,16 @@ test('в каждой сессии есть инструкция изоляци�
   r.clean();
 });
 
-test('порядок фрагментов - по id плагина: next-actions стоит раньше session-isolation, расхождение с ai-cyborg (изоляция первой) принято до cyborg-harness#259', async () => {
+test('порядок ai-cyborg (FR-9001): изоляция первой, кнопки следующих шагов после неё, хотя next-actions по id раньше', async () => {
   await using r = await rig({ extra: [promptProvider('next-actions', KNOPKI)] });
   await r.sessions.create({ cwd: r.repoA });
-  // ai-cyborg: ISOLATION_PROMPT, пустая строка, SUGGEST_PROMPT. Здесь порядок по id: кнопки, потом изоляция.
-  assert.equal(systemPrompt(r.last().args), `${KNOPKI}\n\n${isolation}`);
-  assert.notEqual(systemPrompt(r.last().args), `${isolation}\n\n${KNOPKI}`);
+  assert.equal(systemPrompt(r.last().args), `${isolation}\n\n${KNOPKI}`);
 });
 
 test('порядок не зависит от порядка загрузки плагинов и от числа поставщиков', async () => {
   await using r = await rig({ extra: [promptProvider('zz-last', 'ПОСЛЕДНИЙ'), promptProvider('aa-first', 'ПЕРВЫЙ'), promptProvider('mm-middle', 'СЕРЕДИНА')] });
   await r.sessions.create({ cwd: r.repoA });
-  assert.equal(systemPrompt(r.last().args), `ПЕРВЫЙ\n\nСЕРЕДИНА\n\n${isolation}\n\nПОСЛЕДНИЙ`);
+  assert.equal(systemPrompt(r.last().args), `${isolation}\n\nПЕРВЫЙ\n\nСЕРЕДИНА\n\nПОСЛЕДНИЙ`);
 });
 
 test('пустой вклад и вклад из пробелов отбрасываются; без поставщиков промпта флага нет', async () => {
@@ -65,8 +63,19 @@ test('сломанный поставщик запуску не мешает: в
   assert.ok(r.logs.some((m) => m.startsWith('broken: фрагмент промпта')));
 });
 
-test('collectFragments: порядок по id без привязки к порядку списка', async () => {
-  const provider = (pluginId: string, text: string) => ({ pluginId, version: '1.0', impl: { fragment: () => Promise.resolve(text) } });
-  const out = await collectFragments([provider('b', 'Б'), provider('a', 'А'), provider('c', '')], () => undefined);
-  assert.deepEqual(out, ['А', 'Б']);
+test('collectFragments: по order, при равных по id; без поля и не конечное число - 1000; порядок списка не влияет', async () => {
+  const provider = (pluginId: string, text: string, order?: number) => ({ pluginId, version: '1.1', impl: { fragment: () => Promise.resolve(text), ...(order !== undefined && { order }) } });
+  const list = [
+    provider('b', 'Б'),
+    provider('a', 'А'),
+    provider('c', ''),
+    provider('d', 'Д', Number.NaN),
+    provider('e', 'Е', Number.NEGATIVE_INFINITY),
+    provider('z', 'РАНЬШЕ', 5),
+    provider('y', 'РАНЬШЕ-ПО-ID', 5),
+    provider('f', 'ПОЗЖЕ', 1001),
+  ];
+  const expected = ['РАНЬШЕ-ПО-ID', 'РАНЬШЕ', 'А', 'Б', 'Д', 'Е', 'ПОЗЖЕ'];
+  assert.deepEqual(await collectFragments(list, () => undefined), expected);
+  assert.deepEqual(await collectFragments(list.toReversed(), () => undefined), expected);
 });

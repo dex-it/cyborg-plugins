@@ -118,6 +118,26 @@ describe('Вид «Статус»: окно карточки', () => {
     });
   });
 
+  it('выборка кончилась до подписки окна: карточка перечитывает состояние; пришедшее сообщение ответом не затирается', async () => {
+    await withPage(async () => {
+      const { card, state } = buildData();
+      const loading = buildCard({ project: project(), data: null, loading: true, now: NOW, hasSession: () => false });
+      const answer = (call: Call): unknown => (call.name === 'trackers.status.card' ? state : undefined);
+      const root = new FakeElement('div');
+      mountCard(asRoot(root), fakeCtx({ data: loading, answer }).ctx);
+      await settle();
+      assert.equal(flat(root.text), flat(cardText(card)));
+
+      const newer = buildData({ jira: jiraOf([issue('SMK-2', { summary: 'Пришла сообщением' })]) }).card;
+      const second = new FakeElement('div');
+      const c = fakeCtx({ data: loading, answer });
+      mountCard(asRoot(second), c.ctx);
+      c.send({ type: 'card', card: newer });
+      await settle();
+      assert.equal(flat(second.text), flat(cardText(newer)));
+    });
+  });
+
   it('FR-11006: ключ задачи раскрывает детали (команда по ключу), повторный клик сворачивает; «Открыть в Jira» - команда, ошибка браузера в карточке', async () => {
     await withPage(async () => {
       const { card } = buildData();

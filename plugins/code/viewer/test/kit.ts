@@ -60,7 +60,7 @@ export interface Neighbor {
   readonly plugin: InlinePlugin;
   readonly ctx: () => PluginContext;
 }
-export function neighbor(id: string, options: { read: boolean }): Neighbor {
+export function neighbor(id: string, options: { read: boolean; write?: boolean }): Neighbor {
   let captured: PluginContext | undefined;
   return {
     ctx: () => {
@@ -73,7 +73,7 @@ export function neighbor(id: string, options: { read: boolean }): Neighbor {
         version: '1.0.0',
         engines: { cyborg: '^1' },
         optional: { 'cyborg.editor': '^1', 'cyborg.git': '^1', 'cyborg.terminal': '^1' },
-        ...(options.read && { permissions: { 'fs.read': ['workspace'] } }),
+        ...(options.read && { permissions: { 'fs.read': ['workspace'], ...(options.write && { 'fs.write': ['workspace'] }) } }),
       },
       module: {
         activate(ctx: PluginContext) {
@@ -110,7 +110,8 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   const logs: string[] = [];
   const sent: unknown[] = [];
   const listeners = new Set<(message: unknown) => void>();
-  const reader = neighbor('reader', { read: true });
+  // Запись - ради `cyborg.git.switch` (как у `files`): смене ветки мало права читать.
+  const reader = neighbor('reader', { read: true, write: true });
   const blind = neighbor('blind', { read: false });
   const config = memoryStore();
   const state = memoryStore();
@@ -382,14 +383,14 @@ export interface Mounted {
   dispose(): void;
 }
 
-export async function mounted(t: Rig, body: (m: Mounted) => Promise<void>, options: Parameters<typeof uiRig>[1] = {}): Promise<void> {
+export async function mounted(t: Rig, body: (m: Mounted) => Promise<void>, options: Parameters<typeof uiRig>[1] & { ready?: () => Promise<void> } = {}): Promise<void> {
   await withDocument(async () => {
     const root = new FakeElement('div');
     root.mounted = true;
     const ui = uiRig(t, options);
     const code = codeRig();
     const md = mdRig();
-    const view: Sub | undefined = mountViewer(root as unknown as HTMLElement, ui.ctx, code.factory, md.kit);
+    const view: Sub | undefined = mountViewer(root as unknown as HTMLElement, ui.ctx, code.factory, md.kit, options.ready);
     const m: Mounted = {
       root,
       code,

@@ -12,6 +12,7 @@ import path from 'node:path';
 import { checkRepo } from './check-all.ts';
 import { BUNDLE_FORMAT, resolveBundle } from './bundles.ts';
 import { DECLARATION_FLAGS, runCyborgPlugin } from './harness.ts';
+import { vendorPurify } from './monaco-purify.ts';
 import type { Problem } from './util.ts';
 
 export interface BuildOptions {
@@ -42,6 +43,7 @@ export function buildBundle(root: string, id: string, options: BuildOptions): { 
   rmSync(bundleDir, { recursive: true, force: true });
   mkdirSync(bundleDir, { recursive: true });
 
+  vendorPurify(root);
   const byId = new Map(catalog.plugins.map((p) => [p.id, p]));
   const dirs = ids.map((pluginId) => byId.get(pluginId)?.dir ?? '');
   const run = runCyborgPlugin(['delivery', ...dirs, '--out', path.join(bundleDir, 'delivery'), ...DECLARATION_FLAGS], root);

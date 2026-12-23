@@ -4,11 +4,11 @@
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
   "provides": {
-    "cyborg.session-bar": "1.2",
+    "cyborg.session-bar": { "version": "1.2", "bundledOnly": ["press", "draft", "shown"] },
     "cyborg.prompts": "1.0",
-    "cyborg.agent-tool": "1.0",
+    "cyborg.agent-tool": { "version": "1.0", "bundledOnly": ["call"] },
     "cyborg.launch-buttons": "1.0",
-    "cyborg.tree-actions": { "version": "1.0", "guard": { "reasons": { "fs.read": "0.root" }, "run": { "fs.read": "0.root" } } }
+    "cyborg.tree-actions": { "version": "1.0", "guard": { "reasons": { "fs.read": "0.root" }, "run": { "fs.read": "0.root", "fs.write": "0.root" } }, "bundledOnly": ["run"] }
   },
   "requires": { "cyborg.sessions": "^1.4" },
   "optional": { "cyborg.git": "^1.1", "cyborg.projects": "^1.1", "cyborg.terminal": "^1" },

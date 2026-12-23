@@ -173,4 +173,14 @@ describe('git: смена ветки и сессии (FR-7003)', () => {
     await assert.rejects(t.git.switch(r.dir, 'feature'), /Некорректные аргументы git\.switch/);
     assert.equal(await t.git.branch(r.dir), 'main');
   });
+
+  it('смена ветки меняет рабочее дерево: вызывающему с одним правом чтения - отказ, git не запускается', async () => {
+    using r = repo({ branches: ['feature'] });
+    await using t = await rig({ repos: [r.dir], probePermissions: { 'fs.read': ['workspace'] } });
+    assert.equal(await t.git.branch(r.dir), 'main');
+    t.mark();
+    await assert.rejects(t.git.switch(r.dir, 'feature'), { code: 'PermissionDenied' });
+    assert.deepEqual(t.since(), []);
+    assert.equal(r.git('rev-parse', '--abbrev-ref', 'HEAD').trim(), 'main');
+  });
 });

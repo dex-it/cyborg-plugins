@@ -6,7 +6,11 @@
     "cyborg": "^1"
   },
   "provides": {
-    "cyborg.env": "1.0"
+    "cyborg.env": { "version": "1.0", "bundledOnly": ["snapshot"] },
+    "cyborg.prelaunch": { "version": "1.0", "bundledOnly": ["ready", "command"] }
+  },
+  "consumes": {
+    "cyborg.projects": "^1"
   },
   "commands": {
     "managed-env.open": {},
@@ -52,6 +56,19 @@
       "args": [
         "string"
       ]
+    },
+    "managed-env.prelaunch-view": {},
+    "managed-env.prelaunch-save": {
+      "args": [
+        "string",
+        "string"
+      ]
+    },
+    "managed-env.prelaunch-draft": {
+      "args": [
+        "string",
+        "string?"
+      ]
     }
   },
   "permissions": {
@@ -67,7 +84,14 @@
           "SHELL"
         ]
       }
+    ],
+    "fs.read": [
+      "workspace"
     ]
+  },
+  "state": {
+    "version": 1,
+    "schema": "./state.schema.json"
   },
   "contributes": {
     "menus": [

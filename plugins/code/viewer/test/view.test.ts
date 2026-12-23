@@ -297,3 +297,65 @@ describe('порты вида', () => {
     assert.equal(languageOf(languages, '/r/.md'), 'markdown');
   });
 });
+
+describe('вид просмотра: Monaco грузится по требованию', () => {
+  /** Загрузчик редактора, который тест отпускает сам; `calls` - сколько раз вид его просил. */
+  function gate() {
+    let open!: () => void;
+    const loaded = new Promise<void>((resolve) => (open = resolve));
+    const state = { calls: 0, open, ready: () => (state.calls++, loaded) };
+    return state;
+  }
+
+  it('без открытых файлов и на документе Markdown редактор не грузится; код ждёт загрузки', async () => {
+    using r = repo();
+    await using t = await rig();
+    await t.setProject([r.dir]);
+    const monaco = gate();
+    await mounted(
+      t,
+      async (m) => {
+        await untilDom(() => !m.root.find('empty').hidden, 'подсказка');
+        await m.open(r.write('a.md', '# Док\n'));
+        await untilDom(() => m.md.rendered[0], 'документ');
+        assert.equal(monaco.calls, 0);
+        await m.open(r.write('b.ts', 'let b;\n'));
+        await untilDom(() => monaco.calls > 0, 'вид попросил редактор');
+        assert.equal(m.code.made.length, 0, 'редактор не создаётся до загрузки');
+        monaco.open();
+        await untilDom(() => m.code.made[0]?.shown, 'содержимое после загрузки');
+      },
+      { ready: monaco.ready },
+    );
+  });
+
+  it('«Править» и «Сравнение» документа Markdown ждут загрузки редактора', async () => {
+    using r = repo();
+    await using t = await rig();
+    const file = r.write('a.md', 'было\n');
+    r.git('add', '.');
+    r.git('commit', '-m', 'первый');
+    r.write('a.md', 'стало\n');
+    await t.setProject([r.dir]);
+    for (const [button, made] of [
+      ['md-edit', 'text'],
+      ['md-diff', 'code'],
+    ] as const) {
+      const monaco = gate();
+      await mounted(
+        t,
+        async (m) => {
+          await m.open(file);
+          await untilDom(() => m.md.rendered[0], 'документ');
+          const editors = () => (made === 'text' ? m.md.text.made.length : m.code.made.length);
+          m.root.find(button).click();
+          await untilDom(() => monaco.calls > 0, 'вид попросил редактор');
+          assert.equal(editors(), 0, `${button}: редактор не создаётся до загрузки`);
+          monaco.open();
+          await untilDom(() => editors() === 1, `${button}: редактор после загрузки`);
+        },
+        { ready: monaco.ready },
+      );
+    }
+  });
+});

@@ -14,11 +14,18 @@ on:
         description: расхождение с допуском - отказ
         type: boolean
         default: false
+      harness:
+        description: ветка или коммит cyborg-harness, на котором мерить (пусто - HARNESS_REF или master)
+        default: ''
+      harness_before:
+        description: ядро «до» - если задано, приложение меряется ещё и на нём, на той же машине
+        default: ''
   pull_request:
     paths: ['bench/**', '.github/workflows/bench.yml']
 
 concurrency:
-  group: bench-${{ github.ref }}
+  # Замеры разных ядер друг друга не отменяют.
+  group: bench-${{ github.ref }}-${{ inputs.harness }}
   cancel-in-progress: true
 
 permissions:
@@ -44,7 +51,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: dex-it/cyborg-harness
-          ref: ${{ vars.HARNESS_REF || 'master' }}
+          ref: ${{ inputs.harness || vars.HARNESS_REF || 'master' }}
           path: .harness
           persist-credentials: false
       - name: База (клон ai-cyborg)
@@ -104,6 +111,36 @@ jobs:
           fi
       - name: отчёт «база - после - допуск»
         run: npm run bench:report -- --base "$RUNNER_TEMP/base.json" --app "$RUNNER_TEMP/app.json" --out "$RUNNER_TEMP/report.md" ${{ inputs.strict && '--strict' || '' }}
+      # «До» идёт после отчёта: приложение пересобирается на другом ядре в тех же каталогах.
+      - name: Ядро «до» (клон)
+        if: ${{ !cancelled() && inputs.harness_before }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dex-it/cyborg-harness
+          ref: ${{ inputs.harness_before }}
+          path: .harness-before
+          persist-credentials: false
+      - name: приложение на ядре «до»
+        if: ${{ !cancelled() && inputs.harness_before }}
+        env:
+          CYBORG_HARNESS_DIR: ${{ github.workspace }}/.harness-before
+        run: |
+          (cd .harness-before && npm ci --ignore-scripts && npm run build:packages)
+          npm run harness:link -- .harness-before
+          npm run bundle -- ai-cyborg
+          cd .harness-app/harness-app
+          npm run build
+      - name: замер приложения на ядре «до»
+        if: ${{ !cancelled() && inputs.harness_before }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run --auto-servernum npm run bench -- --app .harness-app/harness-app --runs 5 --json "$RUNNER_TEMP/before.json" --no-sandbox
+          else
+            npm run bench -- --app .harness-app/harness-app --runs 5 --json "$RUNNER_TEMP/before.json"
+          fi
+      - name: отчёт «база - до - допуск»
+        if: ${{ !cancelled() && inputs.harness_before }}
+        run: npm run bench:report -- --base "$RUNNER_TEMP/base.json" --app "$RUNNER_TEMP/before.json" --out "$RUNNER_TEMP/report-before.md"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -112,3 +149,5 @@ jobs:
             ${{ runner.temp }}/base.json
             ${{ runner.temp }}/app.json
             ${{ runner.temp }}/report.md
+            ${{ runner.temp }}/before.json
+            ${{ runner.temp }}/report-before.md

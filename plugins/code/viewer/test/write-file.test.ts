@@ -125,7 +125,7 @@ describe('viewer.write: границы (часть allowed-paths.test.ts: fs:wri
     const foreign = other.write('x.md');
     // Плагин-сосед с тем же правом `fs.write: workspace` (без `workspace.git`) пишет в обход проверок `viewer`: отказывает ядро.
     const writer = t.reader.ctx().os;
-    await assert.rejects(writer.fs.writeText(inGit, 'взлом'), /PermissionDenied|denied|вне|доступ|не разрешен/i);
+    await assert.rejects(writer.fs.writeText(inGit, 'взлом'), /запись в \.git/);
     await assert.rejects(writer.fs.writeText(foreign, 'взлом'), /PermissionDenied|denied|вне|доступ|не разрешен/i);
     assert.equal(readFileSync(inGit, 'utf8'), 'x');
     assert.equal(readFileSync(foreign, 'utf8'), 'x\n');

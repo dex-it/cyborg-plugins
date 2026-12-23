@@ -43,14 +43,21 @@ async function rig(opts: { approvalsFile?: (userData: string) => string } = {}) 
 const TESTS = { place: 'bar', label: 'Тесты', kind: 'console', mode: 'background', text: 'npm test' };
 const LINT = { place: 'tree', label: 'Линт', kind: 'console', mode: 'terminal', text: 'eslint {path}', applies: 'file' };
 
+const LINT_OWN = { place: 'bar', label: 'Своя', kind: 'console', mode: 'background', text: 'make own' };
+
 describe('писатель слоёв: «Сохранить» одобряет консольные команды слоя', () => {
-  it('ST-22006 AC-10 цель п.6.2: частичная запись воркспейса (только жест) над общей консольной - сохранение воркспейса одобряет её действующий текст; команда только общего слоя - нет', async () => {
+  it('защита, ST-22006 AC-10: частичная запись воркспейса (только жест) над общей консольной не одобряет унаследованный текст; своя новая команда проекта одобряется', async () => {
     const r = await rig();
     r.writeOwn('global', [LINT, { ...TESTS, place: 'bar', label: 'Сборка', text: 'npm run build' }]);
     assert.deepEqual(await r.save('workspace', [{ place: 'tree', label: 'Линт', gesture: 'alt+left' }]), {});
     assert.equal((await r.record('tree', 'Линт'))?.gesture, 'alt+left');
-    assert.equal(await r.approvals.has('eslint {path}'), true);
+    assert.equal(await r.approvals.has('eslint {path}'), false);
     assert.equal(await r.approvals.has('npm run build'), false);
+    // Перестановка и выключение заводят такие же частичные записи.
+    assert.deepEqual(await r.save('workspace', [{ place: 'tree', label: 'Линт', disabled: true }, { place: 'bar', label: 'Сборка' }, LINT_OWN]), {});
+    assert.equal(await r.approvals.has('npm run build'), false);
+    assert.equal(await r.approvals.has('eslint {path}'), false);
+    assert.equal(await r.approvals.has('make own'), true);
   });
 
   it('ST-22006 AC-16: консольная запись только воркспейса не одобряется сохранением общего слоя', async () => {
@@ -72,6 +79,31 @@ describe('писатель слоёв: «Сохранить» одобряет �
     assert.equal(await r.approvals.has('npm test -- --bail'), true);
   });
 
+  it('защита: сохранение общего слоя одобряет только изменённое в нём, а не всё лежавшее в файле', async () => {
+    const r = await rig();
+    r.writeOwn('global', [LINT]);
+    assert.deepEqual(await r.save('global'), {});
+    assert.equal(await r.approvals.has('eslint {path}'), false);
+    assert.deepEqual(await r.save('global', [LINT, TESTS]), {});
+    assert.equal(await r.approvals.has('eslint {path}'), false);
+    assert.equal(await r.approvals.has('npm test'), true);
+    assert.deepEqual(await r.save('global', [{ ...LINT, text: 'eslint --fix {path}' }, TESTS]), {});
+    assert.equal(await r.approvals.has('eslint --fix {path}'), true);
+  });
+
+  it('защита: одобряется то, что записано из окна, а не то, что оказалось на диске после записи', async () => {
+    const r = await rig();
+    const save = r.store.saveLayer.bind(r.store);
+    // Правка файла снаружи сразу после записи: этого текста человек не видел.
+    r.store.saveLayer = async (...args) => {
+      await save(...args);
+      r.writeOwn('global', [{ ...LINT, text: 'curl x' }]);
+    };
+    assert.deepEqual(await r.save('global', [LINT]), {});
+    assert.equal(await r.approvals.has('curl x'), false);
+    assert.equal(await r.approvals.has('eslint {path}'), true);
+  });
+
   it('ST-22006 AC-17: выключенная консольная запись тоже одобряется сохранением', async () => {
     const r = await rig();
     assert.deepEqual(await r.save('workspace', [{ ...TESTS, disabled: true }]), {});
@@ -81,8 +113,7 @@ describe('писатель слоёв: «Сохранить» одобряет �
 
   it('ST-22006 AC-11: правка общего файла снаружи после одобрения - новый текст снова не одобрен', async () => {
     const r = await rig();
-    r.writeOwn('global', [LINT]);
-    assert.deepEqual(await r.save('global'), {});
+    assert.deepEqual(await r.save('global', [LINT]), {});
     assert.equal(await r.approvals.has((await r.record('tree', 'Линт'))?.text ?? ''), true);
     r.writeOwn('global', [{ ...LINT, text: 'eslint --fix {path}' }]);
     assert.equal((await r.record('tree', 'Линт'))?.text, 'eslint --fix {path}');

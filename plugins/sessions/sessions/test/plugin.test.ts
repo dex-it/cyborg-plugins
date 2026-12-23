@@ -9,7 +9,7 @@ import { CHANNELS } from '../index.ts';
 import { AGENT_DIR, ISOLATION_DIR, PLUGIN_DIR, prepare } from './kit.ts';
 
 const manifest = JSON.parse(await readFile(path.join(PLUGIN_DIR, 'manifest.json'), 'utf8')) as {
-  provides: Record<string, string>;
+  provides: Record<string, unknown>;
   consumes: Record<string, string>;
   commands: Record<string, { args?: string[] }>;
   permissions: { 'fs.read': string[]; 'fs.write': string[]; shell: string[]; clipboard: string[]; pty: { program: string; deny: string[]; env: string[] }[] };
@@ -40,8 +40,8 @@ describe('плагин sessions', () => {
   });
 
   it('манифест: версия контракта, потребляемые контракты, закреплённый запуск и запрет всех шести опасных флагов', () => {
-    assert.deepEqual(manifest.provides, { 'cyborg.sessions': '1.4' });
-    assert.deepEqual(Object.keys(manifest.consumes).toSorted(), ['cyborg.agent', 'cyborg.agent-tool', 'cyborg.session-bar', 'cyborg.session-prompt']);
+    assert.deepEqual(manifest.provides, { 'cyborg.sessions': { version: '1.4', bundledOnly: ['create', 'send', 'paste', 'setLabels', 'adoptRemote'] } });
+    assert.deepEqual(Object.keys(manifest.consumes).toSorted(), ['cyborg.agent', 'cyborg.agent-tool', 'cyborg.prelaunch', 'cyborg.session-bar', 'cyborg.session-prompt']);
     assert.deepEqual(manifest.permissions['fs.read'], ['workspace'], 'рабочий каталог pty проверяется как чтение; сам плагин файлов не читает');
     assert.deepEqual(manifest.permissions['fs.write'], ['workspace'], 'нужен проверке ядра команды агента history.delete (guard fs.write); сам плагин файлов не пишет');
     assert.deepEqual(manifest.permissions.shell, ['any', 'http:', 'https:'], 'открыть путь и ссылку из вывода: исполняемое и чужие схемы ядро не пускает');

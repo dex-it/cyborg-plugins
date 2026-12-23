@@ -108,7 +108,7 @@ const plugin: PluginModule = {
       root: (dir) => gitRoot(run, text(dir, 'root')),
       branch: (root) => gitBranch(run, text(root, 'branch')),
       status: (repo) => status(text(repo, 'status')),
-      headContent: (file) => gitHeadContent(run, text(file, 'headContent')),
+      headContent: (file) => gitHeadContent(run, text(file, 'headContent'), (reason) => ctx.log(`headContent ${file}: ${reason}`, 'warn')),
       async branches(root) {
         if (!(await projectRepo(text(root, 'branches')))) throw new Error('Некорректные аргументы git.branches: репозиторий не входит в проект');
         return gitBranches(run, root);

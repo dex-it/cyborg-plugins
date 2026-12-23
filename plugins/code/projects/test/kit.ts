@@ -94,7 +94,8 @@ export async function rig(options: RigOptions = {}): Promise<Rig & AsyncDisposab
     config: store.store,
     state: state.store,
     os: { dialog: { open: async () => dialog.shift() ?? [] } },
-    load: { reservedPrefixes: ['cyborg.'], bundled: ['projects', 'trackers'] },
+    // `buttons` - место `command-buttons`: `writeProjectFile` открыт только поставке.
+    load: { reservedPrefixes: ['cyborg.'], bundled: ['projects', 'trackers', 'buttons'] },
   });
   const dir = (name: string): Promise<string> => makeDir(box, name);
   return {

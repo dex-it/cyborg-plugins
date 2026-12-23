@@ -13,7 +13,7 @@ export interface SideUsage {
 export interface SideAnswer {
   ok: boolean;
   text?: string;
-  /** no-mod, timeout, lost, session-ended, а также причины $.model.fork: nothing-to-fork, api-error, empty-reply, aborted. */
+  /** no-mod, timeout, lost, session-ended, cancelled, а также причины $.model.fork: nothing-to-fork, api-error, empty-reply, aborted. */
   reason?: string;
   status?: number | undefined;
   usage?: SideUsage;
@@ -74,6 +74,8 @@ export function sideFailure(answer: SideAnswer): string {
       return 'Мод не ответил вовремя.';
     case 'lost':
       return 'Вопрос не дошёл до мода сессии.';
+    case 'cancelled':
+      return 'Вопрос снят.';
     case 'session-ended':
       return 'Сессия завершилась.';
     default:
@@ -89,4 +91,10 @@ export function sideUsageLine(answer: SideAnswer): string {
   const parts = [`из кэша ${n(u.cache_read_input_tokens)}`, `в кэш ${n(u.cache_creation_input_tokens)}`, `без кэша ${n(u.input_tokens)}`, `ответ ${n(u.output_tokens)}`];
   if (answer.ms !== undefined) parts.push(`${(answer.ms / 1000).toFixed(1).replace('.', ',')} с`);
   return parts.join(' · ');
+}
+
+/** Что делает отдельный Shift: тот же фрагмент - вернуться к его переписке (спросить снова, если ответа нет и не ждём), другой - новая переписка ниже прежней. */
+export function sideStartAction(last: { fragment: string; asked: boolean } | undefined, fragment: string): 'focus' | 'ask' | 'new' {
+  if (!last || last.fragment !== fragment.trim()) return 'new';
+  return last.asked ? 'focus' : 'ask';
 }

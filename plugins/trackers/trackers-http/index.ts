@@ -9,8 +9,6 @@ import type { Hub, Item, Kind, Listing, TrackerProvider } from './contracts.ts';
 /** Страниц по 100 записей за вызов; дальше ответ помечается `truncated`, а не растёт без предела. */
 export const MAX_PAGES = 10;
 export const PER_PAGE = 100;
-/** Сколько текста ответа сервера плагин пишет в строку журнала при отказе. */
-const EXCERPT = 200;
 
 export const KINDS: readonly Kind[] = ['issues', 'merge_requests'];
 
@@ -78,8 +76,8 @@ const trackersHttp: PluginModule = {
         const path = `/api/v4/projects/${project}/${kind}?state=opened&per_page=${String(PER_PAGE)}&page=${String(page)}`;
         const response = await net.fetch(`${hub.origin}${path}`, { headers: { 'private-token': token, accept: 'application/json' } });
         if (response.status !== 200) {
-          // Тело ответа бывает любым, в том числе с эхом заголовков запроса; журнал вычёркивает известные ему секреты, но плагин сообщает вызывающему только код.
-          ctx.log(`${hub.host}: ${kind} ${String(response.status)}: ${response.body.slice(0, EXCERPT)}`, 'warn');
+          // Тело ответа бывает любым, в том числе с эхом заголовков запроса: обрезанный или перекодированный кусок токена журнал вычеркнуть не может, поэтому тело не пишется.
+          ctx.log(`${hub.host}: ${kind} ${String(response.status)}`, 'warn');
           if (response.status === 401 || response.status === 403) throw new Error(`trackers-http: ${hub.host} отвергает токен (${String(response.status)}); введите новый командой trackers-http.set-token`);
           // Переадресацию ядро не выполняет: токен не уходит на другой хост.
           throw new Error(`trackers-http: ${hub.host} ответил ${String(response.status)}`);

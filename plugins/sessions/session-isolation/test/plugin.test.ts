@@ -22,7 +22,7 @@ function findAiCyborg(): string | undefined {
   return candidates.find((c) => existsSync(path.join(c, 'src/main/claude-args.ts')));
 }
 
-/** Потребитель, устроенный как `sessions` пилота ядра: фрагменты всех поставщиков, порядок по id плагина, пустые отброшены, сбой поставщика не мешает. */
+/** Потребитель, устроенный как `sessions`: фрагменты всех поставщиков, порядок по `order` (без него 1000), затем по id плагина, пустые отброшены, сбой поставщика не мешает. */
 const sessionsLike: InlinePlugin = {
   manifest: {
     id: 'sessions',
@@ -34,7 +34,7 @@ const sessionsLike: InlinePlugin = {
   module: {
     activate(ctx) {
       ctx.commands.register('sessions.prompt', async () => {
-        const all = ctx.contracts.all('cyborg.session-prompt', 1).toSorted((a, b) => a.pluginId.localeCompare(b.pluginId));
+        const all = ctx.contracts.all('cyborg.session-prompt', 1).toSorted((a, b) => (a.impl.order ?? 1000) - (b.impl.order ?? 1000) || a.pluginId.localeCompare(b.pluginId));
         const texts = await Promise.all(all.map((p) => p.impl.fragment().catch(() => '')));
         return texts.filter((t) => t.trim() !== '').join('\n\n');
       });
@@ -103,14 +103,12 @@ describe('плагин session-isolation', () => {
     assert.equal(await kernel.run('sessions.prompt'), SUGGEST_STUB);
   });
 
-  it('порядок при двух поставщиках: по id плагина, то есть next-actions раньше session-isolation (в ai-cyborg изоляция первая; до cyborg-harness#259 это расхождение)', async () => {
+  it('порядок при двух поставщиках: изоляция (`order` 100) раньше next-actions без `order`, как в ai-cyborg, хотя по id она позже', async () => {
     await using kernel = await startKernel({ plugins: [home, nextActionsStub, sessionsLike] });
     await kernel.waitForJournal({ kind: 'activated', pluginId: 'sessions' });
     const composed = await kernel.run('sessions.prompt');
-    // Фактическое поведение ядра сейчас: порядок задаёт id плагина-поставщика.
-    assert.equal(composed, `${SUGGEST_STUB}\n\n${ISOLATION_PROMPT}`);
-    // Порядок ai-cyborg (SESSION_PROMPT = ISOLATION_PROMPT + SUGGEST_PROMPT) этим набором пока не воспроизводится.
-    assert.notEqual(composed, `${ISOLATION_PROMPT}\n\n${SUGGEST_STUB}`);
+    // ai-cyborg: SESSION_PROMPT = ISOLATION_PROMPT, пустая строка, SUGGEST_PROMPT.
+    assert.equal(composed, `${ISOLATION_PROMPT}\n\n${SUGGEST_STUB}`);
     // Порядок регистрации плагинов на результат не влияет: тот же набор - тот же промпт.
     await using reversed = await startKernel({ plugins: [sessionsLike, nextActionsStub, home] });
     await reversed.waitForJournal({ kind: 'activated', pluginId: 'sessions' });

@@ -10,6 +10,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadCatalog } from './lib/catalog.ts';
 import { DECLARATION_FLAGS, runCyborgPlugin } from './lib/harness.ts';
+import { vendorPurify } from './lib/monaco-purify.ts';
 import { readCounts, reportTable, type ReportRow } from './lib/test-report.ts';
 import { REPO_ROOT, printProblems } from './lib/util.ts';
 
@@ -52,6 +53,8 @@ function runTest(dir: string): Promise<{ status: number; output: string }> {
     child.on('close', (code) => resolve({ status: code ?? 1, output: Buffer.concat(chunks).toString('utf8') }));
   });
 }
+
+if (action === 'build') vendorPurify(REPO_ROOT);
 
 const rows: ReportRow[] = [];
 let failed = 0;

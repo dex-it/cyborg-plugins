@@ -56,6 +56,8 @@ export interface ProjectSpec {
 }
 
 export interface RigOptions {
+  /** Каталог, стоящий в PATH раньше подставных программ (для скриптов-обёрток тестов). */
+  readonly pathFirst?: string;
   readonly projects?: readonly ProjectSpec[];
   /** Слой воркспейса, уже лежавший в файле до запуска: так плагин видит проекты и источники с самого начала, как после перезапуска приложения. */
   readonly saved?: readonly ProjectSpec[];
@@ -111,7 +113,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     config: config.store,
     state: state.store,
     plugins: [PLUGIN_DIR, PROJECTS_DIR, GIT_DIR, ...(options.extra ?? [])],
-    os: { env: { PATH: box.env.PATH ?? '', HOME: box.root, ...options.env }, ...options.os },
+    os: { env: { PATH: [...(options.pathFirst === undefined ? [] : [options.pathFirst]), box.env.PATH ?? ''].join(path.delimiter), HOME: box.root, ...options.env }, ...options.os },
     load: { bundled: ['trackers', 'projects', 'git'], onLog: (pluginId, message) => void (pluginId === 'trackers' && logs.push(message)),
       onViewReveal: (pluginId, view) => {
         if (options.revealFails) throw new Error('окно закрыто');

@@ -99,7 +99,7 @@ export function registerActions(ctx: PluginContext, deps: ActionsHostDeps): { it
     );
   }
 
-  // Своя запись набора: команду исполняет поставщик, текст агенту доставляет дерево - в свою сессию или новой сессией проекта. Ответ - отказ словами либо `null`.
+  // Своя запись набора: команду исполняет поставщик, текст агенту доставляет дерево - в свою сессию или новой сессией проекта. Ответ - отказ или замечание поставщика словами либо `null`.
   ctx.commands.register('files.action', async (value, label): Promise<string | null> => {
     const row = rowOf(value);
     const own = provider();
@@ -108,12 +108,12 @@ export function registerActions(ctx: PluginContext, deps: ActionsHostDeps): { it
     const outcome = await own.run({ ...scope, ...row }, String(label));
     if ('refuse' in outcome) return outcome.refuse;
     if (!('agent' in outcome)) return null;
-    const { text, submit } = outcome.agent;
+    const { text, submit, note } = outcome.agent;
     const s = sessions();
     if (scope.sessionId !== undefined) {
       if (typeof s?.paste !== 'function') return 'нужен плагин sessions';
       await s.paste(scope.sessionId, text, { submit });
-      return null;
+      return note ?? null;
     }
     if (!submit) return NO_ENTER;
     if (typeof s?.create !== 'function') return 'нужен плагин sessions';
