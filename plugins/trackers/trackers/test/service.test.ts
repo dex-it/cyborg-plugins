@@ -92,8 +92,9 @@ describe('FR-1019: кэш проверки входа (на resolveSources)', ()
 
   it('одновременные выборки при пустом кэше ждут одну проверку в полёте', async () => {
     const { svc, auth } = make(() => ok('', GLAB_STATUS));
-    await Promise.all([svc.resolveSources('p1'), svc.resolveSources('p1'), svc.resolveSources('p1')]);
-    assert.equal(auth('glab'), 1);
+    const all = await Promise.all([svc.resolveSources('p1'), svc.resolveSources('p1'), svc.resolveSources('p1')]);
+    await Promise.all(all.map((sources) => sources.loginOf()));
+    assert.deepEqual([auth('glab'), auth('gh')], [1, 1]);
   });
 
   it('проверка, начатая до сброса, в кэш не попадает', async () => {

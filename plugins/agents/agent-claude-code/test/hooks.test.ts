@@ -25,9 +25,9 @@ describe('waitingReason: только ожидание человека, тек�
       quota_auto_resume_stale: 'Остановилась на лимите',
       quota_auto_resume_disabled: 'Остановилась на лимите',
     };
-    for (const [type, text] of Object.entries(byType)) assert.equal(waitingReason({ hook_event_name: 'Notification', notification_type: type }), text, type);
+    for (const [type, text] of Object.entries(byType)) assert.equal(waitingReason({ hook_event_name: 'Notification', notification_type: type, message: 'секрет' } as never), text, type);
     for (const type of ['idle_prompt', 'auth_success', 'elicitation_complete', 'elicitation_response', 'agent_completed', 'quota_auto_resume_fired', 'plugin_notification', 'unknown_future_type', undefined]) {
-      assert.equal(waitingReason({ hook_event_name: 'Notification', ...(type !== undefined && { notification_type: type }) }), null, String(type));
+      assert.equal(waitingReason({ hook_event_name: 'Notification', ...(type !== undefined && { notification_type: type }), message: 'm' } as never), null, String(type));
     }
     assert.equal(waitingReason({ hook_event_name: 'PostToolUse' }), null);
     assert.equal(waitingReason({ hook_event_name: 'UserPromptSubmit' }), null);
@@ -95,6 +95,23 @@ describe('waitAfterStop: «ждёт» после Stop только если се
     ]);
   });
 
+  it('после Stop «ждёт» объявляется, только если сессия промолчала задержку', async () => {
+    const delay = 200;
+    const seen: { event: AgentEvent; at: number }[] = [];
+    const quiet = waitAfterStop((event) => seen.push({ event, at: Date.now() }), delay);
+    const waiting = () => seen.filter((s) => s.event.type === 'waiting');
+    quiet.listener({ type: 'turnEnd', background: false });
+    quiet.listener({ type: 'activity', tool: 'Bash' });
+    await pause(delay + 100);
+    assert.deepEqual(waiting(), [], 'ход продолжился - Stop не ожидание');
+    const stopped = Date.now();
+    quiet.listener({ type: 'turnEnd', background: false });
+    await pause(delay + 100);
+    assert.deepEqual(waiting().map((s) => s.event), [{ type: 'waiting', reason: 'Ход завершён, ждёт ответа' }]);
+    assert.ok((waiting()[0]?.at ?? 0) - stopped >= delay - 5, 'раньше задержки не объявляется');
+    quiet.dispose();
+  });
+
   it('событие, не дошедшее до контракта (touch), тоже отменяет отложенное «ждёт»', async () => {
     const seen: AgentEvent[] = [];
     const quiet = waitAfterStop((e) => seen.push(e), 30);
@@ -109,6 +126,7 @@ describe('waitAfterStop: «ждёт» после Stop только если се
     const seen: AgentEvent[] = [];
     const quiet = waitAfterStop((e) => seen.push(e), 30);
     quiet.listener({ type: 'waiting', reason: 'Просит разрешение' });
+    assert.deepEqual(seen, [{ type: 'waiting', reason: 'Просит разрешение' }], 'объявляется сразу');
     quiet.listener({ type: 'turnEnd', background: false });
     quiet.dispose();
     await pause(80);

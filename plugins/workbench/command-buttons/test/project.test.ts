@@ -1,7 +1,7 @@
 // Слой «Проект» и инструменты сессии поверх настоящего `projects`: кнопки ложатся в раздел `commands` файла `.cyborg/project.json` главного репозитория.
 
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fixtureRepo } from '@cyborg-plugins/fixtures';
@@ -117,11 +117,43 @@ describe('ProjectStore: кнопки команд слоя проекта', () =
     assert.deepEqual([written.version, written.name, written.commands], [1, 'Демо', [button]]);
   });
 
+  const load = async (t: Awaited<ReturnType<typeof withProject>>) => ((await t.kernel.run('command-buttons.commands-load')) as { workspace?: unknown }).workspace;
+
+  it('нет файла или поля - undefined; поле читается как записано', async () => {
+    await using t = await withProject();
+    rmSync(path.join(t.dir, '.cyborg'), { recursive: true, force: true });
+    assert.equal(await load(t), undefined);
+    mkdirSync(path.join(t.dir, '.cyborg'));
+    writeFileSync(fileOf(t.dir), JSON.stringify({ version: 1, name: 'Демо' }));
+    assert.equal(await load(t), undefined);
+    writeFileSync(fileOf(t.dir), JSON.stringify({ version: 1, name: 'Демо', commands: [button] }));
+    assert.deepEqual(await load(t), [button]);
+  });
+
+  it('saveCommands пишет только commands: проекты и чужие поля остаются', async () => {
+    await using t = await withProject();
+    const before = { version: 1, name: 'Демо', description: '', note: 'x' };
+    writeFileSync(fileOf(t.dir), JSON.stringify(before));
+    await save(t);
+    assert.deepEqual(JSON.parse(readFileSync(fileOf(t.dir), 'utf8')), { ...before, commands: [button] });
+  });
+
+  it('повреждённый файл не затирается записью кнопок', async () => {
+    await using t = await withProject();
+    writeFileSync(fileOf(t.dir), '{oops');
+    assert.match((await save(t)).error ?? '', /не разобран.*кнопки записаны не были/);
+    assert.equal(readFileSync(fileOf(t.dir), 'utf8'), '{oops');
+    writeFileSync(fileOf(t.dir), '[1]');
+    assert.match((await save(t)).error ?? '', /нужен объект/);
+    assert.equal(readFileSync(fileOf(t.dir), 'utf8'), '[1]');
+  });
+
   it('сохранение проектов не теряет кнопки', async () => {
     await using t = await withProject();
     assert.deepEqual(await save(t), {});
     await t.kernel.run('projects.save', { projects: [{ id: 'p1', name: 'Новое имя', description: '', repos: [t.dir] }], lastProjectId: 'p1' });
     assert.deepEqual(commandsOf(t.dir), [button]);
+    assert.equal(((await t.kernel.run('projects.load')) as { projects: unknown[] }).projects.length, 1);
     await until('имя проекта дошло', async () => ((await t.kernel.run('command-buttons.commands-load')) as { projectName: string }).projectName === 'Новое имя');
   });
 });

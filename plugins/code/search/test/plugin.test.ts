@@ -78,6 +78,32 @@ describe('плагин search', () => {
     for (const key of ['CmdOrCtrl+P', 'CmdOrCtrl+Shift+F', 'CmdOrCtrl+Shift+D']) assert.equal(taken.get(key), 'search', key);
   });
 
+  it('сочетания не повторяются и не занимают «Новую сессию» и выход', () => {
+    const keys = ((manifests().find((m) => m.id === 'search') as Manifest).contributes?.menus ?? []).flatMap((i) => (i.accelerator ? [i.accelerator] : []));
+    assert.equal(new Set(keys).size, keys.length);
+    for (const taken of ['CmdOrCtrl+Shift+N', 'CmdOrCtrl+Q', 'CmdOrCtrl+0']) assert.ok(!keys.includes(taken), taken);
+  });
+
+  it('доступны только при проекте и вызывают переданную функцию со своим режимом', async () => {
+    using r = repo();
+    await using t = await rig({ repos: [r.dir] });
+    const { until } = await import('./kit.ts');
+    for (const mode of ['files', 'text', 'changes'] as const) {
+      const enabled = () => t.kernel.menus.find((m) => m.pluginId === 'search' && m.id === mode)?.enabled;
+      await t.kernel.run('projects.select', '');
+      await t.kernel.refreshMenus();
+      assert.equal(enabled(), false, mode);
+      await t.kernel.run('projects.select', 'p1');
+      await t.kernel.refreshMenus();
+      assert.equal(enabled(), true, mode);
+      const done = t.kernel.runMenuItem('search', mode);
+      await until('окно', () => t.kernel.window.modal);
+      assert.equal((t.kernel.modalFor('search', 'search')?.data as { mode: string }).mode, mode);
+      t.kernel.closeModal('search', 'search', undefined);
+      await done;
+    }
+  });
+
   it('в реестре ядра сочетания search активны, записи key-conflict в журнале нет', async () => {
     using r = repo();
     await using t = await rig({ repos: [r.dir] });

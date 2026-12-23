@@ -60,6 +60,8 @@ export interface SshChannel {
 }
 
 const STDERR_TAIL = 4096;
+/** Сколько после конца ввода ждать, что `ssh` выйдет сам, мс. */
+export const CLOSE_GRACE_MS = 5_000;
 
 export interface SshOptions {
   /** Срок вызова, мс; не больше RUN_LIMIT_MS (как в ai-cyborg), если не задан `limitMs`. */
@@ -111,7 +113,13 @@ export class Ssh {
       write: (line) => void proc.write(line).catch(() => undefined),
       onLine: (cb) => void lines.push(cb),
       onExit: (cb) => void exits.push(cb),
-      close: () => proc.kill(),
+      // По SIGTERM клиент OpenSSH выходит, не дочитав stdin: записанное перед закрытием (ack, shutdown) терялось бы. Сначала конец ввода, kill - глухому.
+      close: () => {
+        if (!proc.running) return;
+        const timer = setTimeout(() => proc.kill(), CLOSE_GRACE_MS);
+        proc.onExit(() => clearTimeout(timer));
+        void proc.end().catch(() => proc.kill());
+      },
     };
   }
 

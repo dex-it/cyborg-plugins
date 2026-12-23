@@ -1,7 +1,11 @@
 // Транспорт ssh поверх process.run: закреплённые аргументы, проверка алиаса до запуска, сроки и окружение. Манифест называет те же аргументы в правиле process.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
-import type { ProcessOptions, ProcessResult } from '@cyborg-harness/contracts';
+import type { ProcessOptions, ProcessResult, SpawnedProcess } from '@cyborg-harness/contracts';
 import { bundleOf } from '../install.ts';
 import { RUN_LIMIT_MS, Ssh, SSH_PINNED, SSH_PTY_PINNED } from '../ssh.ts';
 import { manifest } from './kit.ts';
@@ -112,5 +116,40 @@ describe('Ssh.open: долгоживущий канал поверх ctx.os.proc
     assert.deepEqual(exits, [[255, 'Connection timed out']]);
     await assert.rejects(ssh.open('-oProxyCommand=x', 'x'), /алиас хоста не годится/);
     await assert.rejects(new Ssh(recorder().run).open('dev1', 'x'), /process\.spawn/);
+  });
+});
+
+describe('Ssh.open: закрытие канала', () => {
+  it('строка, записанная перед close, доходит до хоста: канал закрывается EOF, а не SIGTERM', async (t) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cyborg-ssh-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const out = path.join(dir, 'got');
+    // Как OpenSSH: по SIGTERM выходит сразу, а stdin читает не мгновенно.
+    const fake = `process.on('SIGTERM', () => process.exit(0));\nprocess.stdout.write('готов\\n');\nsetTimeout(() => { let d = ''; process.stdin.on('data', (c) => (d += c)); process.stdin.on('end', () => { require('fs').writeFileSync(${JSON.stringify(out)}, d); process.exit(0); }); }, 300);\n`;
+    writeFileSync(path.join(dir, 'ssh.cjs'), fake);
+    // Вместо `ctx.os.process.spawn` - настоящий процесс с тем же смыслом write, end и kill.
+    const real = (): Promise<SpawnedProcess> => {
+      const child = spawn(process.execPath, [path.join(dir, 'ssh.cjs')], { stdio: ['pipe', 'pipe', 'ignore'] });
+      const idle = { dispose: () => undefined };
+      return Promise.resolve({
+        get running() {
+          return child.exitCode === null && child.signalCode === null;
+        },
+        write: (line: string) => new Promise<void>((done) => void child.stdin.write(`${line}\n`, () => done())),
+        end: () => new Promise<void>((done) => void child.stdin.end(done)),
+        kill: () => void child.kill('SIGTERM'),
+        onData: () => idle,
+        onStderr: () => idle,
+        onLine: (f: (line: string) => void) => (child.stdout.on('data', (d: Buffer) => f(d.toString().trim())), idle),
+        onExit: (f: (e: { code: number | null; signal: null }) => void) => (child.once('close', (code) => f({ code, signal: null })), idle),
+      });
+    };
+    const channel = await new Ssh(recorder().run, undefined, real).open('dev1', 'sh connect.sh');
+    const exited = new Promise((resolve) => channel.onExit(resolve));
+    await new Promise((resolve) => channel.onLine(resolve));
+    channel.write('{"type":"ack","sid":"s1"}');
+    channel.close();
+    await exited;
+    assert.equal(readFileSync(out, 'utf8'), '{"type":"ack","sid":"s1"}\n');
   });
 });

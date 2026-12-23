@@ -31,6 +31,15 @@ describe('FR-11001 / FR-11012: Jira в записи проекта', () => {
     assert.ok(!JSON.stringify(t.data()).includes('секрет'));
   });
 
+  it('состояние проектов: jira проходит, лишнее не переносится, неверное отклоняет всё', async () => {
+    const t = memory();
+    await t.settings.save('p', { github: true, gitlab: false, jira: true, jiraProjects: ['DEX'], token: 'секрет' });
+    assert.deepEqual(t.data().p?.jira, { enabled: true, projects: ['DEX'] });
+    await t.settings.save('q', { github: true, gitlab: false });
+    assert.equal('jira' in t.data().q!, false, 'нет поля - остаётся без него');
+    await assert.rejects(t.settings.save('r', { github: true, gitlab: false, jira: true, jiraProjects: ['--raw'] }), /Jira: /, 'вместе с неверной Jira не пишутся и источники');
+  });
+
   it('нет полей Jira - запись остаётся без неё, прежняя Jira не стирается формой без этих полей', async () => {
     const t = memory({ p: { github: true, gitlab: false } });
     await t.settings.save('p', { github: true, gitlab: false });

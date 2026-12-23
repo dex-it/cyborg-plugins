@@ -119,10 +119,12 @@ describe('роли и состояния ARIA (FR-4006)', () => {
       await until(() => m.rows().filter((x) => m.name(x) === 'f.txt').length === 2, 'оба корня раскрыты');
       m.rowByName('f.txt', 0).click();
       await until(() => m.rowByName('f.txt', 0).getAttribute('aria-selected') === 'true', 'файл выбран');
+      assert.equal(m.rowByName('f.txt', 0).getAttribute('aria-selected'), 'true');
       assert.equal(m.rowByName('f.txt', 1).getAttribute('aria-selected'), 'false');
       assert.equal(m.rowByName('a', 0).getAttribute('aria-selected'), null);
       m.rowByName('f.txt', 1).click();
       await until(() => m.rowByName('f.txt', 1).getAttribute('aria-selected') === 'true', 'выбран файл второго корня');
+      assert.equal(m.rowByName('f.txt', 1).getAttribute('aria-selected'), 'true');
       assert.equal(m.rowByName('f.txt', 0).getAttribute('aria-selected'), 'false');
       const keys = m.rows().map((x) => x.dataset.key);
       assert.equal(new Set(keys).size, keys.length, 'ключи уникальны');
