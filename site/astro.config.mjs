@@ -87,6 +87,7 @@ export default defineConfig({
       ],
       sidebar: [
         { label: 'Начать', items: ['start', 'start/use', 'start/migration', 'start/release-notes', 'start/contribute'] },
+        { label: 'Возможности', items: ['features'] },
         { label: 'Каталог', items: catalogSidebar() },
         { label: 'Бандлы', items: [{ slug: 'bundles', label: 'Обзор' }, 'bundles/format', 'bundles/build'] },
         {
@@ -97,6 +98,7 @@ export default defineConfig({
           label: 'Разработка',
           items: [{ slug: 'development', label: 'Обзор' }, 'development/roadmap', 'development/decisions', 'development/labels', 'development/contracts', 'development/ci', 'development/performance', 'development/harness', 'development/docs-site'],
         },
+        { label: 'Справка', items: ['hotkeys'] },
         { label: 'Вопросы', items: ['faq'] },
       ],
     }),
