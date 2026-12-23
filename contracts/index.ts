@@ -18,6 +18,7 @@ declare module '@cyborg-harness/contracts' {
     'cyborg.tree-actions': { 1: TreeActions };
     'cyborg.launch-buttons': { 1: LaunchButtons };
     'cyborg.env': { 1: ManagedEnvironment };
+    'cyborg.prelaunch': { 1: ProjectPrelaunch };
   }
 }
 
@@ -623,4 +624,17 @@ export interface ManagedEnvironment {
   /** Имена, значение которых для процесса стало другим, чем при запуске сессии с этой отметкой. */
   stale(stamp: EnvStampValue): Promise<string[]>;
   onChange(listener: () => void): Subscription;
+}
+
+// ---------- cyborg.prelaunch ----------
+
+/**
+ * `cyborg.prelaunch` 1, кратность one, поставщик `managed-env`: команда проекта перед запуском Claude в локальных сессиях (FR-21018 ai-cyborg).
+ * Команду отдают только там, где её подтвердил человек (проект, репозитории, текст, воркспейс); членов для самого подтверждения в контракте нет.
+ */
+export interface ProjectPrelaunch {
+  /** Команда есть, а места не подтверждали - вопрос человеку; «Отмена» - исключение, и запускать нельзя. */
+  ready(projectId: string): Promise<void>;
+  /** Команда для запуска в `cwd`; пусто - запуск без неё; место не подтверждено - исключение. */
+  command(projectId: string, cwd: string): Promise<string>;
 }

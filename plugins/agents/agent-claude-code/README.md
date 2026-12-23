@@ -55,7 +55,7 @@ needs: [claude]
 
 ### Проверка входа
 
-Нет `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` и `ANTHROPIC_AUTH_TOKEN` - скрипт вкладки до запуска зовёт `claude auth status --json`. При `loggedIn: false` у провайдера `firstParty` вкладка пишет, что Claude Code не залогинен; по Enter идёт `claude auth login`, затем `claude` (с `--resume`, если вкладка продолжает разговор). Закрытый ввод или неудачный вход - выход с кодом 1. Сбой самой проверки запуск не держит. Скрипт целиком закреплён в `args.ts` (`LOGIN_GATE`) и в правилах обоих манифестов.
+Нет `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` и `ANTHROPIC_AUTH_TOKEN` - скрипт вкладки до запуска зовёт `claude auth status --json`. При `loggedIn: false` у провайдера `firstParty` вкладка пишет, что Claude Code не залогинен; по Enter идёт `claude auth login`, затем `claude` (с `--resume`, если вкладка продолжает разговор). Закрытый ввод или неудачный вход - выход с кодом 1. Сбой самой проверки запуск не держит. Скрипт целиком закреплён в `args.ts` (`LOGIN_GATE`) и в правилах обоих манифестов. Вторые правила тех же манифестов - этот скрипт с командой проекта перед запуском впереди (`PRELAUNCH_GATE` в `sessions`, переменная `CYBORG_PRELAUNCH`): добавляет её `sessions`, сам агент - нет.
 
 ### Порядок аргументов
 

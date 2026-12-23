@@ -46,6 +46,85 @@ const icon = (glyph: string | { path: string }, label: string, onClick: () => vo
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/** Ответ `managed-env.prelaunch-view`. */
+interface PrelaunchView {
+  project: { id: string; name: string } | null;
+  command: string;
+  /** Пусто - кнопки direnv нет. */
+  direnv: string;
+  problem?: string;
+}
+
+/** Блок «Команда перед запуском Claude» выбранного проекта (FR-21018): без проекта блока нет. */
+function prelaunchBlock(call: <T>(name: string, ...args: unknown[]) => Promise<T>, showError: (text: string) => void, disposed: () => boolean): { node: HTMLElement; load(): Promise<void> } {
+  const node = el('section', 'env-prelaunch');
+  node.id = 'env-prelaunch';
+  node.hidden = true;
+  const title = el('strong');
+  title.id = 'env-prelaunch-title';
+  const command = el('textarea');
+  command.id = 'env-prelaunch-command';
+  command.rows = 2;
+  command.spellcheck = false;
+  command.autocomplete = 'off';
+  command.placeholder = '. ~/.config/provider.env';
+  const hint = el('p', 'hint', 'Выполняется в каталоге сессии, её переменные сильнее заданных выше. Действует на локальные сессии проекта при запуске, продолжении и перезапуске; пусто - ничего не выполняется.');
+  hint.id = 'env-prelaunch-hint';
+  for (const [name, value] of [['aria-labelledby', title.id], ['aria-describedby', hint.id]] as const) command.setAttribute(name, value);
+  node.setAttribute('aria-labelledby', title.id);
+  /** Проект, чья команда в поле, и её сохранённый текст; null - проект не выбран. */
+  let of: { project: string; saved: string; direnv: string } | null = null;
+
+  const save = async (): Promise<void> => {
+    const current = of;
+    const value = command.value;
+    if (!current || value === current.saved) return;
+    const before = current.saved;
+    current.saved = value;
+    try {
+      await call('prelaunch-save', current.project, value);
+      showError('');
+    } catch (e) {
+      current.saved = before;
+      showError(messageOf(e));
+    }
+  };
+  // Кнопка подставляет команду только в пустое поле: свою она не затирает.
+  const direnv = button('direnv', () => {
+    command.value = of?.direnv ?? '';
+    sync();
+    void save();
+  }, 'env-small');
+  direnv.id = 'env-prelaunch-direnv';
+  direnv.title = 'Подставить команду, которая загружает .envrc каталога сессии';
+  const sync = (): void => {
+    direnv.hidden = !of?.direnv || !!command.value.trim();
+  };
+  command.addEventListener('input', () => {
+    sync();
+    // Окно закрывают и мимо поля (Escape): главная часть сохранит правку после закрытия.
+    if (of) void call('prelaunch-draft', of.project, ...(command.value === of.saved ? [] : [command.value])).catch(() => undefined);
+  });
+  command.addEventListener('change', () => void save());
+  const head = el('div', 'env-head');
+  head.append(title, el('span', 'spacer'), direnv);
+  node.append(head, command, hint);
+
+  return {
+    node,
+    async load() {
+      const view = await call<PrelaunchView>('prelaunch-view');
+      if (disposed() || !view.project) return;
+      of = { project: view.project.id, saved: view.command, direnv: view.direnv };
+      title.textContent = `Команда перед запуском Claude · ${view.project.name}`;
+      command.value = view.command;
+      if (view.problem) showError(view.problem);
+      node.hidden = false;
+      sync();
+    },
+  };
+}
+
 export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   const call = <T>(name: string, ...args: unknown[]): Promise<T> => ctx.commands.run(`managed-env.${name}`, ...args) as Promise<T>;
   let disposed = false;
@@ -98,8 +177,9 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   close.id = 'env-close';
   const actions = el('div', 'actions');
   actions.append(close);
+  const block = prelaunchBlock(call, (text) => showError(text), () => disposed);
   const page = el('div', 'dialog');
-  page.append(intro, error, body, adder, actions);
+  page.append(intro, error, body, adder, block.node, actions);
   root.append(sheet, page);
 
   const showError = (text: string): void => {
@@ -363,6 +443,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     try {
       inheritedNames = await call<string[]>('names').catch(() => []);
       await refresh();
+      await block.load();
     } catch (e) {
       showError(messageOf(e));
     }

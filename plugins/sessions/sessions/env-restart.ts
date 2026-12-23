@@ -89,6 +89,8 @@ export function createEnvRestart(ctx: PluginContext, registry: Registry, delegat
       const data = (await ctx.documents.list()).find((d) => d.id === doc)?.data;
       const resumeId = typeof data === 'object' && data !== null ? (data as { resumeId?: unknown }).resumeId : undefined;
       if (typeof resumeId !== 'string') throw new Error('Сессию нельзя перезапустить: разговор в ней ещё не начат');
+      // Вопрос о команде перед запуском - до остановки процесса: отказ не должен оставить вкладку без сессии.
+      if (tab.project !== undefined) await launcher.confirmPrelaunch(tab.agent, tab.project);
       const exit = exitOf(tab.sessionId);
       const opener = delegate.hush(tab.sessionId);
       try {

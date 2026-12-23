@@ -1,7 +1,8 @@
 import type { PluginContext, PluginModule, Subscription } from '@cyborg-harness/contracts';
-import type { EnvSnapshot, ManagedEnvironment } from '@cyborg-plugins/contracts';
+import type { EnvSnapshot, ManagedEnvironment, ProjectPrelaunch } from '@cyborg-plugins/contracts';
 import { evaluate, loginPath, SHELL, type Run } from './env-eval.ts';
 import { ManagedEnv, type EnvStamp, type Overlay } from './managed-env.ts';
+import { direnvCommand, PRELAUNCH_FILE, prelaunchDialog, PrelaunchGate, PrelaunchStore, type ApprovalState, type PrelaunchPlace } from './prelaunch.ts';
 import { fileStorage } from './storage.ts';
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -17,7 +18,80 @@ async function inheritedEnv(run: Run): Promise<Record<string, string>> {
   return Object.fromEntries(entries);
 }
 
+/**
+ * Команда проекта перед запуском Claude: `cyborg.prelaunch` для `sessions` и команды блока окна. Подтверждают команду только человек в окне
+ * (`managed-env.prelaunch-*` чужим плагинам не открыты) и кнопка вопроса ядра; членов контракта для этого нет.
+ */
+function prelaunch(ctx: PluginContext, run: Run, shell: string): { commit(): Promise<void> } {
+  // Раздел воркспейса: ядро держит его по пути файла воркспейса. Приложение без `state` - подтверждения живут до его закрытия.
+  const state: ApprovalState = {
+    get: () => ctx.state?.get() ?? {},
+    async set(layer, data) {
+      if (!ctx.state) throw new Error('у приложения нет раздела state');
+      await ctx.state.set(layer, data);
+    },
+  };
+  // `consumes`, а не `optional`: владельцу слоя окружения ждать поставщика запрещено ядром, а проекты нужны только после старта.
+  const projectsOf = () => ctx.contracts.all('cyborg.projects', 1)[0]?.impl;
+  const project = async (projectId: string): Promise<PrelaunchPlace | null> => (await projectsOf()?.list())?.find((p) => p.id === projectId) ?? null;
+  const store = new PrelaunchStore(fileStorage(ctx.os.fs, run, ctx.os.paths.data, PRELAUNCH_FILE, '{}'));
+  const gate = new PrelaunchGate({
+    store,
+    state,
+    fs: ctx.os.fs,
+    project,
+    ask: async (command, place) => {
+      const answer = await ctx.dialogs.show(prelaunchDialog(command, place));
+      return answer === 'run' || answer === 'skip' ? answer : 'cancel';
+    },
+    log: (message) => ctx.log(message, 'warn'),
+  });
+
+  const str = (value: unknown): string => {
+    if (typeof value !== 'string') throw new Error('Некорректные аргументы');
+    return value;
+  };
+  const provided: ProjectPrelaunch = { ready: async (id) => gate.ready(str(id)), command: async (id, cwd) => gate.command(str(id), str(cwd)) };
+  ctx.subscriptions.add(ctx.contracts.provide('cyborg.prelaunch', '1.0', provided));
+
+  const save = async (projectId: string, command: string): Promise<void> => {
+    if (!(await project(projectId))) throw new Error('Проект не найден');
+    await gate.save(projectId, command);
+  };
+  /** Правка поля, ещё не сохранённая: Escape и крестик окна вид не переживает, а закрытие окна её сохраняет. */
+  let draft: { readonly projectId: string; readonly command: string } | undefined;
+
+  const reg = (name: string, handler: (...args: unknown[]) => unknown): void => void ctx.subscriptions.add(ctx.commands.register(`managed-env.prelaunch-${name}`, handler));
+  reg('view', async () => {
+    const selected = (await projectsOf()?.selected()) ?? null;
+    const view = { project: selected && { id: selected.id, name: selected.name }, command: '', direnv: direnvCommand(shell) };
+    if (!selected) return view;
+    try {
+      return { ...view, command: await store.of(selected.id) };
+    } catch (error) {
+      // Поле остаётся рабочим: сохранение новой команды чинит повреждённый файл.
+      return { ...view, direnv: '', problem: messageOf(error) };
+    }
+  });
+  reg('save', (projectId, command) => {
+    draft = undefined;
+    return save(str(projectId), str(command));
+  });
+  reg('draft', (projectId, command) => {
+    draft = command === undefined ? undefined : { projectId: str(projectId), command: str(command) };
+  });
+
+  return {
+    async commit() {
+      const left = draft;
+      draft = undefined;
+      if (left) await save(left.projectId, left.command).catch((error: unknown) => ctx.log(`команда перед запуском не сохранена: ${messageOf(error)}`, 'error'));
+    },
+  };
+}
+
 const plugin: PluginModule = {
+  state: { defaults: { approved: [] } },
   async activate(ctx: PluginContext) {
     const processes = ctx.os.process;
     const layer = ctx.os.envLayer;
@@ -83,9 +157,13 @@ const plugin: PluginModule = {
       },
     };
     ctx.subscriptions.add(ctx.contracts.provide('cyborg.env', '1.0', provided));
+    const commands = prelaunch(ctx, run, inherited.SHELL || '/bin/bash');
 
     const reg = (name: string, handler: (...args: unknown[]) => unknown): void => void ctx.subscriptions.add(ctx.commands.register(`managed-env.${name}`, handler));
-    reg('open', async () => void (await ctx.views.modal('env', { title: 'Окружение', size: { width: 820, height: 640 } })));
+    reg('open', async () => {
+      await ctx.views.modal('env', { title: 'Окружение', size: { width: 820, height: 640 } });
+      await commands.commit();
+    });
     reg('view', () => env.view());
     reg('names', () => env.inheritedNames());
     reg('save', async (defs) => {

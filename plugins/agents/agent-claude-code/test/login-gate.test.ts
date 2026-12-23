@@ -8,6 +8,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { LAUNCH_SCRIPT, LOGIN_GATE } from '../args.ts';
 import { bare, manifest, PLUGIN_DIR, rig as kernelRig } from './kit.ts';
+import { PRELAUNCH_GATE } from '../../../sessions/sessions/prelaunch.ts';
 
 function rig(t: { after: (fn: () => void) => void }, loggedIn: boolean | 'broken') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cyborg-gate-'));
@@ -64,13 +65,18 @@ describe('проверка входа в запуске плагина', () => {
   });
 
   it('правило launch агента и правило pty плагина sessions - ровно скрипт кода', () => {
-    const read = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8')) as { permissions: { pty: { program: string; args: string[] }[] } };
+    type Rule = { program: string; args: string[]; env?: string[]; deny?: string[] };
+    const read = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8')) as { permissions: { pty: Rule[] } };
     const consumer = read(path.join(PLUGIN_DIR, '..', '..', 'sessions', 'sessions', 'manifest.json')).permissions.pty.filter((rule) => rule.program === '$SHELL');
-    const [provider] = manifest.permissions.launch as { args: string[] }[];
+    const [provider, gated] = manifest.permissions.launch as Rule[];
     assert.deepEqual(provider?.args, ['-lc', LAUNCH_SCRIPT, 'cyborg']);
-    // Второе правило с `$SHELL` - вкладка обычной оболочки: оно ровно то, что объявил `agent-shell`, других нет.
+    // Второе правило запуска - тот же скрипт с командой проекта впереди (FR-21018): переменная с командой названа только в нём, запреты флагов те же.
+    assert.deepEqual(gated?.args, ['-lc', `${PRELAUNCH_GATE}\n${LAUNCH_SCRIPT}`, 'cyborg']);
+    assert.deepEqual(gated?.env, [...(provider?.env ?? []), 'CYBORG_PRELAUNCH']);
+    assert.deepEqual(consumer[1]?.deny, consumer[0]?.deny);
+    // Последнее правило с `$SHELL` - вкладка обычной оболочки: оно ровно то, что объявил `agent-shell`, других нет.
     const [shell] = (JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, '..', 'agent-shell', 'manifest.json'), 'utf8')) as { permissions: { launch: { args: string[] }[] } }).permissions.launch;
     assert.deepEqual(shell?.args, ['-i', '-l']);
-    assert.deepEqual(consumer.map((rule) => rule.args), [['-lc', LAUNCH_SCRIPT, 'cyborg'], shell?.args]);
+    assert.deepEqual(consumer.map((rule) => rule.args), [['-lc', LAUNCH_SCRIPT, 'cyborg'], gated?.args, shell?.args]);
   });
 });

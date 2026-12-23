@@ -17,6 +17,14 @@ const variable = (over: Partial<EnvVarView>): EnvVarView => ({
   ...over,
 });
 
+const DIRENV = 'eval-direnv';
+
+interface Prelaunch {
+  view: { project?: { id: string; name: string }; command?: string; direnv?: string; problem?: string };
+  /** Отказ сохранения. */
+  refuse: string;
+}
+
 interface Window {
   selected: [string, string][];
   calls: [string, ...unknown[]][];
@@ -30,7 +38,7 @@ interface Window {
   closed(): number;
 }
 
-async function open(v: EnvVarView, check: (w: Window) => Promise<void> | void, failureOutput: string | null = null): Promise<void> {
+async function open(v: EnvVarView, check: (w: Window) => Promise<void> | void, failureOutput: string | null = null, prelaunch: Partial<Prelaunch> = {}): Promise<void> {
   await withDocument(async () => {
     let view: EnvView = { vars: [v], problems: [], starting: true };
     const selected: [string, string][] = [];
@@ -44,6 +52,11 @@ async function open(v: EnvVarView, check: (w: Window) => Promise<void> | void, f
       reveal: () => 'значение-из-памяти',
       'failure-output': () => failureOutput,
       names: () => ['HOME', 'TOKEN', 'ZZ_KEY'],
+      'prelaunch-view': () => ({ project: null, command: '', direnv: DIRENV, ...prelaunch.view }),
+      'prelaunch-save': () => {
+        if (prelaunch.refuse) throw new Error(prelaunch.refuse);
+      },
+      'prelaunch-draft': () => undefined,
     };
     const ctx = {
       commands: {
@@ -197,4 +210,67 @@ describe('окно «Окружение»: подсказка имени и кн
       root.find('env-close').fire('click');
       assert.equal(closed(), 1);
     }));
+});
+
+const PROJECT = { id: 'p1', name: 'Шлюз' };
+const tick = (): Promise<void> => new Promise((r) => setImmediate(r));
+const prelaunchCalls = (w: Window): unknown[] => w.calls.filter(([name]) => name === 'managed-env.prelaunch-save' || name === 'managed-env.prelaunch-draft');
+
+describe('окно «Окружение»: команда перед запуском Claude', () => {
+  it('без выбранного проекта блока нет', async () => {
+    await open(variable({}), (w) => assert.equal(w.root.find('env-prelaunch').hidden, true));
+  });
+
+  it('блок называет проект, direnv предлагается только пустому полю и подставляется с сохранением', async () => {
+    await open(variable({}), async (w) => {
+      await until(() => !w.root.find('env-prelaunch').hidden, 'блок показан');
+      assert.equal(w.root.find('env-prelaunch-title').textContent, 'Команда перед запуском Claude · Шлюз');
+      const direnv = w.root.find('env-prelaunch-direnv');
+      assert.equal(direnv.hidden, false);
+      direnv.fire('click');
+      assert.equal(w.root.find('env-prelaunch-command').value, DIRENV);
+      assert.equal(direnv.hidden, true);
+      assert.deepEqual(prelaunchCalls(w), [['managed-env.prelaunch-save', 'p1', DIRENV]]);
+    }, null, { view: { project: PROJECT } });
+  });
+
+  it('набор уходит черновиком, изменение сохраняется один раз; возврат к сохранённому снимает черновик', async () => {
+    await open(variable({}), async (w) => {
+      await until(() => !w.root.find('env-prelaunch').hidden, 'блок показан');
+      const field = w.root.find('env-prelaunch-command');
+      assert.equal(field.value, 'nvm use');
+      assert.equal(w.root.find('env-prelaunch-direnv').hidden, true);
+      field.value = 'nvm use 22';
+      field.fire('input');
+      field.value = 'nvm use';
+      field.fire('input');
+      field.fire('change');
+      field.value = '';
+      field.fire('input');
+      assert.equal(w.root.find('env-prelaunch-direnv').hidden, false);
+      field.fire('change');
+      field.fire('change');
+      await tick();
+      assert.deepEqual(prelaunchCalls(w), [
+        ['managed-env.prelaunch-draft', 'p1', 'nvm use 22'],
+        ['managed-env.prelaunch-draft', 'p1'],
+        ['managed-env.prelaunch-draft', 'p1', ''],
+        ['managed-env.prelaunch-save', 'p1', ''],
+      ]);
+    }, null, { view: { project: PROJECT, command: 'nvm use' } });
+  });
+
+  it('отказ сохранения и ошибка чтения видны в окне, поле остаётся рабочим', async () => {
+    await open(variable({}), async (w) => {
+      await until(() => !w.root.find('env-prelaunch').hidden, 'блок показан');
+      assert.equal(w.root.find('env-error').textContent, 'Файл повреждён');
+      const field = w.root.find('env-prelaunch-command');
+      field.value = 'x';
+      field.fire('change');
+      await until(() => w.root.find('env-error').textContent === 'Команда длиннее 64 КиБ', 'отказ показан');
+      field.fire('change');
+      await tick();
+      assert.equal(prelaunchCalls(w).length, 2, 'несохранённое сохраняется снова');
+    }, null, { view: { project: PROJECT, problem: 'Файл повреждён' }, refuse: 'Команда длиннее 64 КиБ' });
+  });
 });
