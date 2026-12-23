@@ -193,3 +193,8 @@ button.branch {
   opacity: 0.55;
   cursor: default;
 }
+
+.menu-separator {
+  margin: 4px 0;
+  border-top: 1px solid var(--cy-border);
+}
