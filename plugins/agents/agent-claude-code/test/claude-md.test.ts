@@ -1,10 +1,13 @@
 // Перенос test/claude-md.test.ts ai-cyborg (ai-cyborg#100). Ядро теста получает правила приложения: `CLAUDE.md` плагинам закрыт (FR-CH-3031), а этот файл
 // пишется после подтверждения человека (cyborg-harness#293). Расхождения из-за этого: каталог `~/.claude` плагин не создаёт, а по символьной ссылке ядро не пишет.
 import assert from 'node:assert/strict';
-import { lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync, existsSync, realpathSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync, existsSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import type { PluginContext } from '@cyborg-harness/contracts';
+import type { RelocatedPath } from '@cyborg-harness/core';
 import { startKernel, type InlinePlugin, type StartKernelOptions, type TestKernel } from '@cyborg-harness/testing';
 import { claudeHome, toolbox } from '@cyborg-plugins/fixtures';
 import { claudeMdStore } from '../claude-md.ts';
@@ -22,7 +25,7 @@ interface Opened {
  * Ядро с плагином и подставным `cyborg.editor`: `answers` - что «человек» сохраняет по очереди, `null` - закрыл; `agree` - его ответы в диалоге ядра
  * о записи (без ответа - «да»); `confirm: false` - приложение без исключения для этого файла.
  */
-async function rig(options: { env?: Record<string, string>; editor?: boolean; confirm?: false } = {}) {
+async function rig(options: { env?: Record<string, string>; editor?: boolean; confirm?: false; relocated?: boolean } = {}) {
   const box = toolbox();
   const claude = claudeHome();
   const home = realpathSync(claude.dir);
@@ -53,10 +56,11 @@ async function rig(options: { env?: Record<string, string>; editor?: boolean; co
       },
     },
   };
+  const relocated = options.relocated ? await adapterRelocated() : undefined;
   const kernel: TestKernel = await startKernel({
     plugins: [PLUGIN_DIR, ...(options.editor === false ? [] : [editor])],
     // Правило приложения: `AGENT_FILES` адаптера Electron (cyborg-harness, electron/src/agent-files.ts).
-    os: { home, env: { PATH: box.env.PATH ?? '', HOME: home, SHELL: path.join(box.bin, 'shell'), ...options.env }, protectedFiles: [{ path: ['CLAUDE.md'], closed: 'write', label: 'конфигурация агента' }], ...(options.confirm !== false && { confirmedWrite }), shell: { openPath: async (p) => void system.push(p), openExternal: async () => undefined } },
+    os: { home, env: { PATH: box.env.PATH ?? '', HOME: home, SHELL: path.join(box.bin, 'shell'), ...options.env }, protectedFiles: [{ path: ['CLAUDE.md'], closed: 'write', label: 'конфигурация агента' }], ...(relocated && { relocated }), ...(options.confirm !== false && { confirmedWrite }), shell: { openPath: async (p) => void system.push(p), openExternal: async () => undefined } },
   });
   const file = path.join(home, '.claude', 'CLAUDE.md');
   return {
@@ -82,6 +86,12 @@ async function rig(options: { env?: Record<string, string>; editor?: boolean; co
       claude[Symbol.dispose]();
     },
   };
+}
+
+/** Перенос `~/.claude` переменной `CLAUDE_CONFIG_DIR` - у настоящего адаптера. */
+async function adapterRelocated(): Promise<readonly RelocatedPath[]> {
+  const file = path.resolve(import.meta.dirname, '../../../../node_modules/@cyborg-harness/electron/dist/src/agent-files.js');
+  return ((await import(pathToFileURL(file).href)) as { AGENT_RELOCATED: readonly RelocatedPath[] }).AGENT_RELOCATED;
 }
 
 const content = (file: string): string => (existsSync(file) ? readFileSync(file, 'utf8') : '<нет>');
@@ -225,11 +235,41 @@ describe('глобальный CLAUDE.md', () => {
     assert.equal(existsSync(store.file), false);
   });
 
-  it('CLAUDE_CONFIG_DIR в другом каталоге - сообщение с путём, не тот файл не показывается', async () => {
+  it('CLAUDE_CONFIG_DIR: правится и открывается CLAUDE.md из него, запись - после того же подтверждения; ~/.claude/CLAUDE.md не тронут', async () => {
+    const custom = realpathSync(mkdtempSync(path.join(tmpdir(), 'cyborg-claude-config-')));
+    try {
+      const file = path.join(custom, 'CLAUDE.md');
+      writeFileSync(file, 'свои правила');
+      await using r = await rig({ relocated: true, env: { CLAUDE_CONFIG_DIR: `${custom}//./` } });
+      mkdirSync(path.dirname(r.file), { recursive: true });
+      writeFileSync(r.file, 'прежние');
+      r.answers.push('новые правила');
+      await r.edit();
+      await until('записано', () => content(file) === 'новые правила');
+      assert.equal(r.opened[0]?.text, 'свои правила');
+      assert.deepEqual(r.asked, [{ pluginId: 'agent-claude-code', path: file, text: 'новые правила' }]);
+      assert.equal(content(r.file), 'прежние');
+      await r.kernel.run('agent-claude-code.claude-md.open');
+      assert.deepEqual(r.system, [file]);
+      assert.deepEqual(r.denied(), []);
+    } finally {
+      rmSync(custom, { recursive: true, force: true });
+    }
+  });
+
+  it('CLAUDE_CONFIG_DIR, на который ядро прав не даёт, - сообщение с путём и причиной, не тот файл не показывается', async () => {
     await using r = await rig({ env: { CLAUDE_CONFIG_DIR: '/opt/claude/' } });
     await r.edit();
-    assert.match(await r.notice(), /CLAUDE_CONFIG_DIR: \/opt\/claude\. /);
+    assert.match(await r.notice(), /\/opt\/claude\/CLAUDE\.md не прочитан \(PermissionDenied\)\. Каталог задан переменной CLAUDE_CONFIG_DIR/);
     assert.deepEqual(r.opened, []);
+  });
+
+  it('относительный CLAUDE_CONFIG_DIR - сообщение: общего файла нет', async () => {
+    await using r = await rig({ env: { CLAUDE_CONFIG_DIR: 'conf' } });
+    await r.edit();
+    assert.match(await r.notice(), /не абсолютным путём \(conf\)/);
+    assert.deepEqual(r.opened, []);
+    assert.deepEqual(r.denied(), []);
   });
 
   it('без редактора - сообщение; «Открыть в системе»: нет файла - как быть, есть файл - право чтения хватает', async () => {
