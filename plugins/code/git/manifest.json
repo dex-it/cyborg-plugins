@@ -29,7 +29,7 @@
   },
   "optional": { "cyborg.projects": "^1", "cyborg.sessions": "^1" },
   "permissions": {
-    "fs.read": ["workspace"],
+    "fs.read": ["workspace", "workspace.worktrees"],
     "process": [
       {
         "program": "git",

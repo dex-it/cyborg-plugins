@@ -126,6 +126,25 @@ describe('git: onChange', () => {
     }
   });
 
+  it('связанное worktree вне репозиториев (область workspace.worktrees): корень, ветка и статус отвечают', async () => {
+    using main = repo({ files: { 'a.txt': 'a\n' } });
+    const base = realpathSync(mkdtempSync(path.join(tmpdir(), 'cyborg-wt-')));
+    try {
+      const wt = path.join(base, 'wt');
+      main.git('worktree', 'add', '-q', '-b', 'wt', wt);
+      writeFileSync(path.join(wt, 'n.txt'), 'n\n');
+      await using t = await rig({ repos: [main.dir], probePermissions: { 'fs.read': ['workspace', 'workspace.worktrees'] } });
+      assert.equal(await t.git.root(wt), wt);
+      assert.equal(await t.git.branch(wt), 'wt');
+      assert.deepEqual((await t.git.status(wt))?.changes.map((c) => `${c.index}${c.worktree} ${c.path}`), ['?? n.txt']);
+      // Ветки и их смена - только у репозиториев проекта: worktree меняет сама сессия.
+      await assert.rejects(t.git.switch(wt, 'main'), /Некорректные аргументы git\.switch/);
+      t.clean();
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   it('worktree, основной репозиторий которого вне workspace: слежения нет, ошибки нет, status отвечает', async () => {
     using main = repo({ files: { 'a.txt': 'a\n' } });
     const base = realpathSync(mkdtempSync(path.join(tmpdir(), 'cyborg-wt-')));

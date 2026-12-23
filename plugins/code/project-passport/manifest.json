@@ -14,7 +14,7 @@
     "project-passport.fix": { "args": ["string", "string", "string"] }
   },
   "permissions": {
-    "fs.read": ["workspace"],
+    "fs.read": ["workspace", "workspace.worktrees"],
     "fs.write": ["workspace"]
   },
   "ui": {

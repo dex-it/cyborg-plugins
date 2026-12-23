@@ -29,7 +29,7 @@ describe('плагин viewer: состав', () => {
     const report = await checkPlugin(PLUGIN_DIR, { ignore: ['dist'], declarationPackages: ['@cyborg-plugins/contracts'] });
     assert.deepEqual(report.problems, []);
     assert.deepEqual(Object.keys(manifest.permissions).sort(), ['env', 'fs.read', 'fs.write', 'process', 'shell']);
-    assert.deepEqual(manifest.permissions['fs.read'], ['workspace']);
+    assert.deepEqual(manifest.permissions['fs.read'], ['workspace', 'workspace.worktrees']);
     assert.deepEqual(manifest.permissions['fs.write'], ['workspace'], 'запись в workspace, но не в .git: workspace.git не названо');
     assert.deepEqual(manifest.permissions['shell'], ['workspace', 'http:', 'https:']);
     assert.equal(manifest.permissions['pty'], undefined);

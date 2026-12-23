@@ -3,7 +3,9 @@
 // которым настоящий вид `sessions` вставляет путь в терминал (xterm в Node не живёт: терминал - запись вставок).
 
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import { dropIntoSession, pastePaths, TREE_PATH_MIME } from '../../../sessions/sessions/ui/drop-path.ts';
 import { FakeElement, until, withDocument } from './dom.ts';
@@ -85,6 +87,33 @@ describe('S2: смена cwd сессии на worktree переносит де�
       await until(() => v.roots()[0]?.title.endsWith('репозиторий проекта'), 'дерево проекта');
       v.view.dispose();
     });
+  });
+
+  it('связанное worktree вне репозиториев (workspace.worktrees): его файлы в дереве, строки тащит ядро, чужой путь - нет', async () => {
+    using r = repo({ files: { 'src/app.ts': 'app\n' } });
+    const base = realpathSync(mkdtempSync(path.join(tmpdir(), 'cyborg-wt-')));
+    try {
+      const worktree = path.join(base, 'wt');
+      r.git('worktree', 'add', '-q', '-b', 'wt', worktree);
+      files(worktree, { 'only-in-worktree.txt': 'w' });
+      writeFileSync(path.join(base, 'foreign.txt'), 'f');
+      const sessions = fakeSessions();
+      await using t = await rig({ sessions });
+      await t.setProject([r.dir]);
+      sessions.live.add(r.dir);
+      await withDocument(async () => {
+        const v = await show(t);
+        sessions.emit('s1', { type: 'cwd', cwd: worktree }, 'CC1');
+        await until(() => v.rows().some((x) => v.nameOf(x) === 'only-in-worktree.txt'), 'в дереве файлы worktree', 10000);
+        v.view.dispose();
+      });
+      // Право на перетаскиваемый путь ядро проверяет по `fs.read` плагина вида: файл и каталог worktree и репозитория - да, соседний файл - нет.
+      for (const dragged of [path.join(worktree, 'only-in-worktree.txt'), worktree, path.join(r.dir, 'src'), path.join(r.dir, 'src', 'app.ts')])
+        assert.equal(await t.kernel.readablePath('files', dragged), dragged);
+      assert.equal(await t.kernel.readablePath('files', path.join(base, 'foreign.txt')), undefined);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 
   it('две сессии: у каждой свой корень и своё раскрытие; выбор вкладки области не сбивается событиями другой сессии, пока выбран', async () => {

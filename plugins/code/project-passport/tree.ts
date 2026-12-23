@@ -1,6 +1,6 @@
 // Дерево сессии настройки (D-55, ai-cyborg: src/main/session-tree.ts): worktree того же репозитория, где сейчас рабочий каталог сессии, иначе сам репозиторий.
-// Плагину git не нужен: у worktree на месте `.git` лежит файл `gitdir: <общий каталог>/worktrees/<имя>`. Worktree вне репозиториев проекта
-// шлюз не читает - тогда проверяется рабочая копия (`session-isolation` заводит worktree в `<репозиторий>/.claude/worktrees/`).
+// Плагину git не нужен: у worktree на месте `.git` лежит файл `gitdir: <общий каталог>/worktrees/<имя>`. Связанное worktree вне репозиториев
+// проекта шлюз читает по `workspace.worktrees` (`session-isolation` заводит worktree внутри - `<репозиторий>/.claude/worktrees/`).
 
 import type { PassportFs } from './files.ts';
 import { normalize, resolve } from './paths.ts';
