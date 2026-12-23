@@ -1,4 +1,4 @@
-import type { Disposable, OsFs, PluginContext, Remote, Sessions, TreeMark, TreeMarkKind } from '@cyborg-harness/contracts';
+import type { Disposable, OsFs, PluginContext, Remote, SessionInfo, Sessions, TreeMark, TreeMarkKind } from '@cyborg-harness/contracts';
 
 // Удалённые клоны (FR-17006, M-05d): вкладка удалённой сессии и каталоги её клонов приходят от `cyborg.sessions` 1.4 (`list`, `active`, `SessionInfo.remote`), а читает их команда
 // `remote-sessions.fs` (только чтение, границу клонов держит демон на хосте). Пути хоста плагин не разбирает: корни берутся из `remote.roots` как есть.
@@ -23,8 +23,8 @@ export interface RemoteSide {
   /** Перечитывает вкладки и активную сессию; поставщик без `list` (до 1.4) - вкладок нет. */
   refresh(): Promise<void>;
   readonly tabs: readonly RemoteTab[];
-  /** Id активной сессии, если её вкладка удалённая. */
-  activeRemote(): string | null;
+  /** Активная вкладка (по последнему `refresh`): `null` - вкладок нет, `undefined` - поставщик её не называет (до 1.4). */
+  current(): SessionInfo | null | undefined;
   /** Какому клону принадлежит путь (по последнему `refresh`); не удалённый - `undefined`. */
   find(path: string): RemoteHit | undefined;
   /** Файловая операция над клонами сессии. */
@@ -47,7 +47,7 @@ const KINDS: Record<string, TreeMarkKind> = {
 
 export function createRemote(ctx: PluginContext): RemoteSide {
   let tabs: RemoteTab[] = [];
-  let active: string | null = null;
+  let current: SessionInfo | null | undefined;
   const sessions = (): Remote<Sessions> | undefined => ctx.contracts.get('cyborg.sessions', 1) as Remote<Sessions> | undefined;
 
   const find = (path: string): RemoteHit | undefined => {
@@ -71,7 +71,7 @@ export function createRemote(ctx: PluginContext): RemoteSide {
       const s = sessions();
       if (typeof s?.list !== 'function') {
         tabs = [];
-        active = null;
+        current = undefined;
         return;
       }
       try {
@@ -88,7 +88,11 @@ export function createRemote(ctx: PluginContext): RemoteSide {
                 },
               ],
         );
-        active = typeof s.active === 'function' ? await s.active() : null;
+        if (typeof s.active !== 'function') current = undefined;
+        else {
+          const id = await s.active();
+          current = all.find((i) => i.id === id) ?? null;
+        }
       } catch (error) {
         ctx.log(`cyborg.sessions.list: ${messageOf(error)}`, 'warn');
       }
@@ -96,7 +100,7 @@ export function createRemote(ctx: PluginContext): RemoteSide {
     get tabs() {
       return tabs;
     },
-    activeRemote: () => (active !== null && tabs.some((t) => t.id === active) ? active : null),
+    current: () => current,
     find,
     call,
     route(fs) {

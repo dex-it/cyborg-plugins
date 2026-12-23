@@ -24,7 +24,8 @@ describe('удалённые агенты по MCP: spawn_agent, report_done, se
     assert.equal(remote?.parent, boss.number);
     assert.equal(remote?.child, true);
     assert.equal(peers.find((p) => p.self)?.host, undefined, 'руководитель локальный');
-    assert.ok(readFileSync(r.cyborg('sessions', agent.sid, 'meta.json'), 'utf8').includes('"origin": "tool"') || readFileSync(r.cyborg('sessions', agent.sid, 'meta.json'), 'utf8').includes('"origin":"tool"'));
+    // meta.json пишет демон на хосте: запись может ещё идти, когда вкладка уже видна.
+    await until('происхождение в meta.json', () => /"origin": ?"tool"/.test(readFileSync(r.cyborg('sessions', agent.sid, 'meta.json'), 'utf8')));
     assert.deepEqual((await agent.mcp.tools()).toSorted(), ['list_sessions', 'report_done', 'send_to_session', 'set_task']);
     await until('клон на ветке sp1', () => readFileSync(r.cyborg('work', agent.sid, readdirSync(r.cyborg('work', agent.sid))[0] ?? '', '.git', 'HEAD'), 'utf8').includes('sp1'));
   });

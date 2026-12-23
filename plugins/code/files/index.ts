@@ -58,7 +58,7 @@ const plugin: PluginModule = {
     });
 
     // Область, чьё дерево сейчас живое, и что о ней сказали виду. Вызовы `files.view` идут по очереди: открытие области не перемешивается с другим.
-    const current: { id: string; auto: string; key: string; infos: ScopeInfo[]; hint: string | null } = { id: PROJECT, auto: PROJECT, key: '', infos: [], hint: null };
+    const current: { id: string; auto: string; switched: number; key: string; infos: ScopeInfo[]; hint: string | null } = { id: PROJECT, auto: PROJECT, switched: 0, key: '', infos: [], hint: null };
     let chain: Promise<unknown> = Promise.resolve();
     const serial = <T>(job: () => Promise<T>): Promise<T> => {
       const next = chain.then(job, job);
@@ -67,16 +67,17 @@ const plugin: PluginModule = {
     };
 
     let items: readonly TreeActionItem[] = [];
-    const reply = (): ViewReply => ({ epoch, version, scope: current.id, auto: current.auto, scopes: current.infos, hint: current.hint, roots: live.views(), actions: items, mac: process.platform === 'darwin' });
+    const reply = (): ViewReply => ({ epoch, version, scope: current.id, auto: current.auto, switched: current.switched, scopes: current.infos, hint: current.hint, roots: live.views(), actions: items, mac: process.platform === 'darwin' });
     const actions = registerActions(ctx, { scope: () => current.id, roots: () => live.views().map((r) => r.path), remote, changed: touch });
 
     async function ensure(requested: string | undefined): Promise<void> {
-      const { infos, auto } = await scopes.list();
+      const { infos, auto, switched } = await scopes.list();
       const id = requested !== undefined && requested !== '' && infos.some((i) => i.id === requested) ? requested : auto;
       const { specs, hint } = await scopes.rootsOf(id);
       const key = `${id}\0${JSON.stringify(specs)}`;
       current.id = id;
       current.auto = auto;
+      current.switched = switched;
       current.infos = infos;
       current.hint = hint;
       if (key !== current.key) {
