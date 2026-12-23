@@ -33,7 +33,7 @@
     "menus": [{ "id": "edit", "menu": "workspace", "title": "Кнопки…", "command": "command-buttons.edit", "order": 200 }]
   },
   "permissions": {
-    "fs.read": ["workspace"],
+    "fs.read": ["workspace", "workspace.worktrees"],
     "shell": ["plugin-data"],
     "process": [
       { "program": "$SHELL", "args": ["-lc", "exec </dev/null 2>&1\ncyborg_command=$1\nshift\ntrap : TERM\n( eval \"$cyborg_command\" )\ncyborg_status=$?\ntrap '' TERM\n( sleep 2; kill -KILL -$$ ) >/dev/null 2>&1 &\nkill -TERM -$$ 2>/dev/null\nexit \"$cyborg_status\"", "cyborg-action"] }

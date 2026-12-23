@@ -111,12 +111,16 @@ const plugin: PluginModule = {
       lookups: () => ctx.contracts.all('cyborg.pr-lookup', 1).map((provider) => (request) => provider.impl.find(request)),
     };
 
-    // Вопрос о выходе: ядро знает только «несохранённую правку», поэтому идущие команды идут тем же счётом с пояснением.
+    // Вопрос о выходе: правка окна «Кнопки» - несохранённая, идущие команды - отдельным счётом («Фоновых команд: N», ядро rc.16).
+    // Ядро без `setRunning` знает только несохранённую правку: там команды идут тем же счётом с пояснением.
     let draft: WindowDraft | null = null;
-    const setUnsaved = async (): Promise<void> => {
-      if (typeof ctx.window.setUnsaved !== 'function') return;
+    const tellQuit = async (): Promise<void> => {
       const running = actions.jobs.count();
-      await ctx.window.setUnsaved((draft ? 1 : 0) + running, running ? `идут фоновые команды: ${String(running)}, выход их остановит` : undefined);
+      const separate = typeof ctx.window.setRunning === 'function';
+      if (separate) await ctx.window.setRunning(running);
+      if (typeof ctx.window.setUnsaved !== 'function') return;
+      const mixed = separate ? 0 : running;
+      await ctx.window.setUnsaved((draft ? 1 : 0) + mixed, mixed ? `идут фоновые команды: ${String(mixed)}, выход их остановит` : undefined);
     };
     const actions = createActionsHost(ctx, {
       store: actionStore,
@@ -124,7 +128,7 @@ const plugin: PluginModule = {
       mac,
       sources,
       isExited: (sessionId) => exited.has(sessionId),
-      busyChanged: () => void setUnsaved().catch((error: unknown) => ctx.log(messageOf(error), 'warn')),
+      busyChanged: () => void tellQuit().catch((error: unknown) => ctx.log(messageOf(error), 'warn')),
     });
 
     const bar = new CommandBar({
@@ -207,7 +211,7 @@ const plugin: PluginModule = {
         restore = left;
       }
       draft = null;
-      await setUnsaved();
+      await tellQuit();
       await reload();
     }
     async function openWindow(request: WindowRequest): Promise<void> {
@@ -218,7 +222,7 @@ const plugin: PluginModule = {
     ctx.commands.register('command-buttons.seen', (key) => bar.seen(String(key)));
     ctx.commands.register('command-buttons.unsaved', async (value) => {
       draft = typeof value === 'object' && value !== null ? (value as WindowDraft) : null;
-      await setUnsaved();
+      await tellQuit();
     });
     ctx.commands.register('command-buttons.confirm', (message) => confirm(String(message)));
 
