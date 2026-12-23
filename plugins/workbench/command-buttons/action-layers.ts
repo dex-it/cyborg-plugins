@@ -28,7 +28,11 @@ import {
   parseHotkey,
   parseLayer,
   placeLayer,
+  PROJECT_PREFIX_REASON,
+  PROJECT_SUBMIT_REASON,
+  projectTurnsOnSend,
   sameLabel,
+  startsAsCommand,
   TEXT_MAX,
   type ActionsConfig,
   type BarRow,
@@ -351,7 +355,8 @@ function applyEntry(row: Row, e: ActionEntry, layer: FileLayer, issues: ButtonIs
         delete out.from.mode;
       }
     } else {
-      if (e.submit !== undefined) set('submit', e.submit);
+      if (projectTurnsOnSend(layer, row, e)) bad('submit', PROJECT_SUBMIT_REASON);
+      else if (e.submit !== undefined) set('submit', e.submit);
       if (e.mode !== undefined) {
         if (row.kind === 'console') set('mode', e.mode);
         else bad('mode', 'mode: поле не применимо');
@@ -521,6 +526,7 @@ function toRecord(r: Row, effective: boolean): ActionRecord {
     ...(r.description ? { description: r.description } : {}),
     from: r.origin,
     disabled: r.disabled === true,
+    ...(r.from.text === 'workspace' ? { projectText: true } : {}),
   };
 }
 
@@ -566,6 +572,11 @@ export function checkActionsLayer(layer: FileLayer, entries: ActionEntry[], conf
   const resolved: ButtonIssue[] = [];
   const rows = resolveRows([...lower, { layer, entries: own }], mac, resolved);
   issues.push(...resolved.filter((i) => i.layer === layer));
+  if (layer === 'workspace') {
+    for (const r of rows) {
+      if (r.kind === 'agent' && r.from.text === layer && startsAsCommand(r.text)) issues.push({ place: r.place, layer, label: r.label, field: 'text', message: `«${r.label}»: ${PROJECT_PREFIX_REASON}` });
+    }
+  }
   for (const e of own) {
     if (typeof e.hotkey !== 'string') continue;
     const other = hotkeyProblem(e.hotkey, e.place, !mac);

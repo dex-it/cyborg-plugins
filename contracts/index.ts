@@ -555,7 +555,7 @@ export type TreeActionOutcome =
 
 /**
  * `cyborg.tree-actions` 1, кратность one, поставщик `command-buttons`, потребитель `files`.
- * `reasons` и `run` объявляются с `guard` `fs.read` на `0.root`. Без поставщика у `files` остаётся встроенный набор.
+ * `reasons` и `run` объявляются с `guard` `fs.read` на `0.root`, `run` - ещё и `fs.write`: запущенная команда меняет файлы корня. Без поставщика у `files` остаётся встроенный набор.
  */
 export interface TreeActions {
   /** Набор в порядке меню: встроенные и свои; выключенных записей в нём нет. */
