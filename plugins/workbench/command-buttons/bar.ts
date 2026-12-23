@@ -4,7 +4,7 @@
 import type { SessionBarDraft, SessionBarExpanded, SessionBarItem, SessionBarState } from '@cyborg-plugins/contracts';
 import { resolveActions } from './action-layers.ts';
 import type { RunMode } from './actions.ts';
-import { expandCommand, placeholdersOf, PROJECT_PREFIX_REASON, startsAsCommand, type ActionsConfig, type ButtonPlace, type CommandButton, type CommandsConfig, type FileLayer, type Placeholder, type PlaceholderValues } from './commands.ts';
+import { expandCommand, modeSignRefusal, placeholdersOf, PROJECT_ENTER_NOTE, PROJECT_PREFIX_REASON, startsAsCommand, type ActionsConfig, type ButtonPlace, type CommandButton, type CommandsConfig, type FileLayer, type Placeholder, type PlaceholderValues } from './commands.ts';
 import type { ButtonsNotice } from './service.ts';
 
 export const SUBMIT_DELAY_MS = 150;
@@ -30,8 +30,8 @@ export interface WindowRequest {
 /** Ключ пометки «новая»: тот же, что у строки окна. */
 export const freshKey = (place: string, label: string): string => `${place}:${label.trim().toLowerCase()}`;
 
-/** Кнопка полосы; у консольной - режим запуска. */
-export type BarButton = CommandButton & { readonly console?: RunMode };
+/** Кнопка полосы; у консольной - режим запуска; `held` - Enter придержан из-за слоя проекта. */
+export type BarButton = CommandButton & { readonly console?: RunMode; readonly held?: boolean };
 
 export interface BarDeps {
   readonly mac: boolean;
@@ -128,12 +128,14 @@ export class CommandBar {
     this.#loaded = key;
     this.#hasProject = hasProject;
     const resolved = resolveActions({ globalActions: undefined, workspaceActions: undefined, ...config }, this.#deps.mac);
+    const held = new Set(resolved.records.filter((r) => r.place === 'bar' && r.holdEnter).map((r) => r.label));
     this.#commands = resolved.bar
       .filter((r) => !r.disabled)
       .map((r): BarButton => ({
         label: r.label,
         text: r.text,
-        submit: r.kind === 'console' ? true : r.submit,
+        submit: r.kind === 'console' ? true : r.submit && !held.has(r.label),
+        ...(held.has(r.label) && { held: true }),
         ...(r.hotkey && !r.hotkeyLostTo && { hotkey: r.hotkey }),
         ...(r.description && { description: r.description }),
         ...(r.kind === 'console' && { console: r.mode ?? 'terminal' }),
@@ -269,9 +271,10 @@ export class CommandBar {
         this.#say(sessionId, `${button.label}: ${out.reason}`, true);
         return;
       }
-      // Текст может начинаться с подставленного значения: итог судится тоже.
-      if (fromProject && startsAsCommand(out.text)) {
-        this.#say(sessionId, `${button.label}: ${PROJECT_PREFIX_REASON}`, true);
+      // Текст может начинаться с подставленного значения: судится итог.
+      const refused = modeSignRefusal(out.text, button.text, fromProject);
+      if (refused !== null) {
+        this.#say(sessionId, `${button.label}: ${refused}`, true);
         return;
       }
       await send(sessionId, out.text);
@@ -284,7 +287,7 @@ export class CommandBar {
         }
         await send(sessionId, '\r');
       }
-      this.#say(sessionId, null);
+      this.#say(sessionId, button.held ? `${button.label}: ${PROJECT_ENTER_NOTE}` : null, true);
     } catch (error) {
       this.#say(sessionId, `${button.label}: ${messageOf(error)}`, true);
     } finally {

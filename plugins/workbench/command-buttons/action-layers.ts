@@ -31,6 +31,7 @@ import {
   PROJECT_PREFIX_REASON,
   PROJECT_SUBMIT_REASON,
   projectTurnsOnSend,
+  sameHotkey,
   sameLabel,
   startsAsCommand,
   TEXT_MAX,
@@ -541,17 +542,34 @@ function layersOf(config: ActionsConfig, mac: boolean, issues: ButtonIssue[], up
   return out;
 }
 
+/**
+ * Своему тексту агенту с «!» или «#» Enter не нажимается, если без слоя проекта то же нажатие его бы не отправило: проект включил Enter,
+ * дал или освободил сочетание или жест, вернул выключенную запись. `without` - действующий набор без слоя проекта.
+ */
+function holdProjectEnter(records: ActionRecord[], without: ActionRecord[], mac: boolean): ActionRecord[] {
+  return records.map((rec) => {
+    if (rec.kind !== 'agent' || !rec.submit || rec.projectText || !startsAsCommand(rec.text)) return rec;
+    const same = without.some(
+      (w) => w.place === rec.place && sameLabel(w.label, rec.label) && w.submit && (!rec.hotkey || sameHotkey(w.hotkey, rec.hotkey, mac)) && (!rec.gesture || w.gesture === rec.gesture),
+    );
+    return same ? rec : { ...rec, holdEnter: true };
+  });
+}
+
+const effectiveRecords = (rows: Row[]): ActionRecord[] => rows.filter((r) => !r.disabled).map((r) => toRecord(r, true));
+
 /** Действующий набор двух мест: встроенные, общий слой, слой воркспейса; каждый слой - из двух файлов. */
 export function resolveActions(config: ActionsConfig, mac: boolean): ActionsView {
   const issues: ButtonIssue[] = [];
   const rows = resolveRows(layersOf(config, mac, issues), mac, issues);
+  const without = effectiveRecords(resolveRows(layersOf(config, mac, [], 'global'), mac, []));
   const problems = [config.globalActionsProblem, config.workspaceActionsProblem].filter((p): p is string => typeof p === 'string');
   return {
     bar: rows.filter((r) => r.place === 'bar').map(toBar),
     tree: rows
       .filter((r) => r.place === 'tree')
       .map((r) => ({ record: toRecord(r, false), ...(r.hotkeyLostTo ? { hotkeyLostTo: r.hotkeyLostTo } : {}), ...(r.gestureLostTo ? { gestureLostTo: r.gestureLostTo } : {}) })),
-    records: rows.filter((r) => !r.disabled).map((r) => toRecord(r, true)),
+    records: holdProjectEnter(effectiveRecords(rows), without, mac),
     issues,
     problems: [...problems, ...issues.map((i) => i.message)],
   };

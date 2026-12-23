@@ -528,6 +528,14 @@ const COMMAND_PREFIX = /^[\s\p{Cf}]*[!#]/u;
 /** Файл проекта приходит из репозитория, поэтому его текст с такими знаками в сессию агента не уходит; свой общий набор человека это не касается. */
 export const PROJECT_PREFIX_REASON = 'текст из файла проекта начинается с «!» или «#»: в сессию агента он не уходит';
 export const startsAsCommand = (text: string): boolean => COMMAND_PREFIX.test(text);
+export const SUBSTITUTED_PREFIX_REASON = 'после подстановки текст начинается с «!» или «#»: в сессию агента он не уходит';
+export const PROJECT_ENTER_NOTE = 'Enter не нажат: текст начинается с «!» или «#», а запуск этой кнопки меняет файл проекта - проверьте и нажмите Enter сами';
+/** Почему готовый (после подстановок) текст в сессию не идёт: первый знак «!» или «#» вправе поставить только сам текст записи не из файла проекта. */
+export const modeSignRefusal = (sent: string, template: string, fromProject: boolean): string | null => {
+  if (!startsAsCommand(sent)) return null;
+  if (fromProject) return PROJECT_PREFIX_REASON;
+  return startsAsCommand(template) ? null : SUBSTITUTED_PREFIX_REASON;
+};
 export const PROJECT_SUBMIT_REASON = 'submit: файл проекта не включает Enter у своей команды с «!» или «#»';
 /** Частичная запись файла проекта сделала бы из вставки команды человека отправку по нажатию. */
 export const projectTurnsOnSend = (layer: Layer, lower: { text: string; submit: boolean }, entry: { text?: string; submit?: boolean }): boolean =>

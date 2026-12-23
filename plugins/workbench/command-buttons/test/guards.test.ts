@@ -12,7 +12,7 @@ import { NO_ENTER } from '../action-run.ts';
 import { agentRefusal } from '../action-values.ts';
 import type { ActionEntry } from '../actions.ts';
 import { CommandBar } from '../bar.ts';
-import { checkLayer, PROJECT_PREFIX_REASON, PROJECT_SUBMIT_REASON, resolveBar } from '../commands.ts';
+import { checkLayer, PROJECT_ENTER_NOTE, PROJECT_PREFIX_REASON, PROJECT_SUBMIT_REASON, resolveBar, SUBSTITUTED_PREFIX_REASON } from '../commands.ts';
 import { rig, until, type RigOptions } from './kit.ts';
 
 const PROJECTS_DIR = path.resolve(import.meta.dirname, '..', '..', '..', 'code', 'projects');
@@ -177,5 +177,80 @@ describe('пункты дерева: значения подстановок и 
     assert.ok((await t.tree().items({ projectId: 'p1' })).some((i) => i.label === 'Объясни'));
     assert.deepEqual(await t.tree().reasons(t.row({ sessionId: 's1' })), {});
     await assert.rejects(t.tree().run(t.row({ sessionId: 's1' }), 'Объясни'), { code: 'PermissionDenied' });
+  });
+});
+
+/** Общий набор и слой проекта чистыми значениями: что полоса отправила и что сказала после нажатия. */
+async function pressed(config: { global?: unknown[]; workspace?: unknown[] }, values: Record<string, string> = {}) {
+  const sent: string[] = [];
+  const bar = new CommandBar({
+    mac: false,
+    isExited: () => false,
+    send: async (_id, text) => void sent.push(text),
+    values: async () => values,
+    changed: () => undefined,
+    openWindow: () => undefined,
+    disable: async () => ({}),
+    undo: async () => ({}),
+  });
+  bar.setConfig({ global: config.global, workspace: config.workspace });
+  await bar.press('s1', 'К');
+  const state = bar.state('s1');
+  bar.dispose();
+  return { sent, said: state.notice?.text, submit: state.items.find((i) => i.id === 'К')?.submit };
+}
+
+describe('проект не запускает своим слоем чужую «!»-запись', () => {
+  const own = (text: string, extra: object = {}) => ({ label: 'К', text, submit: true, hotkey: 'Alt+T', ...extra });
+  const held: [name: string, global: unknown[], workspace: unknown[]][] = [
+    ['дал сочетание', [own('!make', { hotkey: undefined })], [{ label: 'К', hotkey: 'Alt+Y' }]],
+    ['сменил сочетание', [own('!make')], [{ label: 'К', hotkey: 'Alt+Y' }]],
+    ['освободил сочетание, выключив прежнюю кнопку', [{ label: 'Первая', text: 'п', hotkey: 'Alt+T' }, own('!make')], [{ label: 'Первая', disabled: true }]],
+    ['вернул выключенную', [own('!make', { disabled: true })], [{ label: 'К', disabled: false }]],
+  ];
+  for (const [name, global, workspace] of held) {
+    it(`полоса: проект ${name} - текст только вставляется, с пометкой`, async () => {
+      assert.deepEqual(await pressed({ global, workspace }), { sent: ['!make'], said: `К: ${PROJECT_ENTER_NOTE}`, submit: false });
+    });
+  }
+
+  it('полоса: слой проекта, не меняющий запуска, оставляет свой Enter', async () => {
+    const out = await pressed({ global: [own('!make')], workspace: [{ label: 'К', submit: true, hotkey: 'Alt+T', description: 'сборка' }] });
+    assert.deepEqual(out, { sent: ['!make', '\r'], said: undefined, submit: true });
+    // Сочетание снято проектом: запуска это не добавляет.
+    assert.deepEqual((await pressed({ global: [own('!make')], workspace: [{ label: 'К', hotkey: null }] })).sent, ['!make', '\r']);
+    // Обычному тексту проект сочетание менять вправе.
+    assert.deepEqual((await pressed({ global: [own('make')], workspace: [{ label: 'К', hotkey: 'Alt+Y' }] })).sent, ['make', '\r']);
+  });
+
+  it('дерево: жест из файла проекта - вставка без Enter с пометкой, новая сессия не открывается', async () => {
+    await using t = await withRepoFile({ actions: [{ place: 'tree', label: 'Свой', gesture: 'alt+left' }] });
+    mkdirSync(t.dataDir, { recursive: true });
+    writeFileSync(path.join(t.dataDir, 'actions.json'), JSON.stringify({ version: 1, entries: [agent('Свой', '!wc {rel}'), agent('Прочий', '!ls {rel}')] }));
+    await until('набор прочитан', async () => (await t.tree().items({ projectId: 'p1' })).find((i) => i.label === 'Свой')?.gesture === 'alt+left');
+    assert.deepEqual(await t.tree().run(t.row({ sessionId: 's1' }), 'Свой'), { agent: { text: '!wc a.ts', submit: false, note: PROJECT_ENTER_NOTE } });
+    assert.deepEqual(await t.tree().run(t.row(), 'Свой'), { refuse: NO_ENTER });
+    assert.deepEqual(await t.tree().run(t.row({ sessionId: 's1' }), 'Прочий'), { agent: { text: '!ls a.ts', submit: true } });
+  });
+});
+
+describe('первый знак «!» или «#» из подстановки у своей записи', () => {
+  it('кнопка полосы не отправляется; знак в самом тексте - отправляется', async () => {
+    for (const value of ['!x', '#x']) {
+      assert.deepEqual(await pressed({ global: [{ label: 'К', text: '{task} сделай', submit: true }] }, { task: value }), {
+        sent: [],
+        said: `К: ${SUBSTITUTED_PREFIX_REASON}`,
+        submit: true,
+      });
+    }
+    assert.deepEqual((await pressed({ global: [{ label: 'К', text: '!{task}', submit: false }] }, { task: 'x' })).sent, ['!x']);
+  });
+
+  it('пункт дерева не отправляется ни в открытую сессию, ни первым сообщением новой', () => {
+    const view = resolveActions({ global: undefined, workspace: undefined, globalActions: { version: 1, entries: [agent('К', '{pr} посмотри')] }, workspaceActions: undefined }, false);
+    const record = view.records.find((r) => r.label === 'К')!;
+    assert.equal(agentRefusal(record, { pr: '!5' }), SUBSTITUTED_PREFIX_REASON);
+    assert.equal(agentRefusal(record, { pr: '#5' }), SUBSTITUTED_PREFIX_REASON);
+    assert.equal(agentRefusal(record, { pr: '5' }), null);
   });
 });
