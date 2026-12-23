@@ -1,11 +1,10 @@
 // Глобальные инструкции Claude Code (`~/.claude/CLAUDE.md`) из меню «Воркспейс» (ai-cyborg: src/main/claude-md.ts): их подгружает каждая сессия на этой
-// машине. Редактор - `cyborg.editor`; права `fs.read` и `shell` называют только этот файл. Сохранения нет: ядро не даёт плагинам писать `CLAUDE.md`
-// (cyborg-harness FR-CH-3031), и обходить запрет нельзя.
+// машине. Редактор - `cyborg.editor`; права `fs.read`, `fs.write` и `shell` называют только этот файл. Писать `CLAUDE.md` плагинам ядро не даёт
+// (cyborg-harness FR-CH-3031), кроме одного исключения: этот файл - после подтверждения человека в диалоге ядра на каждое сохранение. Другого пути записи нет.
 import type { OsFs, PluginContext } from '@cyborg-harness/contracts';
 import type { Editor } from '@cyborg-plugins/contracts';
 
 const TITLE = 'Глобальный CLAUDE.md';
-const EDITOR_TITLE = `${TITLE} (сохранение недоступно)`;
 const MAX_DIALOG_TEXT = 2000;
 
 /** Чтение глобального CLAUDE.md: нет файла - пустой текст; problem - файл есть, но не прочитан. */
@@ -30,13 +29,20 @@ export function claudeMdStore(fs: OsFs, home: string) {
   return {
     file,
     read,
-    /** Сверки сохранения без самой записи: причина отказа всегда есть. base - текст, от которого шла правка. */
-    async save(text: unknown, base: unknown): Promise<{ error: string }> {
+    /** Запись после сверок и подтверждения человека (спрашивает ядро внутри `writeText`). base - текст, от которого шла правка. */
+    async save(text: unknown, base: unknown): Promise<{ error?: string }> {
       if (typeof text !== 'string' || typeof base !== 'string') return { error: 'Некорректная запись CLAUDE.md' };
       const current = await read();
       if (current.problem !== undefined) return { error: current.problem };
       if (current.text !== base) return { error: `${file} изменился на диске после открытия редактора. Скопируйте правку и откройте редактор заново.` };
-      return { error: `${file} не сохранён: ядро не даёт плагинам писать CLAUDE.md (конфигурация агента, FR-CH-3031). Скопируйте правку и внесите её сами: «Открыть CLAUDE.md в системе».` };
+      try {
+        await fs.writeText(file, text);
+        return {};
+      } catch (error) {
+        // Каталог настроек плагин не создаёт: права на него нет, исключение ядра - только для самого файла.
+        if (codeOf(error) === 'NotFound') return { error: `${file} не сохранён: нет каталога ${home}/.claude. Запустите claude хотя бы раз и сохраните снова.` };
+        return { error: `${file} не сохранён: ${error instanceof Error ? error.message : String(error)}` };
+      }
     },
   };
 }
@@ -66,9 +72,10 @@ export function registerClaudeMd(ctx: PluginContext): void {
     if (editor === undefined) return notice('Редактор недоступен: включите плагин viewer.');
     let draft = text;
     for (;;) {
-      const result = await editor.open({ title: EDITOR_TITLE, text: draft, language: 'markdown' });
+      const result = await editor.open({ title: TITLE, text: draft, language: 'markdown' });
       if (!result.saved) return;
       const { error } = await store.save(result.text, text);
+      if (error === undefined) return;
       // Окно уже закрыто: оно открывается снова с набранным текстом, чтобы правку не потерять.
       draft = result.text;
       await notice(error);

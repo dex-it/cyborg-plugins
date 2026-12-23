@@ -76,6 +76,7 @@ export function nodeFs(log: string[] = []): OsFs {
     watch: unsupported('watch'),
     writeText: unsupported('writeText'),
     mkdir: unsupported('mkdir'),
+    trash: unsupported('trash'),
     async remove(p) {
       log.push(p);
       await rm(p, { recursive: true, force: true });
