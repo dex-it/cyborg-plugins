@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../node_modules/@cyborg-harness/contracts/manifest.schema.json",
+  "id": "trackers-http",
+  "version": "1.0.0",
+  "engines": { "cyborg": "^1" },
+  "provides": { "trackers-http.provider": "1.0" },
+  "config": { "version": 1 },
+  "commands": {
+    "trackers-http.list": { "args": ["string", "string", "string"], "callers": "plugins" },
+    "trackers-http.hubs": {},
+    "trackers-http.set-token": { "args": ["string", "string"] },
+    "trackers-http.clear-token": { "args": ["string"] }
+  },
+  "permissions": { "net": ["config:hubs"] },
+  "ui": { "views": { "main": { "module": "./ui/main.js", "area": "sidebar", "order": 850, "title": "Трекер по HTTP" } } }
+}

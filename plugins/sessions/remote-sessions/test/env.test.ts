@@ -171,3 +171,39 @@ describe('переменные на настоящем демоне', () => {
     await r.call('remote-sessions.close', info.resumeId, true);
   });
 });
+
+describe('перезапуск с новым окружением: сон по запросу (FR-21016)', () => {
+  const sleeping = (item: Record<string, unknown> | undefined, features = ['vars', 'sleep']) => {
+    const sent: Record<string, unknown>[] = [];
+    const stub = {
+      host: 'dev1',
+      features,
+      ensure: () => Promise.resolve(),
+      request: async (msg: Record<string, unknown>): Promise<Msg> => {
+        sent.push(msg);
+        return { type: String(msg.type), sessions: item ? [item] : [] };
+      },
+    } as unknown as Host;
+    const service = new RemoteService({ host: () => stub, hostOf: () => 'dev1', aliases: () => ['dev1'], remember: () => undefined } as unknown as ServiceDeps);
+    return { sent, sleep: () => service.sleep(SID), types: () => sent.map((m) => m.type) };
+  };
+
+  it('сессия человека усыпляется: демону уходит sleep с её идентификатором', async () => {
+    const r = sleeping({ sid: SID, origin: 'human' });
+    await r.sleep();
+    assert.deepEqual(r.sent.at(-1), { type: 'sleep', sid: SID });
+  });
+
+  it('демон без sleep - отказ с причиной, сессия работает', async () => {
+    const r = sleeping({ sid: SID, origin: 'human' }, ['vars']);
+    await assert.rejects(r.sleep(), /демон на хосте старой версии не усыпляет/);
+    assert.deepEqual(r.types(), ['list']);
+  });
+
+  it('открытая другой сессией и пропавшая не усыпляются', async () => {
+    const tool = sleeping({ sid: SID, origin: 'tool' });
+    await assert.rejects(tool.sleep(), /ведёт вызвавшая/);
+    assert.deepEqual(tool.types(), ['list']);
+    await assert.rejects(sleeping(undefined).sleep(), /не найдена на dev1/);
+  });
+});

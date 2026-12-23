@@ -2,18 +2,22 @@
 // промпты кнопок запуска сессий (`cyborg.prompts`, берёт `trackers`). Общий набор («Все проекты») и промпты - файлы каталога данных плагина.
 // Слой проекта - раздел `commands` файла `.cyborg/project.json`, файлом владеет `projects` (`cyborg.projects` 1.1); без него слой пуст и в окне недоступен.
 // Сессии правят кнопки инструментами `cyborg.agent-tool`; что записано, видно у полосы вызвавшей сессии с «Отменить».
+// Действия (фича 22): консольные команды кнопок и пунктов дерева с одобрением человека (`actions-host.ts`), поставщик `cyborg.tree-actions`.
 
 import type { PluginContext, PluginModule, Remote } from '@cyborg-harness/contracts';
 import type { GitV11, ProjectsV11, SessionBarDraft, SessionsV12 } from '@cyborg-plugins/contracts';
+import { ActionApprovals } from './action-approvals.ts';
+import { ActionStore } from './action-store.ts';
+import { createActionsHost } from './actions-host.ts';
 import { buttonAgentTool } from './agent-tools.ts';
 import { CommandBar, freshKey, type WindowRequest } from './bar.ts';
-import type { CommandsConfig } from './commands.ts';
+import type { ActionsConfig } from './commands.ts';
 import { Hotkeys, PRESS_COMMAND } from './hotkeys.ts';
 import { launchState } from './launch.ts';
 import { launchTemplate, promptTemplate } from './prompts.ts';
 import { projectLayer } from './project-layer.ts';
-import { ButtonsService, type ButtonsNotice } from './service.ts';
-import { CommandStore, PromptStore } from './stores.ts';
+import { ButtonsService, type ButtonsNotice, type LayerSnapshot } from './service.ts';
+import { ActionFile, CommandStore, PromptStore } from './stores.ts';
 import { sessionValues, type SessionPlace, type ValueSources } from './values.ts';
 
 /** Соответствие каналов владельца в ai-cyborg и команд плагина; проверяется тестом. */
@@ -23,10 +27,16 @@ export const CHANNELS = {
   'buttons:save': 'command-buttons.buttons-save',
   'prompts:load': 'command-buttons.prompts-load',
   'config:reveal': 'command-buttons.config-reveal',
+  'actions:approved': 'command-buttons.actions-approved',
+  'actions:jobs': 'command-buttons.jobs',
+  'actions:stop': 'command-buttons.job-stop',
+  'actions:close': 'command-buttons.job-close',
 } as const;
 
 export const COMMANDS_FILE = 'commands.json';
 export const PROMPTS_FILE = 'prompts.json';
+export const ACTIONS_FILE = 'actions.json';
+export const APPROVALS_FILE = 'action-approvals.json';
 
 /** Что окно сообщает о несохранённой правке и получает обратно, если человек передумал закрывать. */
 export interface WindowDraft {
@@ -34,6 +44,9 @@ export interface WindowDraft {
   readonly commands: unknown;
   readonly prompts: unknown;
 }
+
+/** Ответ `commands:load`: оба слоя кнопок и действий и снимки, по которым «Сохранить» замечает правку файла снаружи. */
+type Loaded = ActionsConfig & { projectName: string | null; projectId?: string; workspaceProblem?: string; snapshots: Record<'global' | 'workspace', LayerSnapshot> };
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const underRoot = (root: string, path: string): boolean => path === root || path.startsWith(`${root.replace(/\/+$/, '')}/`);
@@ -49,10 +62,14 @@ const plugin: PluginModule = {
     const project = projectLayer(projects);
     // Полоса создаётся ниже, а пишет служба только после активации.
     let announce: (sessionId: string, notice: ButtonsNotice) => void = () => undefined;
+    const approvals = new ActionApprovals(ctx.os.fs, `${ctx.os.paths.data}/${APPROVALS_FILE}`);
+    const actionStore = new ActionStore({ commands: commandStore, actions: new ActionFile(ctx.os.fs, `${ctx.os.paths.data}/${ACTIONS_FILE}`), project });
     const service = new ButtonsService({
       commands: commandStore,
       prompts: promptStore,
       project,
+      actions: actionStore,
+      approvals,
       mac,
       announce: (sessionId, notice) => announce(sessionId, notice),
     });
@@ -94,8 +111,25 @@ const plugin: PluginModule = {
       lookups: () => ctx.contracts.all('cyborg.pr-lookup', 1).map((provider) => (request) => provider.impl.find(request)),
     };
 
+    // Вопрос о выходе: ядро знает только «несохранённую правку», поэтому идущие команды идут тем же счётом с пояснением.
+    let draft: WindowDraft | null = null;
+    const setUnsaved = async (): Promise<void> => {
+      if (typeof ctx.window.setUnsaved !== 'function') return;
+      const running = actions.jobs.count();
+      await ctx.window.setUnsaved((draft ? 1 : 0) + running, running ? `идут фоновые команды: ${String(running)}, выход их остановит` : undefined);
+    };
+    const actions = createActionsHost(ctx, {
+      store: actionStore,
+      approvals,
+      mac,
+      sources,
+      isExited: (sessionId) => exited.has(sessionId),
+      busyChanged: () => void setUnsaved().catch((error: unknown) => ctx.log(messageOf(error), 'warn')),
+    });
+
     const bar = new CommandBar({
       mac,
+      run: (sessionId, label) => actions.press(sessionId, label),
       isExited: (sessionId) => exited.has(sessionId),
       async send(sessionId, text) {
         const contract = sessions();
@@ -124,23 +158,27 @@ const plugin: PluginModule = {
     let shown: string | null = null;
     const applyKeys = async (): Promise<void> => bar.setKeyProblems(await hotkeys.apply(shown === null ? [] : bar.commands));
 
-    async function load(): Promise<CommandsConfig & { projectName: string | null; projectId?: string; workspaceProblem?: string }> {
-      const global = await commandStore.read();
-      const current = await project.read();
+    async function load(): Promise<Loaded> {
+      const { config, project: current, snapshots } = await actionStore.load();
+      // Негодный файл проекта называется один раз - как `workspaceProblem`.
+      const { workspaceActionsProblem, ...rest } = config;
       return {
-        global: global.raw,
-        ...(global.problem && { globalProblem: global.problem }),
-        workspace: current?.commands,
+        ...rest,
+        ...(workspaceActionsProblem && workspaceActionsProblem !== current?.problem && { workspaceActionsProblem }),
         projectName: current?.name ?? null,
         ...(current && { projectId: current.id }),
         ...(current?.problem && { workspaceProblem: current.problem }),
+        snapshots,
       };
     }
     // Карточки трекеров перечитывают свои кнопки запуска, когда меняется prompts.json.
     const launchListeners = new Set<() => void>();
     let promptsSeen: string | undefined;
     async function reload(): Promise<void> {
-      if (bar.setConfig(await load())) await applyKeys();
+      if (bar.setConfig(await load())) {
+        await applyKeys();
+        actions.changed();
+      }
       const now = JSON.stringify((await promptStore.read()).raw ?? null);
       const changedPrompts = promptsSeen !== undefined && promptsSeen !== now;
       promptsSeen = now;
@@ -154,15 +192,11 @@ const plugin: PluginModule = {
     }
 
     // Окно «Кнопки». Крестик шапки модального окна закрывает его без вопроса виду, поэтому правка, о которой вид сообщил, переспрашивается здесь.
-    let draft: WindowDraft | null = null;
     let open: Promise<void> | undefined;
     async function confirm(message: string): Promise<boolean> {
       const answer = await ctx.dialogs.show({ kind: 'ask', title: 'Кнопки', message, buttons: [{ id: 'yes', label: 'Да' }, { id: 'no', label: 'Нет' }] });
       return answer === 'yes';
     }
-    const setUnsaved = async (n: number): Promise<void> => {
-      if (typeof ctx.window.setUnsaved === 'function') await ctx.window.setUnsaved(n);
-    };
     async function showWindow(request: WindowRequest): Promise<void> {
       let restore: WindowDraft | null = null;
       for (;;) {
@@ -173,7 +207,7 @@ const plugin: PluginModule = {
         restore = left;
       }
       draft = null;
-      await setUnsaved(0);
+      await setUnsaved();
       await reload();
     }
     async function openWindow(request: WindowRequest): Promise<void> {
@@ -184,7 +218,7 @@ const plugin: PluginModule = {
     ctx.commands.register('command-buttons.seen', (key) => bar.seen(String(key)));
     ctx.commands.register('command-buttons.unsaved', async (value) => {
       draft = typeof value === 'object' && value !== null ? (value as WindowDraft) : null;
-      await setUnsaved(draft ? 1 : 0);
+      await setUnsaved();
     });
     ctx.commands.register('command-buttons.confirm', (message) => confirm(String(message)));
 
@@ -207,6 +241,14 @@ const plugin: PluginModule = {
       await ctx.os.fs.mkdir(ctx.os.paths.data);
       await ctx.os.shell.openPath(ctx.os.paths.data);
     });
+
+    ctx.commands.register(CHANNELS['actions:approved'], async (texts) => {
+      if (!Array.isArray(texts) || texts.length > 200 || texts.some((t) => typeof t !== 'string')) throw new Error('Некорректные аргументы actions:approved');
+      return Promise.all((texts as string[]).map((t) => approvals.has(t)));
+    });
+    ctx.commands.register(CHANNELS['actions:jobs'], () => actions.jobs.list());
+    ctx.commands.register(CHANNELS['actions:stop'], (id) => actions.jobs.stop(Number(id)));
+    ctx.commands.register(CHANNELS['actions:close'], (id) => actions.jobs.close(Number(id)));
 
     const press = (sessionId: string, itemId: string): Promise<void> => bar.press(sessionId, itemId);
     ctx.commands.register(PRESS_COMMAND, async (label) => {
@@ -231,6 +273,7 @@ const plugin: PluginModule = {
     });
     // Сбой перечитывания записи не отменяет: агенту отвечают об успехе, причина - в журнале.
     ctx.contracts.provide('cyborg.agent-tool', '1.0', buttonAgentTool(service, () => written().catch((error: unknown) => ctx.log(messageOf(error), 'warn'))));
+    ctx.contracts.provide('cyborg.tree-actions', '1.0', actions.tree);
     ctx.contracts.provide('cyborg.prompts', '1.0', {
       template: async (id) => promptTemplate(id, await promptStore.load()),
     });

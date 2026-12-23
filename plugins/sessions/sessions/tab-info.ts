@@ -27,6 +27,19 @@ export interface TabInfo {
   readonly parent?: string;
   /** Вкладка привязана к задаче или MR, и список есть кому показать (trackers). */
   readonly returnable?: boolean;
+  /** Окружение идущей сессии устарело (FR-21016). */
+  readonly env?: EnvMark;
+}
+
+/** Переменные, изменившиеся с запуска сессии; `restart: false` - вкладку ведёт вызвавшая сессия. */
+export interface EnvMark {
+  readonly names: readonly string[];
+  readonly restart: boolean;
+}
+
+export function staleTitle({ names, restart }: EnvMark): string {
+  const tail = restart ? 'Перезапуск продолжит разговор с новым окружением.' : 'Перезапуск недоступен: сессию ведёт вызвавшая.';
+  return `Окружение сессии устарело: ${names.join(', ')}. ${tail}`;
 }
 
 const part = (binding: SessionBinding | undefined): string | undefined => (binding === undefined ? undefined : [binding.title, binding.status].filter((s) => s !== undefined && s !== '').join(' · '));

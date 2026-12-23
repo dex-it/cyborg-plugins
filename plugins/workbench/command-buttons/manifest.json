@@ -3,9 +3,15 @@
   "id": "command-buttons",
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
-  "provides": { "cyborg.session-bar": "1.2", "cyborg.prompts": "1.0", "cyborg.agent-tool": "1.0", "cyborg.launch-buttons": "1.0" },
+  "provides": {
+    "cyborg.session-bar": "1.2",
+    "cyborg.prompts": "1.0",
+    "cyborg.agent-tool": "1.0",
+    "cyborg.launch-buttons": "1.0",
+    "cyborg.tree-actions": { "version": "1.0", "guard": { "reasons": { "fs.read": "0.root" }, "run": { "fs.read": "0.root" } } }
+  },
   "requires": { "cyborg.sessions": "^1.4" },
-  "optional": { "cyborg.git": "^1.1", "cyborg.projects": "^1.1" },
+  "optional": { "cyborg.git": "^1.1", "cyborg.projects": "^1.1", "cyborg.terminal": "^1" },
   "consumes": { "cyborg.pr-lookup": "^1" },
   "commands": {
     "command-buttons.edit": { "args": ["string?"] },
@@ -17,14 +23,28 @@
     "command-buttons.config-reveal": { "args": ["string"] },
     "command-buttons.unsaved": { "args": ["any?"] },
     "command-buttons.confirm": { "args": ["string"] },
-    "command-buttons.seen": { "args": ["string"] }
+    "command-buttons.seen": { "args": ["string"] },
+    "command-buttons.actions-approved": { "args": ["any"] },
+    "command-buttons.jobs": {},
+    "command-buttons.job-stop": { "args": ["number"] },
+    "command-buttons.job-close": { "args": ["number"] }
   },
   "contributes": {
     "menus": [{ "id": "edit", "menu": "workspace", "title": "Кнопки…", "command": "command-buttons.edit", "order": 200 }]
   },
   "permissions": {
     "fs.read": ["workspace"],
-    "shell": ["plugin-data"]
+    "shell": ["plugin-data"],
+    "process": [
+      { "program": "$SHELL", "args": ["-lc", "exec </dev/null 2>&1\ncyborg_command=$1\nshift\ntrap : TERM\n( eval \"$cyborg_command\" )\ncyborg_status=$?\ntrap '' TERM\n( sleep 2; kill -KILL -$$ ) >/dev/null 2>&1 &\nkill -TERM -$$ 2>/dev/null\nexit \"$cyborg_status\"", "cyborg-action"] }
+    ],
+    "env": ["SHELL"]
   },
-  "ui": { "views": { "buttons": { "module": "./ui/main.js", "area": "modal", "title": "Кнопки" } }, "inlineStyles": true }
+  "ui": {
+    "views": {
+      "buttons": { "module": "./ui/main.js", "area": "modal", "title": "Кнопки" },
+      "jobs": { "module": "./ui/main.js", "area": "popup", "title": "Фоновые команды" }
+    },
+    "inlineStyles": true
+  }
 }

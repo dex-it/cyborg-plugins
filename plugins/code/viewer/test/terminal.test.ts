@@ -9,7 +9,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { RunApprovals } from '../run-approvals.ts';
 import { createRunner } from '../run-file.ts';
-import { sweepTemp, TEMP_DIR, TEMP_TTL_MS } from '../run-host.ts';
+import { managedOverlay, sweepTemp, TEMP_DIR, TEMP_TTL_MS } from '../run-host.ts';
 import { envFileText, MAC_SCRIPT, noTerminalMessage, RUN_SCRIPT, shQuote, terminalLaunch, terminalOrder, TERMINALS, commandText, visible } from '../run-text.ts';
 import { createTerminal } from '../terminal.ts';
 import { fileStore, nodeHost, type NodeHost } from './run-kit.ts';
@@ -345,5 +345,20 @@ describe('уборка остатков', () => {
     } as never;
     await sweepTemp(ctx);
     assert.deepEqual(fs.readdirSync(dir), [path.basename(fresh)]);
+  });
+});
+
+describe('управляемое окружение из cyborg.env (FR-21005)', () => {
+  const ctxWith = (provider: unknown) => ({ contracts: { get: () => provider } }) as unknown as Parameters<typeof managedOverlay>[0];
+
+  it('поставщика нет - пустой слой, файла окружения не будет', async () => {
+    assert.deepEqual(await managedOverlay(ctxWith(undefined)), { set: {}, unset: [] });
+  });
+
+  it('пока идёт стартовое вычисление, неполный снимок не берётся', async () => {
+    let asked = 0;
+    const provider = { snapshot: async () => (++asked < 3 ? { set: {}, unset: [], starting: true } : { set: { TOKEN: 'x' }, unset: ['PROXY'], starting: false }) };
+    assert.deepEqual(await managedOverlay(ctxWith(provider), 1), { set: { TOKEN: 'x' }, unset: ['PROXY'] });
+    assert.equal(asked, 3);
   });
 });

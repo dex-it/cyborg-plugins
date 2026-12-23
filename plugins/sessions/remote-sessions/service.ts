@@ -561,6 +561,17 @@ export class RemoteService {
     return { sid: resumeId, alias, host: this.deps.host(alias) };
   }
 
+  /** Усыпить по запросу - перезапуск с новым окружением (FR-21016): процесс на хосте останавливается, клоны и разговор целы; будит `launch({ resumeId })`. */
+  async sleep(resumeId: unknown): Promise<void> {
+    const id = await this.locate(resumeId);
+    if (!id) throw new Error('Некорректный номер сессии');
+    const item = (await this.listOf(id.host)).find((s) => s.sid === id.sid);
+    if (!item) throw new Error(`сессия ${id.sid.slice(0, 8)} не найдена на ${id.alias}`);
+    if (item.origin === 'tool') throw new Error('перезапуск недоступен: сессию ведёт вызвавшая');
+    if (!id.host.features.includes('sleep')) throw new Error('демон на хосте старой версии не усыпляет сессию по запросу: закройте её и откройте заново');
+    await id.host.request({ type: 'sleep', sid: id.sid });
+  }
+
   /**
    * Завершение живой сессии по правилам close_agent: процесс останавливается, клоны без keep убираются; отказ уборки - ещё и окном.
    * Хост не ответил за `CLOSE_WAIT_MS` (уборка клона с node_modules длится дольше) - отказ вызвавшему, а ответ дожидается отдельно и уходит итогом.

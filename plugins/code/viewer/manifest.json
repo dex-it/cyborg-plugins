@@ -24,7 +24,8 @@
   },
   "optional": {
     "cyborg.git": "^1",
-    "cyborg.sessions": "^1"
+    "cyborg.sessions": "^1",
+    "cyborg.env": "^1"
   },
   "commands": {
     "viewer.open": {

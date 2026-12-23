@@ -1,7 +1,7 @@
 import { commandBars } from './command-bar.ts';
 import type { Disposable, UiContext, UiTerminal } from '@cyborg-harness/contracts';
 import { cy, el } from './dom.ts';
-import { returnTarget, tabTooltip, type TabInfo } from '../tab-info.ts';
+import { returnTarget, staleTitle, tabTooltip, type TabInfo } from '../tab-info.ts';
 import { dropIntoSession, TREE_PATH_MIME } from './drop-path.ts';
 import { DEFAULT_FONT_SIZE, stepFontSize, WheelStepper } from './font-size.ts';
 import { neighborAfterClose } from './neighbor.ts';
@@ -63,6 +63,8 @@ interface Pane {
   info: TabInfo;
   /** Кнопка «К #N в списке». */
   back: HTMLElement;
+  /** Кнопка «↻»: окружение сессии устарело. */
+  readonly restart: HTMLElement;
   readonly tab: HTMLElement;
   readonly label: HTMLElement;
   readonly body: HTMLElement;
@@ -88,6 +90,8 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
   const run = (command: string, ...args: unknown[]): Promise<unknown> => ctx.commands.run(command, ...args);
   const commandKey = deps.commandKey ?? ((event) => (/Mac/i.test(navigator.platform) ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey));
   const panes = new Map<string, Pane>();
+  /** Вкладки, чей перезапуск идёт: «Восстановить» им не предлагается, иначе процессов стало бы два. */
+  const restarting = new Set<string>();
   // Кнопки модели по сессиям: толчок канала может прийти раньше, чем появится вкладка.
   const offers = new Map<string, Offer>();
   let order: string[] = [];
@@ -173,9 +177,14 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
   function describeTab(pane: Pane): void {
     const { info } = pane;
     pane.label.textContent = info.title;
-    pane.tab.title = tabTooltip(info);
+    const stale = info.env && staleTitle(info.env);
+    pane.tab.title = [tabTooltip(info), stale].filter(Boolean).join('\n');
+    pane.tab.classList.toggle('env-stale', info.env !== undefined);
+    pane.tab.classList.toggle('env-locked', info.env?.restart === false);
+    pane.restart.hidden = !info.env?.restart;
+    pane.restart.title = stale ?? '';
     pane.tab.setAttribute('data-state', info.state);
-    pane.tab.setAttribute('aria-label', `${info.title}, ${info.previous ? 'прошлый запуск' : STATE_LABEL[info.state]}${info.reason ? `: ${info.reason}` : ''}`);
+    pane.tab.setAttribute('aria-label', `${info.title}, ${info.previous ? 'прошлый запуск' : STATE_LABEL[info.state]}${info.reason ? `: ${info.reason}` : ''}${stale ? `. ${stale}` : ''}`);
     const back = returnTarget(info.labels);
     if (back) pane.tab.setAttribute('data-return', back.label);
     else pane.tab.removeAttribute('data-return');
@@ -196,7 +205,10 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     close.setAttribute('aria-label', 'Закрыть вкладку');
     const back = el('button', { className: 'return' });
     back.hidden = true;
-    tab.append(dot, label, back, close);
+    const restart = el('button', { className: 'env-restart', textContent: '↻' });
+    restart.setAttribute('aria-label', 'Перезапустить сессию с новым окружением');
+    restart.hidden = true;
+    tab.append(dot, label, back, restart, close);
     const body = el('div', { className: 'pane' });
     const host = el('div', { className: 'term-host' });
     const notice = el('div', { className: 'notice' });
@@ -204,12 +216,16 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     body.append(host, notice);
     body.style.setProperty('--session', sessionColor(info.doc));
     stage.append(body);
-    const pane: Pane = { doc: info.doc, info, tab, label, back, body, host, notice, term: undefined, uiTerm: undefined, attached: null, attaching: false, modes: new DecModes(), modesTimer: undefined, subscriptions: [], exitCode: undefined, tap: new ShiftTap(), appSelection: new AppSelection(), side: undefined };
+    const pane: Pane = { doc: info.doc, info, tab, label, back, restart, body, host, notice, term: undefined, uiTerm: undefined, attached: null, attaching: false, modes: new DecModes(), modesTimer: undefined, subscriptions: [], exitCode: undefined, tap: new ShiftTap(), appSelection: new AppSelection(), side: undefined };
     bindSideQuestion(pane);
     tab.addEventListener('click', () => select(pane.doc));
     back.addEventListener('click', (event) => {
       event.stopPropagation();
       void run('sessions.return', pane.doc).catch((error: unknown) => fail('Не удалось открыть список', error));
+    });
+    restart.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void restartSession(pane);
     });
     close.addEventListener('click', (event) => {
       (event as Event).stopPropagation();
@@ -305,11 +321,24 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     select(next ?? null);
   }
 
+  async function restartSession(pane: Pane): Promise<void> {
+    if (!(await ask('Окружение изменилось', 'Перезапустить сессию с новым окружением? Разговор продолжится, процесс Claude Code начнётся заново.', 'Перезапустить'))) return;
+    restarting.add(pane.doc);
+    try {
+      await run('sessions.restart', pane.doc);
+    } catch (error) {
+      fail('Сессия не перезапущена', error);
+    } finally {
+      restarting.delete(pane.doc);
+      await refresh();
+    }
+  }
+
   // ---------- терминал вкладки ----------
   function showNotice(pane: Pane): void {
     const { info } = pane;
     pane.notice.replaceChildren();
-    const exited = info.state === 'exited';
+    const exited = info.state === 'exited' && !restarting.has(pane.doc);
     pane.notice.hidden = !exited;
     if (!exited) return;
     const text = el('span', { textContent: info.previous ? 'Сессия прошлого запуска' : `Сессия завершена${pane.exitCode !== undefined ? ` (код ${String(pane.exitCode)})` : ''}` });

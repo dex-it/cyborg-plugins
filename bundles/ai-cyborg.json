@@ -3,7 +3,7 @@
   "id": "ai-cyborg",
   "version": "1.0.0",
   "title": "AI Cyborg",
-  "description": "Приложение ai-cyborg на ядре и плагинах: задачи и MR с работой над кодом, сессии на удалённых хостах, паспорт проекта, кнопки-команды и следующие шаги, расширения Claude Code.",
+  "description": "Приложение ai-cyborg на ядре и плагинах: задачи и MR с работой над кодом, сессии на удалённых хостах, паспорт проекта, кнопки-команды и следующие шаги, расширения Claude Code, управляемое окружение.",
   "extends": ["task-trackers"],
-  "plugins": ["remote-sessions", "project-passport", "next-actions", "claude-extensions", "command-buttons"]
+  "plugins": ["remote-sessions", "project-passport", "next-actions", "claude-extensions", "command-buttons", "managed-env"]
 }
