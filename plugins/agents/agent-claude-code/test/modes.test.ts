@@ -9,6 +9,16 @@ const mode = (file: string): number => statSync(file).mode & 0o777;
 const posix = process.platform !== 'win32';
 
 describe('режимы файлов сессии', { skip: !posix && 'режимов POSIX нет' }, () => {
+  it('новый каталог событий - 0700, новый файл событий - 0600, дозапись хуком режим не расширяет', async () => {
+    await using t = await rig();
+    assert.equal(mode(path.join(t.data, 'sessions')), 0o700);
+    const spec = await t.agent.launch({ sessionId: 's2', cwd: t.cwd });
+    const events = spec.env.CYBORG_EVENTS as string;
+    assert.equal(mode(events), 0o600);
+    t.run(spec, '');
+    assert.equal(mode(events), 0o600);
+  });
+
   it('существующий каталог событий сужается до 0700; файл событий, конфиг MCP и настройки хуков - 0600', async () => {
     await using t = await rig({
       beforeStart: ({ data }) => {
