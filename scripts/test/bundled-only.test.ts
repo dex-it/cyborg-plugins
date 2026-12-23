@@ -32,10 +32,12 @@ const CLOSED: Readonly<Record<string, readonly string[]>> = {
   // Всё, кроме `facts`: файлы и следы сессий агента и история из каталога настроек, которых у вызывающего в правах нет.
   'cyborg.agent': ['acceptsInput', 'deleteHistory', 'ended', 'history', 'launch', 'onInput', 'watch'],
   'cyborg.project-settings': ['save'],
+  // Действия на SSH-хостах и чтение с них.
+  'cyborg.remote-sessions': ['close', 'createTask', 'fs', 'hosts', 'links', 'prepare', 'report', 'search', 'sleep'],
 };
 
-/** Поставщики вне перечня: `agent-shell` не хранит ни файлов, ни истории; `remote-sessions` закрывается отдельно. */
-const OUTSIDE: ReadonlySet<string> = new Set(['agent-shell cyborg.agent', 'remote-sessions cyborg.agent', 'remote-sessions cyborg.project-settings']);
+/** Поставщики вне перечня: `agent-shell` не хранит ни файлов, ни истории. */
+const OUTSIDE: ReadonlySet<string> = new Set(['agent-shell cyborg.agent']);
 
 interface Declared {
   readonly version: string;

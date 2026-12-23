@@ -5,12 +5,16 @@ import path from 'node:path';
 // Конфиг репозитория из cwd не доверенный: ключи, исполняющие команды, отключаются при каждом вызове.
 export const SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null'];
 
+// Для чтения и смены ветки сеть не нужна: git не открывает ни один транспорт и не докачивает объекты partial clone, что бы ни говорил конфиг репозитория.
+// Пустой GIT_ALLOW_PROTOCOL понимают все версии git; с GIT_NO_LAZY_FETCH (git 2.45) недостающий объект - просто отсутствующий.
+export const SAFE_ENV = { GIT_ALLOW_PROTOCOL: '', GIT_NO_LAZY_FETCH: '1' };
+
 function gitRaw(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     execFile(
       'git',
       [...SAFE_CONFIG, '-C', cwd, ...args],
-      { maxBuffer: 64 * 1024 * 1024, encoding: 'buffer', env: env ? { ...process.env, ...env } : process.env },
+      { maxBuffer: 64 * 1024 * 1024, encoding: 'buffer', env: { ...process.env, ...env, ...SAFE_ENV } },
       (error, stdout) => (error ? reject(error) : resolve(stdout)),
     );
   });
@@ -20,7 +24,8 @@ async function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promis
   return (await gitRaw(cwd, args, env)).toString('utf8');
 }
 
-const FILTER_KEY = /^filter\..+\.(clean|process|required)$/;
+// Драйверы фильтров и хуки из конфига (git 2.54, core.hooksPath на них не действует).
+const OVERRIDE_KEY = /^(filter\..+\.(clean|process|required)|hook\..+\.(command|event))$/;
 const REPO_SCOPES = new Set(['local', 'worktree']);
 // Глубже git status спустился бы без перекрытия, поэтому превышение предела - ошибка, а не обрезка.
 const MAX_DEPTH = 8;
@@ -37,7 +42,7 @@ async function repoFilterKeys(dir: string, depth = 0): Promise<Set<string>> {
   const keys = new Set<string>();
   // Конфиг и индекс читаются независимо, поэтому параллельно; ошибка любого из них по-прежнему уходит наверх.
   const [raw, indexRaw] = await Promise.all([
-    gitRaw(dir, ['config', '--show-scope', '--null', '--name-only', '--get-regexp', FILTER_KEY.source], { LC_ALL: 'C' }).catch((e) => {
+    gitRaw(dir, ['config', '--show-scope', '--null', '--name-only', '--get-regexp', OVERRIDE_KEY.source], { LC_ALL: 'C' }).catch((e) => {
       if ((e as { code?: unknown }).code !== 1) throw e;
       return Buffer.alloc(0);
     }),
@@ -50,7 +55,9 @@ async function repoFilterKeys(dir: string, depth = 0): Promise<Set<string>> {
     if (!REPO_SCOPES.has(cfg[i])) continue;
     const bytes = Buffer.from(cfg[i + 1], 'latin1');
     if (!Buffer.from(bytes.toString('utf8'), 'utf8').equals(bytes)) throw new Error('ключ фильтра не в UTF-8, перекрыть нельзя');
-    keys.add(bytes.toString('utf8'));
+    const key = bytes.toString('utf8');
+    // Хук не переписывается, а выключается: `hook.<имя>.enabled`, имя - всё между первой и последней точкой.
+    keys.add(key.startsWith('hook.') ? `${key.slice(0, key.lastIndexOf('.'))}.enabled` : key);
   }
   // Путь gitlink может быть не UTF-8: строкой он не представим, поэтому читается байтами и в fs идёт как Buffer.
   const index = indexRaw.toString('latin1').split('\0');
@@ -84,7 +91,7 @@ export async function filterOverrides(root: string): Promise<NodeJS.ProcessEnv> 
   const env: NodeJS.ProcessEnv = { GIT_CONFIG_COUNT: String(base + keys.length) };
   keys.forEach((key, i) => {
     env[`GIT_CONFIG_KEY_${base + i}`] = key;
-    env[`GIT_CONFIG_VALUE_${base + i}`] = key.endsWith('.required') ? 'false' : '';
+    env[`GIT_CONFIG_VALUE_${base + i}`] = key.endsWith('.required') || key.startsWith('hook.') ? 'false' : '';
   });
   return env;
 }
@@ -120,7 +127,9 @@ export async function gitStatus(root: string): Promise<Record<string, string>> {
   let out: string;
   try {
     const overrides = await filterOverrides(root);
-    out = await git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], overrides);
+    const args = ['status', '--porcelain=v1', '-z', '--untracked-files=all'];
+    // Распознавание переименований читает содержимое объектов, а в partial clone его может не быть: без него отметки всё равно есть.
+    out = await git(root, args, overrides).catch(() => git(root, [...args, '--no-renames'], overrides));
   } catch {
     return {};
   }
@@ -230,9 +239,11 @@ export async function gitSwitch(root: string, branch: string): Promise<void> {
   if (branch.startsWith('-') || (!local.includes(branch) && !remote.includes(branch))) throw new Error(`Ветки ${branch} нет`);
   const risk = await repoSwitchRisk(root);
   if (risk) throw new Error(`в конфиге репозитория задан ${risk}: при смене ветки git запустил бы команду из него, переключите ветку в терминале`);
+  // Фильтры репозитория сюда не доходят (отказ выше), перекрытие выключает хуки из конфига - как core.hooksPath=/dev/null выключает файловые.
+  const overrides = await filterOverrides(root);
   try {
     // Подмодули со своим непроверенным конфигом switch не трогает, даже если репозиторий задал submodule.recurse.
-    await git(root, ['-c', 'submodule.recurse=false', 'switch', branch]);
+    await git(root, ['-c', 'submodule.recurse=false', 'switch', branch], overrides);
   } catch (error) {
     // Первая строка message - сама команда, причина отказа git идёт следом.
     const reason = (error as Error).message.split('\n').slice(1).find((line) => line.trim());

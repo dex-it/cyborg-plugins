@@ -1,7 +1,8 @@
 // cyborg.agent для удалённых сессий: `launch` описывает запуск `ssh -tt <хост> ... client.sh attach <sid>` - терминалом сессии становится pty потребителя,
 // ввод и вывод идут через него; сессия на хосте живёт под демоном и переживает обрыв (новый `launch` с тем же `resumeId` подхватывает её).
 // События (`watch`) читаются опросом файла хуков на хосте: потокового процесса у плагина нет (cyborg-harness#260).
-import type { Agent, AgentEvent, HistoryEntry, LaunchRequest, LaunchSpec, Subscription } from '@cyborg-harness/contracts';
+import type { AgentEvent, HistoryEntry, LaunchRequest, LaunchSpec, Subscription } from '@cyborg-harness/contracts';
+import type { AgentWithDelete } from '@cyborg-plugins/contracts';
 import type { ProjectView } from './args.ts';
 import { remoteGate, STOP_QUIET_MS, translate, waitAfterStop, wholeLines, type HookEvent, type RemoteGate } from './events.ts';
 import type { AgentdBundle } from './install.ts';
@@ -130,7 +131,7 @@ const SUN_PATH_MAX = 107;
 
 const randomHex = (bytes: number): string => [...crypto.getRandomValues(new Uint8Array(bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
-export function makeAgent(deps: AgentDeps): Agent {
+export function makeAgent(deps: AgentDeps): AgentWithDelete {
   const tracked = new Map<string, Tracked>();
   const poll = deps.pollMs ?? POLL_MS;
   const inputQuiet = deps.quietMs ?? INPUT_QUIET_MS;
@@ -323,5 +324,8 @@ export function makeAgent(deps: AgentDeps): Agent {
       // `host` сверх контракта: вид «Сессии проекта» плагина sessions показывает его и ищет по нему.
       return own.map(({ id, cwd: dir, title, updated, host }) => ({ id, cwd: dir, title, updated, host }));
     },
+
+    // Не команда: команду нельзя закрыть от сторонних плагинов, а член - можно.
+    deleteHistory: (cwd, ids) => deps.service.deleteHistory(cwd, ids),
   };
 }

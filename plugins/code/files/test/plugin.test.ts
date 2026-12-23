@@ -53,7 +53,7 @@ describe('плагин files', () => {
   });
 
   it('потребляет cyborg.tree-decoration и берёт при наличии projects, sessions, git, terminal и tree-actions; команды видов закрыты чужим плагинам, вид один - в боковой колонке', () => {
-    assert.deepEqual(manifest.consumes, { 'cyborg.tree-decoration': '^1' });
+    assert.deepEqual(manifest.consumes, { 'cyborg.tree-decoration': '^1', 'cyborg.remote-sessions': '^1' });
     assert.deepEqual(Object.keys(manifest.optional).sort(), ['cyborg.git', 'cyborg.projects', 'cyborg.sessions', 'cyborg.terminal', 'cyborg.tree-actions']);
     for (const [name, spec] of Object.entries(manifest.commands)) assert.equal(spec.callers ?? 'user', 'user', `${name}: команды вида открыты только человеку`);
     assert.deepEqual(manifest.ui.views['tree']?.area, 'sidebar');

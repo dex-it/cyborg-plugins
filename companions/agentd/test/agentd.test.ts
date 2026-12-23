@@ -459,6 +459,24 @@ describe('daemon: уборка клона на настоящем git', () => {
     return c.of('close')[0] as unknown as { removed: string[]; kept: { path: string; reason: string }[] };
   };
 
+  it('проверка клона не запускает фильтры и хуки из его конфига', async (t) => {
+    const { c, conn, sid, clone, r } = await started(t);
+    fs.writeFileSync(path.join(clone, 'f.txt'), 'x\n');
+    git(clone, 'add', 'f.txt');
+    git(clone, 'commit', '-q', '-m', 'файл');
+    git(clone, 'push', '-q', 'origin', 'HEAD');
+    const marker = path.join(r.home, 'ran');
+    fs.writeFileSync(path.join(clone, '.git', 'info', 'attributes'), '* filter=x\n');
+    git(clone, 'config', 'filter.x.clean', `echo filter >> '${marker}'; cat`);
+    git(clone, 'config', 'hook.y.command', `echo hook >> '${marker}' #`);
+    git(clone, 'config', 'hook.y.event', 'post-index-change');
+    // Свежие stat-данные: status перечитывает файл и переписывает индекс.
+    fs.utimesSync(path.join(clone, 'f.txt'), new Date(1000), new Date(1000));
+    const done = await closeAndSee(c, conn, sid);
+    assert.deepEqual(done.removed, [clone]);
+    assert.equal(fs.existsSync(marker), false, fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : '');
+  });
+
   it('чистый клон на ветке из origin убирается', async (t) => {
     const { c, conn, sid, clone } = await started(t);
     const done = await closeAndSee(c, conn, sid);

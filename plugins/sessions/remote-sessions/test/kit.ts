@@ -43,6 +43,8 @@ export interface RigOptions {
   /** Переменные подставных программ («хоста»): попадают в fake.env рядом с ними (`FAKE_CLAUDE_FAIL` и другие). */
   toolboxEnv?: Record<string, string>;
   extraPlugins?: InlinePlugin[];
+  /** Плагины поставки (id): им открыты члены `bundledOnly` и пространство `cyborg.*`; не задано - ядро поставку не различает. */
+  bundled?: string[];
   /** У окна выбран проект `p1` (`cyborg.projects.selected`, `hasSelected`): пункты меню плагина доступны. */
   selected?: boolean;
   /** Домашний каталог «хоста» уже есть (оставлен прежним запуском): плагин подхватывает его сессии. Не удаляется при выходе: его убирает тот, кто его создал. */
@@ -200,6 +202,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     config: config.store,
     state: state.store,
     load: {
+      ...(options.bundled && { bundled: options.bundled, reservedPrefixes: ['cyborg.'] }),
       onLog: (pluginId, message) => void (pluginId === 'remote-sessions' && logs.push(message)),
       ...(options.onView && { onViewMessage: (pluginId: string, view: string, message: unknown) => void (pluginId === 'remote-sessions' && options.onView?.(view, message)) }),
     },

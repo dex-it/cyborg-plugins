@@ -12,7 +12,7 @@
 
 ## Члены только для плагинов поставки
 
-Члены, действующие в сессии агента или с данными человека, поставщики помечают `provides.<контракт>.bundledOnly`: плагину не из поставки ядро отвечает `PermissionDenied`. Помечены `create`, `send`, `paste`, `setLabels`, `adoptRemote` у `cyborg.sessions`; `press`, `draft`, `shown` у `cyborg.session-bar`; `run` у `cyborg.tree-actions`; `call` у всех поставщиков `cyborg.agent-tool`; всё, кроме `facts`, у `cyborg.agent` поставщика `agent-claude-code`; `save` у `cyborg.project-settings` поставщика `trackers`; `writeProjectFile` у `cyborg.projects`; `snapshot` у `cyborg.env`. Перечень сверяет `scripts/test/bundled-only.test.ts`.
+Члены, действующие в сессии агента или с данными человека, поставщики помечают `provides.<контракт>.bundledOnly`: плагину не из поставки ядро отвечает `PermissionDenied`. Помечены `create`, `send`, `paste`, `setLabels`, `adoptRemote` у `cyborg.sessions`; `press`, `draft`, `shown` у `cyborg.session-bar`; `run` у `cyborg.tree-actions`; `call` у всех поставщиков `cyborg.agent-tool`; всё, кроме `facts`, у `cyborg.agent` поставщиков `agent-claude-code` и `remote-sessions`; `save` у `cyborg.project-settings` поставщиков `trackers` и `remote-sessions`; все члены `cyborg.remote-sessions`; `writeProjectFile` у `cyborg.projects`; `snapshot` у `cyborg.env`. Перечень сверяет `scripts/test/bundled-only.test.ts`.
 
 ## Как подключать
 
@@ -43,6 +43,7 @@ import type { SessionBar } from '@cyborg-plugins/contracts';
 | `cyborg.sessions` 1.2 | one | `sessions` | `sessions` | `onChange`, `reveal` (типы ядра) и `create`, `send`, `paste`, `labels`, `setLabels`, `find`, `uses` (`SessionsV12`) |
 | `cyborg.agent` 1.2 | many | `sessions` | `agent-claude-code` | типы ядра и необязательный `deleteHistory` (`AgentWithDelete`): удаление прошлых сессий |
 | `cyborg.git` 1.2 | one | `git` | `git` | `status`, `onChange` (типы ядра), `root`, `branch`, `headContent`, `branches`, `switch`, `remotes`, `files` (`GitV11`) и `grep`, `changes` (`GitV12`, поиск) |
+| `cyborg.remote-sessions` 1 | one | `sessions`, `files`, `viewer`, `search`, `command-buttons` | `remote-sessions` | `hosts`, `links`, `prepare`, `createTask`, `report`, `close`, `sleep`, `fs`, `search` (все только плагинам поставки) |
 
 Отличия от проектной модели `plugins/planned-contracts.json` и от каталога контрактов ядра:
 

@@ -1,5 +1,5 @@
 import type { PluginContext, PluginModule, Remote, Subscription } from '@cyborg-harness/contracts';
-import type { ProjectSettings, SessionsV13, SettingsSection, SettingsValues } from '@cyborg-plugins/contracts';
+import type { ProjectSettings, RemoteSessionsControl, SessionsV13, SettingsSection, SettingsValues } from '@cyborg-plugins/contracts';
 import { Links, makeAgent } from './agent.ts';
 import type { ProjectView } from './args.ts';
 import { collectGitAuth, type CliRunner } from './auth.ts';
@@ -313,6 +313,20 @@ const plugin: PluginModule = {
     };
     ctx.subscriptions.add(ctx.contracts.provide('cyborg.project-settings', '1.0', settings));
 
+    // cyborg.remote-sessions: те же действия для плагинов поставки. Команды ниже чужим плагинам не открыты: у команды нет отметки «только поставка».
+    const control: RemoteSessionsControl = {
+      hosts: (projectId) => service.hosts(projectId),
+      links: async () => links.list(),
+      prepare: (projectId, host, limits) => service.prepare(projectId, host, limits),
+      createTask: (projectId, request) => service.createWithPrompt(projectId, request),
+      report: (resumeId) => service.report(resumeId),
+      close: (resumeId, keep) => service.close(resumeId, keep),
+      sleep: (resumeId) => service.sleep(resumeId),
+      fs: (resumeId, op, path) => service.fs(resumeId, op, path),
+      search: (resumeId, mode, request) => service.search(resumeId, mode, request),
+    };
+    ctx.subscriptions.add(ctx.contracts.provide('cyborg.remote-sessions', '1.0', control));
+
     const reg = (name: string, handler: (...args: unknown[]) => unknown): void => void ctx.subscriptions.add(ctx.commands.register(name, handler));
     reg('remote-sessions.create', (projectId, args) => service.create(projectId, args));
     reg('remote-sessions.create-task', (projectId, args) => service.createWithPrompt(projectId, args));
@@ -321,7 +335,6 @@ const plugin: PluginModule = {
     reg('remote-sessions.report', (resumeId) => service.report(resumeId));
     reg('remote-sessions.discover', (projectId) => service.discover(projectId));
     reg('remote-sessions.history', (projectId) => service.history(projectId));
-    reg('remote-sessions.history.delete', (cwd, ids) => service.deleteHistory(cwd, ids));
     reg('remote-sessions.wake', (projectId, host, sid) => service.wake(projectId, host, sid));
     reg('remote-sessions.remove-asleep', (projectId, host, sid) => service.removeAsleep(projectId, host, sid));
     reg('remote-sessions.disk', (projectId, host) => service.disk(projectId, host));

@@ -184,11 +184,10 @@ const REMOTE_SID = '33333333-3333-3333-3333-333333333333';
 const TOOL_SID = '44444444-4444-4444-4444-444444444444';
 const SSH = ['-tt', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '-o', 'ExitOnForwardFailure=yes', '--'];
 
-/** Подставной remote-sessions: агент запускает ssh, команды хоста записываются. */
+/** Подставной remote-sessions: агент запускает ssh, действия на хосте записываются. */
 function fakeRemote(): { plugin: InlinePlugin; calls: string[]; refuse: { value: string | null } } {
   const calls: string[] = [];
   const refuse: { value: string | null } = { value: null };
-  const command = (args: string[]) => ({ args, callers: 'plugins' }) as const;
   return {
     calls,
     refuse,
@@ -197,26 +196,21 @@ function fakeRemote(): { plugin: InlinePlugin; calls: string[]; refuse: { value:
         id: 'remote-sessions',
         version: '1.0.0',
         engines: { cyborg: '^1' },
-        provides: { 'cyborg.agent': '1.0' },
-        commands: {
-          'remote-sessions.sleep': command(['string']),
-          'remote-sessions.close': command(['string', 'boolean?']),
-          'remote-sessions.hosts': command(['string']),
-          'remote-sessions.prepare': command(['string', 'string', 'record']),
-          'remote-sessions.create-task': command(['string', 'record']),
-        },
+        provides: { 'cyborg.agent': '1.0', 'cyborg.remote-sessions': '1.0' },
         permissions: { launch: [{ program: 'ssh', args: SSH }] },
       },
       module: {
         activate(ctx) {
-          ctx.commands.register('remote-sessions.sleep', (sid) => {
-            if (refuse.value !== null) throw new Error(refuse.value);
-            calls.push(`sleep ${String(sid)}`);
-          });
-          ctx.commands.register('remote-sessions.close', () => '');
-          ctx.commands.register('remote-sessions.hosts', () => ['dev1']);
-          ctx.commands.register('remote-sessions.prepare', () => undefined);
-          ctx.commands.register('remote-sessions.create-task', () => ({ resumeId: TOOL_SID }));
+          ctx.contracts.provide('cyborg.remote-sessions', '1.0', {
+            sleep: async (sid: string) => {
+              if (refuse.value !== null) throw new Error(refuse.value);
+              calls.push(`sleep ${sid}`);
+            },
+            close: async () => '',
+            hosts: async () => ['dev1'],
+            prepare: async () => undefined,
+            createTask: async () => ({ resumeId: TOOL_SID }),
+          } as never);
           ctx.contracts.provide('cyborg.agent', '1.0', {
             facts: async () => ({ id: 'claude-code-ssh', title: 'Claude Code на SSH-хосте', found: true, capabilities: { resume: true, history: false, events: false } }),
             launch: async (request) => {
