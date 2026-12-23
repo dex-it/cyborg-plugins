@@ -76,16 +76,21 @@ describe('git: правила process закрепляют запуски', () =
     for (const flag of ['--force', '-f', '--discard-changes', '--orphan', '--detach', '--merge', '--recurse-submodules', '--force-create']) assert.ok(switchRule?.deny?.includes(flag), flag);
   });
 
-  it('переменные окружения получают только правила, которым они нужны: перекрытие фильтров у status, LC_ALL у запросов ключей конфига', () => {
+  it('переменные окружения: запрет транспортов - у каждого правила; перекрытие фильтров и хуков - у status, diff и switch; LC_ALL - у запросов ключей конфига и diff', () => {
     const envOf = (tail: readonly string[]) => rules.find((r) => r.args.join('\0') === [...args.SAFE_ARGS, ...tail].join('\0'))?.env;
-    assert.deepEqual(envOf(args.STATUS_ARGS), ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_*', 'GIT_CONFIG_VALUE_*']);
-    assert.deepEqual(envOf(args.FILTER_CONFIG_ARGS), ['LC_ALL']);
-    assert.deepEqual(envOf(args.SWITCH_RISK_ARGS), ['LC_ALL']);
-    for (const name of ['lsStage', 'files', 'root', 'branch', 'size', 'blob', 'remotes', 'branches', 'switch'] as const) assert.equal(envOf(LAUNCHES[name]), undefined, name);
+    const transport = Object.keys(args.SAFE_ENV);
+    const override = ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_*', 'GIT_CONFIG_VALUE_*'];
+    assert.deepEqual(args.SAFE_ENV, { GIT_ALLOW_PROTOCOL: '', GIT_NO_LAZY_FETCH: '1' });
+    assert.deepEqual(envOf(args.STATUS_ARGS), [...override, ...transport]);
+    assert.deepEqual(envOf(args.SWITCH_ARGS), [...override, ...transport]);
+    assert.deepEqual(envOf(args.DIFF_ARGS), [...override, 'LC_ALL', ...transport]);
+    assert.deepEqual(envOf(args.FILTER_CONFIG_ARGS), ['LC_ALL', ...transport]);
+    assert.deepEqual(envOf(args.SWITCH_RISK_ARGS), ['LC_ALL', ...transport]);
+    for (const name of ['lsStage', 'files', 'root', 'branch', 'size', 'blob', 'remotes', 'branches', 'grepRepo', 'grepPlain', 'untracked'] as const) assert.deepEqual(envOf(LAUNCHES[name]), transport, name);
   });
 
   it('выражения ключей конфига закреплены дословно', () => {
-    assert.equal(args.FILTER_KEY, '^filter\\..+\\.(clean|process|required)$');
+    assert.equal(args.OVERRIDE_KEY, '^(filter\\..+\\.(clean|process|required)|hook\\..+\\.(command|event))$');
     assert.equal(args.SWITCH_RISK_KEY, '^(filter\\.|extensions\\.partialclone$|remote\\..*\\.(promisor|partialclonefilter)$)');
   });
 

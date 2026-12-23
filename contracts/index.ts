@@ -4,7 +4,7 @@
 // с `--declarations-package @cyborg-plugins/contracts` не пускает отсюда значения в код плагина.
 // Типы временные: по мере появления в ядре переезжают в его пакет, а этот пакет исчезает (README рядом).
 
-import type { Git, ProjectSettings, Projects, Sessions, Subscription } from '@cyborg-harness/contracts';
+import type { Agent, Git, ProjectSettings, Projects, Sessions, Subscription } from '@cyborg-harness/contracts';
 
 declare module '@cyborg-harness/contracts' {
   interface Contracts {
@@ -44,6 +44,22 @@ export type ProjectsV11 = Projects & Required<Pick<Projects, 'mainRepo' | 'marke
 
 /** `cyborg.project-settings` 1.1: поставщик с общими для команды значениями в файле проекта. */
 export type ProjectSettingsV11 = ProjectSettings & Required<Pick<ProjectSettings, 'fileFields'>>;
+
+// ---------- cyborg.agent ----------
+
+/**
+ * `cyborg.agent` с удалением прошлых сессий: члена нет в ядре. Есть только у поставщика, который удаляет членом контракта, а не командой `<агент>.history.delete`:
+ * команду нельзя закрыть от сторонних плагинов, член - можно (`bundledOnly`).
+ */
+export interface AgentWithDelete extends Agent {
+  deleteHistory?(cwd: string, ids: readonly string[]): Promise<HistoryDeletion>;
+}
+
+/** Что удалено и что нет - с причиной. */
+export interface HistoryDeletion {
+  readonly deleted: readonly string[];
+  readonly failed: readonly { readonly id: string; readonly reason: string }[];
+}
 
 // ---------- cyborg.project-badge ----------
 

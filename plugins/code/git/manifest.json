@@ -34,85 +34,97 @@
       {
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "status", "--porcelain=v1", "-z", "--branch", "--untracked-files=all"],
-        "env": ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_*", "GIT_CONFIG_VALUE_*"],
+        "env": ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_*", "GIT_CONFIG_VALUE_*", "GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       },
       {
         "program": "git",
-        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "config", "--show-scope", "--null", "--name-only", "--get-regexp", "^filter\\..+\\.(clean|process|required)$"],
-        "env": ["LC_ALL"],
+        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "config", "--show-scope", "--null", "--name-only", "--get-regexp", "^(filter\\..+\\.(clean|process|required)|hook\\..+\\.(command|event))$"],
+        "env": ["LC_ALL", "GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       },
       {
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "ls-files", "--stage", "-z"],
+        "env": ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       },
       {
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        "env": ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       },
       {
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "rev-parse", "--show-toplevel"],
+        "env": ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       },
       {
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "rev-parse", "--abbrev-ref", "HEAD"],
+        "env": ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       },
       {
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "cat-file", "-s"],
+        "env": ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv", "--filters", "--batch", "--batch-check", "--batch-command"]
       },
       {
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "cat-file", "blob"],
+        "env": ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv", "--filters", "--batch", "--batch-check", "--batch-command"]
       },
       {
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "remote", "-v"],
+        "env": ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       },
       {
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/heads", "refs/remotes"],
+        "env": ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       },
       {
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "config", "--show-scope", "--null", "--name-only", "--get-regexp", "^(filter\\.|extensions\\.partialclone$|remote\\..*\\.(promisor|partialclonefilter)$)"],
-        "env": ["LC_ALL"],
+        "env": ["LC_ALL", "GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       },
       {
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false", "switch", "--"],
+        "env": ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_*", "GIT_CONFIG_VALUE_*", "GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv", "--force", "-f", "--discard-changes", "--orphan", "--detach", "-d", "--merge", "-m", "--recurse-submodules", "--force-create"]
       },
       {
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "grep", "-n", "-I", "--null", "--no-color", "--untracked"],
+        "env": ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv", "-O", "--open-files-in-pager", "-f", "--file", "--recurse-submodules", "--no-index", "--untracked", "--exclude-standard", "--no-exclude-standard"]
       },
       {
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "grep", "-n", "-I", "--null", "--no-color", "--no-index", "--exclude-standard"],
+        "env": ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv", "-O", "--open-files-in-pager", "-f", "--file", "--recurse-submodules", "--no-index", "--untracked", "--exclude-standard", "--no-exclude-standard"]
       },
       {
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false", "diff", "HEAD", "-U0", "--no-ext-diff", "--no-textconv", "--no-color", "--no-prefix", "--no-renames", "--ignore-submodules=all", "--relative"],
-        "env": ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_*", "GIT_CONFIG_VALUE_*", "LC_ALL"],
+        "env": ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_*", "GIT_CONFIG_VALUE_*", "LC_ALL", "GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       },
       {
         "program": "git",
         "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "ls-files", "-z", "--others", "--exclude-standard"],
+        "env": ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       }
     ]

@@ -1,6 +1,6 @@
 # @cyborg-plugins/contracts
 
-Типы контрактов `cyborg.session-bar`, `cyborg.prompts`, `cyborg.pr-lookup`, `cyborg.project-badge`, `cyborg.terminal`, `cyborg.tree-actions`, `cyborg.launch-buttons`, `cyborg.env`, `cyborg.prelaunch` и расширения `cyborg.sessions` 1.2 (`SessionsV12`), `cyborg.git` 1.1 (`GitV11`) и `cyborg.git` 1.2 (`GitV12`). Только типы: `declare module '@cyborg-harness/contracts'` дополняет карту `Contracts`, кода в пакете нет.
+Типы контрактов `cyborg.session-bar`, `cyborg.prompts`, `cyborg.pr-lookup`, `cyborg.project-badge`, `cyborg.terminal`, `cyborg.tree-actions`, `cyborg.launch-buttons`, `cyborg.env`, `cyborg.prelaunch` и расширения `cyborg.agent` (`AgentWithDelete`), `cyborg.sessions` 1.2 (`SessionsV12`), `cyborg.git` 1.1 (`GitV11`) и `cyborg.git` 1.2 (`GitV12`). Только типы: `declare module '@cyborg-harness/contracts'` дополняет карту `Contracts`, кода в пакете нет.
 
 ## Типы временные
 
@@ -12,7 +12,7 @@
 
 ## Члены только для плагинов поставки
 
-Члены, действующие в сессии агента или с данными человека, поставщики помечают `provides.<контракт>.bundledOnly`: плагину не из поставки ядро отвечает `PermissionDenied`. Помечены `create`, `send`, `paste`, `setLabels`, `adoptRemote` у `cyborg.sessions`; `press`, `draft`, `shown` у `cyborg.session-bar`; `run` у `cyborg.tree-actions`; `call` у всех поставщиков `cyborg.agent-tool`; `writeProjectFile` у `cyborg.projects`; `snapshot` у `cyborg.env`. Перечень сверяет `scripts/test/bundled-only.test.ts`.
+Члены, действующие в сессии агента или с данными человека, поставщики помечают `provides.<контракт>.bundledOnly`: плагину не из поставки ядро отвечает `PermissionDenied`. Помечены `create`, `send`, `paste`, `setLabels`, `adoptRemote` у `cyborg.sessions`; `press`, `draft`, `shown` у `cyborg.session-bar`; `run` у `cyborg.tree-actions`; `call` у всех поставщиков `cyborg.agent-tool`; всё, кроме `facts`, у `cyborg.agent` поставщика `agent-claude-code`; `save` у `cyborg.project-settings` поставщика `trackers`; `writeProjectFile` у `cyborg.projects`; `snapshot` у `cyborg.env`. Перечень сверяет `scripts/test/bundled-only.test.ts`.
 
 ## Как подключать
 
@@ -41,6 +41,7 @@ import type { SessionBar } from '@cyborg-plugins/contracts';
 | `cyborg.env` 1 | one | `managed-env` | `managed-env` | `snapshot`, `stamp`, `stale`, `onChange` (значения секретны; тип объявляется здесь по [cyborg-harness#290](https://github.com/dex-it/cyborg-harness/issues/290)) |
 | `cyborg.prelaunch` 1 | one | `sessions` | `managed-env` | `ready`, `command` (команда проекта перед запуском Claude; подтверждения в контракте нет) |
 | `cyborg.sessions` 1.2 | one | `sessions` | `sessions` | `onChange`, `reveal` (типы ядра) и `create`, `send`, `paste`, `labels`, `setLabels`, `find`, `uses` (`SessionsV12`) |
+| `cyborg.agent` 1.2 | many | `sessions` | `agent-claude-code` | типы ядра и необязательный `deleteHistory` (`AgentWithDelete`): удаление прошлых сессий |
 | `cyborg.git` 1.2 | one | `git` | `git` | `status`, `onChange` (типы ядра), `root`, `branch`, `headContent`, `branches`, `switch`, `remotes`, `files` (`GitV11`) и `grep`, `changes` (`GitV12`, поиск) |
 
 Отличия от проектной модели `plugins/planned-contracts.json` и от каталога контрактов ядра:

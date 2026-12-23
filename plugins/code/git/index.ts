@@ -1,6 +1,6 @@
 import type { GitStatus, PluginContext, PluginModule, Remote, Subscription, TreeMark } from '@cyborg-harness/contracts';
 import type { GitV12, SessionsV12 } from '@cyborg-plugins/contracts';
-import { SAFE_ARGS, STATUS_ARGS } from './args.ts';
+import { SAFE_ARGS, SAFE_ENV, STATUS_ARGS, STATUS_PLAIN_FLAG } from './args.ts';
 import { gitChanges, gitGrep, requestProblem } from './search.ts';
 import { createFollower } from './follow.ts';
 import { filterOverrides, NOT_A_REPOSITORY, type FilterHost } from './filters.ts';
@@ -36,7 +36,7 @@ const plugin: PluginModule = {
         cwd,
         timeoutMs: options.timeoutMs ?? READ_TIMEOUT_MS,
         ...(options.maxOutputBytes !== undefined && { maxOutputBytes: options.maxOutputBytes }),
-        ...(options.env && { env: options.env }),
+        env: { ...options.env, ...SAFE_ENV },
         ...(options.signal && { signal: options.signal }),
       });
     const host: FilterHost = {
@@ -53,7 +53,10 @@ const plugin: PluginModule = {
     async function spawn(repo: string): Promise<GitStatus | null> {
       const env = await filterOverrides(host, repo);
       if (env === null) return null;
-      const result = await run(STATUS_ARGS, repo, { env, maxOutputBytes: BIG_OUTPUT });
+      const options = { env, maxOutputBytes: BIG_OUTPUT };
+      let result = await run(STATUS_ARGS, repo, options);
+      // Без переименований файл виден как удалённый и добавленный, зато отметки есть; в обычном репозитории повтора не бывает.
+      if (result.code === 128 && !NOT_A_REPOSITORY.test(result.stderr)) result = await run([...STATUS_ARGS, STATUS_PLAIN_FLAG], repo, options);
       if (result.code !== 0) {
         if (NOT_A_REPOSITORY.test(result.stderr)) return null;
         throw new Error(`git status: код ${String(result.code ?? result.signal)}: ${result.stderr.trim().slice(0, 200)}`);
@@ -120,7 +123,7 @@ const plugin: PluginModule = {
         } catch (error) {
           return { error: error instanceof Error ? error.message : String(error) };
         }
-        return gitSwitch(run, root, branch);
+        return gitSwitch(run, host, root, branch);
       },
       grep(root, request, signal) {
         const problem = requestProblem(request);

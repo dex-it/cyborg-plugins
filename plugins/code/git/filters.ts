@@ -52,7 +52,8 @@ async function repoFilterKeys(host: FilterHost, dir: string, depth: number): Pro
     const [scope, key] = [fields[i] ?? '', fields[i + 1] ?? ''];
     if (!REPO_SCOPES.has(scope)) continue;
     if (key.includes(BROKEN_TEXT)) throw new Error('ключ фильтра не в UTF-8, перекрыть нельзя');
-    keys.add(key);
+    // Хук не переписывается, а выключается: `hook.<имя>.enabled`, имя - всё между первой и последней точкой.
+    keys.add(key.startsWith('hook.') ? `${key.slice(0, key.lastIndexOf('.'))}.enabled` : key);
   }
 
   const populated: string[] = [];
@@ -75,7 +76,7 @@ async function repoFilterKeys(host: FilterHost, dir: string, depth: number): Pro
 }
 
 /**
- * Окружение для `git status` в `root`, перекрывающее фильтры репозитория и вложенных; `null` - `root` не репозиторий.
+ * Окружение для `status`, `diff` и `switch` в `root`, перекрывающее фильтры и хуки из конфига репозитория и вложенных; `null` - `root` не репозиторий.
  * Прежнего GIT_CONFIG_COUNT нет: шлюз передаёт программе только базовое окружение и имена из правила.
  */
 export async function filterOverrides(host: FilterHost, root: string): Promise<Record<string, string> | null> {
@@ -85,7 +86,7 @@ export async function filterOverrides(host: FilterHost, root: string): Promise<R
   [...keys].forEach((key, i) => {
     env[`GIT_CONFIG_KEY_${String(i)}`] = key;
     // `required = true` у фильтра, который не запустили, роняет status; пустое значение отключает сам драйвер.
-    env[`GIT_CONFIG_VALUE_${String(i)}`] = key.endsWith('.required') ? 'false' : '';
+    env[`GIT_CONFIG_VALUE_${String(i)}`] = key.endsWith('.required') || key.startsWith('hook.') ? 'false' : '';
   });
   return env;
 }

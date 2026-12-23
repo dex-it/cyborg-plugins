@@ -122,7 +122,7 @@ export interface Rig extends AsyncDisposable {
  * Настоящий плагин в ядре теста: подставной claude и `$SHELL` из `@cyborg-plugins/fixtures`, подставной каталог настроек как домашний.
  * Потребитель `probe` называет те же права `pty`, что плагин в `launch`: так проверяется и запуск через ядро.
  */
-export async function rig(options: { os?: StartKernelOptions['os']; beforeStart?: (paths: { data: string; home: string }) => void } = {}): Promise<Rig> {
+export async function rig(options: { os?: StartKernelOptions['os']; beforeStart?: (paths: { data: string; home: string }) => void; probeWrite?: readonly string[] } = {}): Promise<Rig> {
   const box = toolbox();
   const claude = claudeHome();
   const home = claude.dir;
@@ -132,7 +132,7 @@ export async function rig(options: { os?: StartKernelOptions['os']; beforeStart?
   const realCwd = realpathSync(cwd);
   let consumer: PluginContext | undefined;
   const probe: InlinePlugin = {
-    manifest: { id: 'probe', version: '1.0.0', engines: { cyborg: '^1' }, consumes: { 'cyborg.agent': '^1' }, permissions: { pty: (manifest.permissions.launch as object[]).map((rule) => ({ ...rule, deny: DENIED_FLAGS })) } },
+    manifest: { id: 'probe', version: '1.0.0', engines: { cyborg: '^1' }, consumes: { 'cyborg.agent': '^1' }, permissions: { pty: (manifest.permissions.launch as object[]).map((rule) => ({ ...rule, deny: DENIED_FLAGS })), ...(options.probeWrite && { 'fs.write': [...options.probeWrite] }) } },
     module: {
       activate(ctx) {
         consumer = ctx;

@@ -29,7 +29,13 @@ const CLOSED: Readonly<Record<string, readonly string[]>> = {
   'cyborg.env': ['snapshot'],
   // В тексте команды перед запуском агента бывает секрет.
   'cyborg.prelaunch': ['command', 'ready'],
+  // Всё, кроме `facts`: файлы и следы сессий агента и история из каталога настроек, которых у вызывающего в правах нет.
+  'cyborg.agent': ['acceptsInput', 'deleteHistory', 'ended', 'history', 'launch', 'onInput', 'watch'],
+  'cyborg.project-settings': ['save'],
 };
+
+/** Поставщики вне перечня: `agent-shell` не хранит ни файлов, ни истории; `remote-sessions` закрывается отдельно. */
+const OUTSIDE: ReadonlySet<string> = new Set(['agent-shell cyborg.agent', 'remote-sessions cyborg.agent', 'remote-sessions cyborg.project-settings']);
 
 interface Declared {
   readonly version: string;
@@ -48,7 +54,7 @@ const provided = dirs(root)
 
 describe('bundledOnly: перечень в манифестах', () => {
   it('каждый поставщик закрывает ровно члены из перечня, лишних пометок нет', () => {
-    for (const p of provided) assert.deepEqual([...(p.bundledOnly ?? [])].toSorted(), CLOSED[p.contract] ?? [], `${p.id}: ${p.contract}`);
+    for (const p of provided.filter((entry) => !OUTSIDE.has(`${entry.id} ${entry.contract}`))) assert.deepEqual([...(p.bundledOnly ?? [])].toSorted(), CLOSED[p.contract] ?? [], `${p.id}: ${p.contract}`);
     for (const contract of Object.keys(CLOSED)) assert.ok(provided.some((p) => p.contract === contract), `у ${contract} нет поставщика`);
   });
 });
