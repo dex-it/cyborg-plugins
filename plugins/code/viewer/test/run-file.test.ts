@@ -13,6 +13,7 @@ import { createRunner, runnableOf, type RunReply } from '../run-file.ts';
 import { hostOf, LAUNCH_GRACE_MS, showNotRun } from '../run-host.ts';
 import { displayCommand, noTerminalMessage, RUN_SCRIPT, shellQuote, shQuote, termArgs, terminalLaunch, TERMINALS, warningText, type RunWarning } from '../run-text.ts';
 import { shQuote as sessionsShQuote } from '../../../sessions/sessions/ui/shell-quote.ts';
+import { shQuote as agentdShQuote } from '../../../../companions/agentd/src/shared/shell-quote.ts';
 import { fileStore, isRoot, nodeHost, type NodeHost } from './run-kit.ts';
 
 let base: string;
@@ -373,6 +374,8 @@ describe('createRunner (createRunHandlers ai-cyborg)', () => {
     assert.equal(host.launches.length, 1);
     assert.equal(host.launches[0]?.cwd, repo);
     assert.equal(host.launches[0]?.program, 'xterm');
+    // Окружение запуска плагин не задаёт (у `launch` его нет): переменные сессии снимает сам скрипт, который получает терминал.
+    assert.match(host.launches[0]?.args.find((a) => a.startsWith('unset ')) ?? '', /^unset CLAUDECODE /);
     assert.match(fs.readFileSync(path.join(base, 'userData', 'ap.json'), 'utf8'), /[0-9a-f]{64}/);
   });
 
@@ -625,6 +628,7 @@ describe('кавычение слова для sh в одном месте и к
   it('displayCommand, shellQuote и shQuote дают одно кавычение, как у sessions', () => {
     assert.equal(shQuote("it's"), "'it'\\''s'");
     assert.equal(sessionsShQuote("it's"), shQuote("it's"));
+    assert.equal(agentdShQuote("it's"), shQuote("it's"));
     assert.equal(shellQuote("a b'c"), shQuote("a b'c"));
     assert.equal(displayCommand(['bash', "/d/a b'c.sh"]), `bash ${shQuote("/d/a b'c.sh")}`);
     assert.equal(displayCommand(['bash', '/d/a.sh']), 'bash /d/a.sh');

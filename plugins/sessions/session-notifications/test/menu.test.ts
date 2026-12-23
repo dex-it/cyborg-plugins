@@ -25,6 +25,9 @@ describe('пункт меню «Уведомления о ждущих сесс�
     await using r = await rig();
     await r.k.runMenuItem('session-notifications', 'toggle');
     await waitFor('галочка снята', () => entry(r)?.checked === false);
+    assert.equal(entry(r)?.checked, false, 'нажатие передало новое состояние');
+    await r.k.refreshMenus();
+    assert.equal(entry(r)?.checked, false, 'пересборка меню состояние галочки сохраняет');
     r.sessions.emit(waiting('s1'));
     await r.k.runMenuItem('session-notifications', 'toggle');
     await waitFor('галочка вернулась', () => entry(r)?.checked === true);

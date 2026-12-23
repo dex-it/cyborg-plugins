@@ -124,6 +124,12 @@ describe('FR-1012: начальный промпт сессии задачи', (
     assert.ok(t.created[1]?.request.prompt?.includes('https://git.corp/g/sub/p/-/issues/4') && t.created[1].request.prompt.includes('glab issue update'));
   });
 
+  it('задача - прежний путь', async () => {
+    const t = setup([task(5)]);
+    await startTask(t.deps, 'p1', refOf(task(5)));
+    assert.match(t.created[0]?.request.prompt ?? '', /issues\/5/);
+  });
+
   it('шаблон берётся из встроенного текста, пока M-17 не даст свой', () => {
     assert.match(DEFAULT_PROMPTS['task.start'].text, /\{task_url\}/);
   });

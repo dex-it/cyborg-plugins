@@ -187,6 +187,34 @@ describe('gitGrep (search.text)', () => {
     assert.equal(t.calls().length, before);
   });
 
+  it('каналы поиска: путь вне репозиториев и негодный аргумент отклоняются до git, в репозитории - отвечают', async () => {
+    using r = repo({ files: BASE });
+    await using t = await rig({ repos: [r.dir] });
+    const o = await openSearch(t, 'text');
+    const run = (command: 'search.text' | 'search.changes', request: unknown) => t.kernel.runOwn('search', command, o.data.ticket, request);
+    const before = t.calls().length;
+    for (const outside of ['/etc', path.dirname(r.dir), `${r.dir}-evil`]) {
+      await assert.rejects(run('search.text', req(outside, 'x')), /вне корней окна/);
+      await assert.rejects(run('search.changes', req(outside, 'x')), /вне корней окна/);
+    }
+    for (const bad of [{ root: r.dir }, { root: r.dir, query: '', options: plain }, { root: r.dir, query: 'x', options: { regex: 1 } }]) {
+      await assert.rejects(run('search.text', bad), /Некорректные аргументы поиска/);
+      await assert.rejects(run('search.changes', bad), /Некорректные аргументы поиска/);
+    }
+    // Не объект вовсе - отказывает ядро по схеме команды, до обработчика плагина.
+    for (const bad of [undefined, 42]) {
+      await assert.rejects(run('search.text', bad), /record/);
+      await assert.rejects(run('search.changes', bad), /record/);
+    }
+    assert.equal(t.calls().length, before, 'git не запускали');
+    await run('search.text', req(r.dir, 'x'));
+    await run('search.changes', req(r.dir, 'x'));
+    const asked = t.calls().slice(before).flatMap((c) => / (grep|diff) /.exec(` ${c.args} `)?.[1] ?? []);
+    assert.deepEqual([...new Set(asked)], ['grep', 'diff']);
+    t.kernel.closeModal('search', 'search', undefined);
+    await o.done;
+  });
+
   it('git без членов поиска (cyborg.git 1.1) и без git: причина строкой, окно работает', async () => {
     using r = repo({ files: BASE });
     await using t = await rig({ repos: [r.dir], noGit: true });

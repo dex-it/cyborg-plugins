@@ -113,6 +113,24 @@ describe('git: status через границу плагинов', () => {
     assert.deepEqual((await t.git.remotes(r.dir)).toSorted(), ['git@example.com:a/b.git', 'https://example.com/a/b.git']);
   });
 
+  it('отдаёт fetch-URL всех remote, для не-git и репозитория без remote - пусто', async () => {
+    using r = repo();
+    await using t = await rig({ repos: [r.dir] });
+    assert.deepEqual(await t.git.remotes(r.dir), []);
+    r.git('remote', 'add', 'origin', 'git@github.com:o/r.git');
+    r.git('remote', 'add', 'upstream', 'https://github.com/u/r');
+    assert.deepEqual((await t.git.remotes(r.dir)).toSorted(), ['git@github.com:o/r.git', 'https://github.com/u/r']);
+    assert.deepEqual(await t.git.remotes(path.join(r.dir, 'missing')), []);
+  });
+
+  it('remote частичного клона: суффикс [blob:none] после (fetch) не прячет remote', async () => {
+    using r = repo({ remote: 'git@github.com:o/r.git' });
+    r.git('config', 'remote.origin.partialclonefilter', 'blob:none');
+    assert.match(r.git('remote', '-v'), /\(fetch\) \[blob:none\]/, 'контроль: git дописывает пометку после (fetch)');
+    await using t = await rig({ repos: [r.dir] });
+    assert.deepEqual(await t.git.remotes(r.dir), ['git@github.com:o/r.git']);
+  });
+
   it('files: отслеживаемые и неотслеживаемые без игнорируемых .gitignore', async () => {
     using r = repo({ files: { 'a.txt': 'a', '.gitignore': 'ignored.txt\nbuild/\n' } });
     await using t = await rig({ repos: [r.dir] });

@@ -481,6 +481,29 @@ describe('отметки и ветка от поставщиков', () => {
     live.dispose();
   });
 
+  it('статус и ветка корня запрашиваются одновременно, у всех корней сразу', async () => {
+    const h = harness();
+    const started: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const live = createLive({
+      fs: h.vfs.fs,
+      log: () => undefined,
+      providers: () => [{ pluginId: 'git', impl: { marks: async (root: string) => (started.push(`marks ${root}`), await gate, [{ path: 'f.txt', kind: 'modified' }]), onChange: () => ({ dispose() {} }) } as never }],
+      branch: async (root) => (started.push(`branch ${root}`), await gate, 'main'),
+      switchable: () => false,
+      changed: () => undefined,
+    });
+    const opening = live.open([R, O], newScopeState());
+    await pause(30);
+    assert.deepEqual(started.sort(), ['branch /o', 'branch /r', 'marks /o', 'marks /r'], 'до ответа первого запроса запущены все');
+    release();
+    await opening;
+    await live.settle();
+    assert.equal(live.views().find((r) => r.path === '/r')?.nodes['/r']?.find((e) => e[0] === 'f.txt')?.[2], 'modified', 'статус применён');
+    live.dispose();
+  });
+
   // test/tree.test.ts ai-cyborg: зависший запрос статуса не должен навсегда оставить дерево без отметок. Расхождение: опроса по таймеру нет, зависший git
   // обрывает сам `cyborg.git` по таймауту чтения, а просьба, пришедшая во время зависания, идёт следом за отказом.
   it('зависший запрос отметок, окончившийся отказом, не запирает очередь: следующая просьба доходит и отметки появляются', async () => {

@@ -256,6 +256,8 @@ describe('Кнопки: владение сочетанием', () => {
     const r = bar([{ label: 'A', text: 'a', hotkey: 'Alt+S' }, { label: 'B', text: 'b', hotkey: 'alt+s' }]);
     assert.match(r.problems[0], /сочетание alt\+s уже у кнопки «A»/);
     assert.equal(byLabel(r.buttons, 'B')?.hotkey, undefined);
+    assert.equal(byLabel(r.buttons, 'A')?.hotkey, 'Alt+S');
+    assert.match(r.problems[0], /«B».*уже у кнопки «A»/);
     const across = bar([{ label: 'A', text: 'a', hotkey: 'Alt+S' }], [{ label: 'B', text: 'b', hotkey: 'Alt+S' }]);
     assert.deepEqual(across.problems, []);
     assert.equal(byLabel(across.buttons, 'B')?.hotkey, 'Alt+S');
@@ -339,6 +341,10 @@ describe('Кнопки: сжатие слоя', () => {
   it('место держится, только если без него сменится порядок', () => {
     assert.deepEqual(compact([{ label: 'Приберись' }, { label: 'Сливай' }]), [{ label: 'Приберись' }, { label: 'Сливай' }]);
     assert.deepEqual(compact([{ label: 'Сливай' }, { label: 'Сделай PR' }]), []);
+    const moved = [DEFAULT_COMMANDS[3]!, ...DEFAULT_COMMANDS.slice(0, 3)];
+    const own = compact(moved.map((d) => ({ ...d })));
+    assert.deepEqual(own, [{ label: 'Приберись' }, { label: 'Сливай' }]);
+    assert.deepEqual(resolveBar({ global: own, workspace: undefined }, false).buttons, moved);
   });
 
   it('своя кнопка слоя не сжимается', () => {

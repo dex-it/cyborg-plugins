@@ -148,6 +148,36 @@ describe('запуск файла на ядре: одобрение', { skip: !s
   });
 });
 
+describe('запуск файла на ядре: окно «Файл не запущен»', { skip: !supported }, () => {
+  it('ошибка ответа и исключение показываются окном, успех и отмена - нет', async () => {
+    using r = repo();
+    using other = repo();
+    using term = terminal();
+    await using t = await rig({ os: { env: term.env() } });
+    await t.setProject([r.dir]);
+    const file = r.write('a.sh', 'echo x\n');
+    // Ответ команды приходит после закрытия всех окон: окно причины, открытое после успеха или отмены, осталось бы на экране.
+    let pending = runFile(t, file);
+    t.kernel.answerDialog((await dialogOf(t)).id, 'cancel');
+    await pending;
+    pending = runFile(t, file);
+    t.kernel.answerDialog((await dialogOf(t)).id, 'run');
+    await pending;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(t.kernel.window.dialog, undefined);
+    const shown: [string, string][] = [];
+    // Ошибка ответа (файл не запускается) и исключение (путь вне workspace).
+    for (const bad of [r.write('a.txt', 'x'), other.write('x.sh', 'echo x\n')]) {
+      pending = runFile(t, bad);
+      const failed = askOf(await dialogOf(t));
+      shown.push([failed.title, failed.message.startsWith('Файл больше не запускается') ? 'ответ' : 'исключение']);
+      t.kernel.answerDialog((await dialogOf(t)).id, 'ok');
+      await pending;
+    }
+    assert.deepEqual(shown, [['Файл не запущен', 'ответ'], ['Файл не запущен', 'исключение']]);
+  });
+});
+
 describe('запуск файла на ядре: подмена между одобрением и запуском', { skip: !supported }, () => {
   it('файл переписан, пока открыто предупреждение: запуска нет, одобрение не записано, окно «Файл не запущен» с причиной', async () => {
     using r = repo();
@@ -329,6 +359,33 @@ describe('запуск файла: кнопка в шапке просмотра
       await m.open(text);
       await untilDom(() => m.root.find('run').hidden, 'кнопка спрятана');
     });
+  });
+
+  it('незапускаемый файл и отказ канала: кнопки нет', async () => {
+    using r = repo();
+    using term = terminal();
+    await using t = await rig({ os: { env: term.env() } });
+    await t.setProject([r.dir]);
+    for (const [name, refuse] of [['a.txt', false], ['a.sh', true]] as const) {
+      const file = r.write(name, 'x\n');
+      let asked = 0;
+      await mounted(
+        t,
+        async (m) => {
+          await m.open(file);
+          await untilDom(() => asked > 0, 'вид спросил, запускается ли файл');
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          assert.equal(m.root.find('run').hidden, true, name);
+        },
+        {
+          hold: async (command) => {
+            if (command !== 'viewer.runnable') return;
+            asked++;
+            if (refuse) throw new Error('вне');
+          },
+        },
+      );
+    }
   });
 });
 
