@@ -24,8 +24,9 @@ async function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promis
   return (await gitRaw(cwd, args, env)).toString('utf8');
 }
 
-// Драйверы фильтров и хуки из конфига (git 2.54, core.hooksPath на них не действует).
-const OVERRIDE_KEY = /^(filter\..+\.(clean|process|required)|hook\..+\.(command|event))$/;
+// Драйверы фильтров и хуки из конфига (git 2.54, core.hooksPath на них не действует). Имя бывает пустым (`[filter ""]`, `[hook ""]`),
+// а у хука - и вовсе отсутствовать (`[hook]`): git исполняет и такие.
+const OVERRIDE_KEY = /^(filter\..*\.(clean|process|required)|hook\.(.*\.)?(command|event))$/;
 const REPO_SCOPES = new Set(['local', 'worktree']);
 // Глубже git status спустился бы без перекрытия, поэтому превышение предела - ошибка, а не обрезка.
 const MAX_DEPTH = 8;

@@ -197,7 +197,7 @@ function gitRaw(cwd, args, env) {
 async function git(cwd, args, env) {
   return (await gitRaw(cwd, args, env)).toString("utf8");
 }
-var OVERRIDE_KEY = /^(filter\..+\.(clean|process|required)|hook\..+\.(command|event))$/;
+var OVERRIDE_KEY = /^(filter\..*\.(clean|process|required)|hook\.(.*\.)?(command|event))$/;
 var REPO_SCOPES = /* @__PURE__ */ new Set(["local", "worktree"]);
 var MAX_DEPTH = 8;
 var isDir = (p) => import_node_fs.default.promises.stat(p).then((s) => s.isDirectory(), () => false);

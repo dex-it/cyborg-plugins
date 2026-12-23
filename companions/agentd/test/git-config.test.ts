@@ -56,6 +56,32 @@ describe('git на хосте: команды из конфига репозит
     assert.equal(fs.existsSync(marker), false, fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : '');
   });
 
+  // Git исполняет и хук без имени (`[hook]`, `[hook ""]`), и драйвер фильтра с пустым именем.
+  for (const section of ['[hook]', '[hook ""]']) {
+    it(`хук ${section} не запускается`, async (t) => {
+      const base = temp(t);
+      const repo = seed(base);
+      const marker = path.join(base, 'hook-ran');
+      fs.appendFileSync(path.join(repo, '.git', 'config'), `${section}\n\tcommand = echo ran >> '${marker}' #\n\tevent = post-index-change\n\tevent = post-checkout\n`);
+      fs.utimesSync(path.join(repo, 'a.txt'), new Date(1000), new Date(1000));
+      assert.deepEqual(await gitStatus(repo), {});
+      await gitSwitch(repo, 'feature');
+      assert.equal(fs.existsSync(marker), false, 'хук из конфига репозитория запускался');
+    });
+  }
+
+  it('фильтр с пустым именем не запускается', async (t) => {
+    const base = temp(t);
+    const repo = seed(base);
+    const marker = path.join(base, 'filter-ran');
+    fs.writeFileSync(path.join(repo, '.git', 'info', 'attributes'), '* filter=\n');
+    fs.appendFileSync(path.join(repo, '.git', 'config'), `[filter ""]\n\tclean = "echo ran >> '${marker}'; cat"\n`);
+    fs.utimesSync(path.join(repo, 'a.txt'), new Date(1000), new Date(1000));
+    assert.deepEqual(await gitStatus(repo), {});
+    await gitDiffSearch(request(repo), new AbortController().signal);
+    assert.equal(fs.existsSync(marker), false, 'фильтр из конфига репозитория запускался');
+  });
+
   for (const lazy of ['promisor', 'только фильтр'] as const) {
     it(`partial clone (${lazy}): докачка транспортом из конфига не запускается`, async (t) => {
       const base = temp(t);
