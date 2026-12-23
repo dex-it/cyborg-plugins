@@ -132,6 +132,8 @@ describe('глобальный CLAUDE.md', () => {
       await r.edit();
       return content(r.file) === '';
     });
+    // Файл меняется раньше, чем записан исход сохранения.
+    await until('оба исхода', () => r.outcomes().length === 2);
     assert.deepEqual(r.asked.map((q) => q.text), [MARKDOWN, '']);
     assert.deepEqual(r.outcomes(), ['written', 'written']);
   });
