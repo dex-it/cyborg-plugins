@@ -6,8 +6,8 @@
     "cyborg": "^1"
   },
   "provides": {
-    "cyborg.env": "1.0",
-    "cyborg.prelaunch": "1.0"
+    "cyborg.env": { "version": "1.0", "bundledOnly": ["snapshot"] },
+    "cyborg.prelaunch": { "version": "1.0", "bundledOnly": ["ready", "command"] }
   },
   "consumes": {
     "cyborg.projects": "^1"

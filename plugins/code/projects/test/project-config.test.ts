@@ -204,6 +204,22 @@ describe('файл проекта .cyborg/project.json: общие поля', ()
     assert.deepEqual(w.t.state.docs.get('workspace')?.projects, { $version: 1, lastProjectId: 'p' });
   });
 
+  it('плагину не из поставки запись файла проекта отклоняется (bundledOnly), чтение доступно', async () => {
+    let stranger: PluginContext | undefined;
+    const plugin: InlinePlugin = {
+      manifest: manifest('acme-stranger', { requires: { 'cyborg.projects': '^1.1' } }),
+      module: { activate: (ctx: PluginContext) => void (stranger = ctx) },
+    };
+    const probe = consumer();
+    await using w = await world((a) => ({ projects: [record('p', [a])] }), { extra: [teamSources(), probe.plugin, plugin] });
+    await w.t.kernel.waitForJournal({ kind: 'activated', pluginId: 'acme-stranger' });
+    const projects = stranger?.contracts.get('cyborg.projects', 1) as Remote<ProjectsV11> | undefined;
+    assert.ok(projects);
+    await assert.rejects(projects.writeProjectFile('p', { commands: [] }), { code: 'PermissionDenied' });
+    assert.equal(await exists(path.join(w.a, '.cyborg')), false);
+    assert.equal((await projects.projectFile('p')).file, projectFileOf(w.a));
+  });
+
   it('смена имени пишет файл проекта, сохраняя его разделы commands и actions; запись воркспейса остаётся запасной копией', async () => {
     await using w = await world((a) => ({ projects: [record('p', [a])] }));
     await write(w, 'p', { commands: [{ label: 'A', text: 'a' }], actions: { version: 1, entries: [] } });

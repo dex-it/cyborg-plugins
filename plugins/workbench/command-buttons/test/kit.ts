@@ -126,7 +126,8 @@ export async function rig(options: RigOptions = {}) {
     os: { dataDir, ...options.os },
     // Настоящему `projects` нужны разделы config и state.
     ...(options.bundled && { config: memoryStore().store, state: memoryStore().store }),
-    load: { ...options.load, ...(options.bundled && { bundled: [...options.bundled] }) },
+    // Сам плагин и `probe` (место других плагинов поставки: `sessions`, дерева) в поставке всегда: им открыты члены `bundledOnly`.
+    load: { ...options.load, ...(options.bundled && { bundled: [...options.bundled, 'command-buttons', 'probe'] }) },
   });
   await kernel.waitForJournal({ kind: 'activated', pluginId: 'command-buttons' });
   await until('probe', () => probe !== undefined && probe.contracts.all('cyborg.session-bar', 1).length === 1);

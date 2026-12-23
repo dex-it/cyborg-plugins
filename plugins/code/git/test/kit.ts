@@ -210,7 +210,7 @@ export interface RigOptions {
   readonly extraRoots?: readonly string[];
   /** Поставщика `cyborg.projects` нет: области `workspace` задаёт плагин, который проектов не отдаёт. */
   readonly noProjects?: boolean;
-  /** Права probe: по умолчанию читает `workspace`. */
+  /** Права probe: по умолчанию читает и пишет `workspace` (смене ветки нужна запись). */
   readonly probePermissions?: Record<string, unknown>;
   readonly os?: StartKernelOptions['os'];
   /** Без обёртки git в PATH (замеры: обёртка - лишний `sh` на каждый запуск); `runs()` и `calls()` тогда пусты. */
@@ -277,7 +277,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       engines: { cyborg: '^1' },
       requires: { 'cyborg.git': '^1' },
       consumes: { 'cyborg.tree-decoration': '^1' },
-      permissions: options.probePermissions ?? { 'fs.read': ['workspace'] },
+      permissions: options.probePermissions ?? { 'fs.read': ['workspace'], 'fs.write': ['workspace'] },
     },
     module: {
       activate(ctx) {

@@ -36,10 +36,10 @@ description: "Результат спайка SP-01: какие контракт
 
 | Пробел | Что не хватает | Задача в ядре | Блокирует |
 |---|---|---|---|
-| `cyborg.projects`, `cyborg.project-settings`, `cyborg.editor` описаны в каталоге контрактов, но в типах нет | три контракта целиком | [#256](https://github.com/dex-it/cyborg-harness/issues/256) | M-01, M-09, M-10, M-13, M-17 |
-| `cyborg.sessions` | `create`, `send`, `paste`, `labels`, `uses`; плагин `sessions` (M-03) объявил их сам в `contracts/` как `SessionsV12` и добавил `setLabels` и `find` | [#257](https://github.com/dex-it/cyborg-harness/issues/257) | M-03 (решено через `contracts/`), M-08, M-13, M-17 |
-| `cyborg.git` | `root`, `branch`, `headContent`, `branches`, `switch`, `remotes`, `files`; плагин `git` (M-08) объявил их сам в `contracts/` как `GitV11` (контракт 1.1) | [#258](https://github.com/dex-it/cyborg-harness/issues/258) | M-08 (решено через `contracts/`), M-10, M-12, M-13 |
-| `cyborg.session-prompt` | явный порядок фрагментов (`order`) | [#259](https://github.com/dex-it/cyborg-harness/issues/259) | M-06 (дословность промпта) |
+| `cyborg.projects`, `cyborg.project-settings`, `cyborg.editor` описаны в каталоге контрактов, но в типах нет | три контракта целиком | [#256](https://github.com/dex-it/cyborg-harness/issues/256) | M-01, M-09, M-10, M-13, M-17; решено в ядре rc.17 ([PR #308](https://github.com/dex-it/cyborg-harness/pull/308)) |
+| `cyborg.sessions` | `create`, `send`, `paste`, `labels`, `uses`; плагин `sessions` (M-03) объявил их сам в `contracts/` как `SessionsV12` и добавил `setLabels` и `find` | [#257](https://github.com/dex-it/cyborg-harness/issues/257) | M-03 (решено через `contracts/`), M-08, M-13, M-17; члены объявлены в ядре rc.17 |
+| `cyborg.git` | `root`, `branch`, `headContent`, `branches`, `switch`, `remotes`, `files`; плагин `git` (M-08) объявил их сам в `contracts/` как `GitV11` (контракт 1.1) | [#258](https://github.com/dex-it/cyborg-harness/issues/258) | M-08 (решено через `contracts/`), M-10, M-12, M-13; члены объявлены в ядре rc.17 |
+| `cyborg.session-prompt` | явный порядок фрагментов (`order`) | [#259](https://github.com/dex-it/cyborg-harness/issues/259) | M-06 (дословность промпта); решено в ядре rc.17 |
 | Долгоживущий процесс со стримингом | `ctx.os.process.run` ждёт завершения, `pty` смешивает потоки | [#260](https://github.com/dex-it/cyborg-harness/issues/260) | M-05 (SSH); решено в ядре rc.8 ([PR #275](https://github.com/dex-it/cyborg-harness/pull/275): `ctx.os.process.spawn`), `remote-sessions` держит по нему канал к демону ([#82](https://github.com/dex-it/cyborg-plugins/issues/82)) |
 | Голосовой ввод | микрофон кадра вида, поток вид - главная часть, сокет-сервер | [#261](https://github.com/dex-it/cyborg-harness/issues/261) | часть M-05; решено в ядре rc.7 ([PR #274](https://github.com/dex-it/cyborg-harness/pull/274): `serve.socket`, `ui.microphone`), `remote-sessions` использует (#80) |
 

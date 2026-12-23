@@ -2,6 +2,7 @@ import type { ProcessResult } from '@cyborg-harness/contracts';
 import type { GitBranches } from '@cyborg-plugins/contracts';
 import { BLOB_ARGS, BRANCH_ARGS, BRANCHES_ARGS, FILES_ARGS, REMOTES_ARGS, ROOT_ARGS, SIZE_ARGS } from './args.ts';
 import { dirname, within } from './posix.ts';
+import { partialCloneKey, partialCloneRefusal } from './risk.ts';
 
 // Читающие запросы ai-cyborg (`src/main/git.ts`): корень, ветка, файлы, содержимое HEAD, remote, ветки. Ошибка git (не репозиторий, нет коммита) - пустой ответ, как там.
 
@@ -47,14 +48,27 @@ export async function gitFiles(raw: Run, root: string): Promise<string[] | null>
   return out === null ? null : [...new Set(out.split('\0').filter(Boolean))];
 }
 
-/** Текст файла в HEAD его репозитория; нет репозитория, файла в HEAD, двоичный или больше предела - null. */
-export async function gitHeadContent(raw: Run, file: string): Promise<string | null> {
+/**
+ * Текст файла в HEAD его репозитория; нет репозитория, файла в HEAD, двоичный или больше предела - null.
+ * Partial clone (и конфиг, который не удалось проверить) - тоже null с причиной в `refused`: объект не читается вовсе.
+ */
+export async function gitHeadContent(raw: Run, file: string, refused: (reason: string) => void = () => undefined): Promise<string | null> {
   const run = quiet(raw);
   const dir = dirname(file);
   const root = await gitRoot(raw, dir);
   if (!root) return null;
   const rel = within(root, file);
   if (rel === null) return null;
+  try {
+    const key = await partialCloneKey(raw, root);
+    if (key !== null) {
+      refused(partialCloneRefusal(key));
+      return null;
+    }
+  } catch (error) {
+    refused(error instanceof Error ? error.message : String(error));
+    return null;
+  }
   // `HEAD:./путь` - путь относительно каталога запуска (корня), а не рабочего дерева, и всегда начинается с `HEAD:`, а не с «-».
   const spec = `HEAD:./${rel}`;
   const size = clean(await run([...SIZE_ARGS, spec], root));

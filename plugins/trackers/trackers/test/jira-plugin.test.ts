@@ -6,12 +6,13 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { checkPlugin } from '@cyborg-harness/core/plugin-check';
+import type { InlinePlugin } from '@cyborg-harness/testing';
 import { JIRA_CHANNELS } from '../jira.ts';
 import { PLUGIN_DIR, onlyTools, repo, rig, scratch, until, type ProjectSpec, type Rig } from './kit.ts';
 
 interface Manifest {
   commands?: Record<string, { args?: string[]; callers?: string }>;
-  permissions?: { process?: { program: string; args?: string[]; deny?: string[]; env?: string[] }[]; shell?: string[] };
+  permissions?: { process?: { program: string; args?: string[]; deny?: string[]; env?: string[]; inherit?: string[] }[]; shell?: string[] };
 }
 const manifest = JSON.parse(readFileSync(path.join(PLUGIN_DIR, 'manifest.json'), 'utf8')) as Manifest;
 
@@ -32,8 +33,10 @@ describe('Jira: права и команды', () => {
     const rules = (manifest.permissions?.process ?? []).filter((r) => r.program === 'jira');
     assert.deepEqual(rules.map((r) => (r.args ?? []).join(' ')), ['version', 'me', 'issue list', 'issue view', 'project list', 'open']);
     for (const r of rules) {
-      assert.ok(r.deny?.includes('--debug') && r.deny.includes('--config'), `${r.args?.join(' ')}: --debug (печатает заголовки запроса) и --config`);
+      for (const flag of ['--debug', '--config', '-c', '--server']) assert.ok(r.deny?.includes(flag), `${r.args?.join(' ')}: ${flag}`);
       assert.deepEqual(r.env, ['GH_PROMPT_DISABLED', 'NO_COLOR']);
+      // Токен из окружения человека получают только чтения с сервера; `jira version` в нём не нуждается.
+      assert.deepEqual(r.inherit, r.args?.[0] === 'version' ? undefined : ['JIRA_API_TOKEN', 'JIRA_AUTH_TYPE'], r.args?.join(' '));
     }
     for (const write of ['create', 'edit', 'assign', 'move', 'comment', 'delete', 'link', 'clone', 'init']) assert.ok(!rules.some((r) => r.args?.includes(write)), write);
     assert.deepEqual(manifest.permissions?.shell, ['http:', 'https:'], 'открытие задачи в браузере: только http и https');
@@ -161,7 +164,7 @@ describe('FR-11011: отказы jira-cli - состояния, а не паде
 });
 
 describe('NFR-1001: токен Jira не проходит через Cyborg', () => {
-  it('секрет окружения не доходит до jira и не попадает в журнал, config, state и журнал плагина; конфиг jira-cli не читается', async () => {
+  it('токен окружения доходит до jira, но не попадает в журнал, config, state и журнал плагина; конфиг jira-cli не читается', async () => {
     const SECRET = 'jira_SECRETSECRETSECRET0123456789';
     using r = repo();
     using files = scratch();
@@ -181,7 +184,7 @@ describe('NFR-1001: токен Jira не проходит через Cyborg', ()
     assert.ok(!everything.includes(SECRET));
     const env = files.read('env.log');
     assert.ok(env.includes('NO_COLOR=1'));
-    assert.ok(!env.includes(SECRET) && !/JIRA_/.test(env), 'программе идёт только PATH, HOME, локаль и названное в правиле');
+    assert.deepEqual([...new Set(env.match(/^JIRA_\w+/gm))].toSorted(), ['JIRA_API_TOKEN', 'JIRA_AUTH_TYPE'], 'из переменных jira идут только названные в правиле');
     assert.ok(!files.read('args.log').split('\n').some((l) => /--debug|--config|init|create|edit/.test(l)), 'ни отладки, ни записи, ни чужого конфига');
     t.clean();
   });
@@ -199,5 +202,75 @@ describe('Jira и пул запросов', () => {
     assert.ok(stats.peak >= 2 && stats.peak <= stats.limit, `пик ${stats.peak}, предел ${stats.limit}`);
     assert.equal(stats.running, 0);
     t.clean();
+  });
+});
+
+/** Обёртка над программой в PATH: пишет, какие переменные окружения до неё дошли, и передаёт вызов следующей программе с тем же именем (подставной из набора). */
+function envSpy(files: ReturnType<typeof scratch>, program: 'jira' | 'gh' | 'glab', names: readonly string[]): void {
+  files.file(
+    `spy/${program}`,
+    `#!/bin/sh
+printf '%s|${names.map(() => '%s').join('|')}\\n' "$1 $2" ${names.map((n) => `"\${${n}-нет}"`).join(' ')} >> '${files.dir}/${program}.env'
+self=$(cd "$(dirname "$0")" && pwd)
+PATH=$(printf %s "$PATH" | tr ':' '\\n' | grep -vxF "$self" | paste -sd: -)
+export PATH
+exec ${program} "$@"
+`,
+    0o755,
+  );
+}
+
+describe('переменные окружения человека доходят до программ, а не до плагина (cyborg-harness#276)', () => {
+  it('jira получает JIRA_API_TOKEN и JIRA_AUTH_TYPE (кроме version), gh - GH_TOKEN, glab - ничего', async () => {
+    using r = repo();
+    using files = scratch();
+    envSpy(files, 'jira', ['JIRA_API_TOKEN', 'JIRA_AUTH_TYPE', 'GH_TOKEN']);
+    envSpy(files, 'gh', ['GH_TOKEN', 'JIRA_API_TOKEN']);
+    envSpy(files, 'glab', ['GITLAB_TOKEN', 'GH_TOKEN', 'JIRA_API_TOKEN']);
+    await using t = await rig({
+      projects: [{ id: 'p1', repos: [r.dir] }],
+      pathFirst: `${files.dir}/spy`,
+      env: { JIRA_API_TOKEN: 'jira-test-token-0001', JIRA_AUTH_TYPE: 'bearer', GH_TOKEN: 'gh-test-token-0001', GITLAB_TOKEN: 'gl-test-token-0001' },
+    });
+    await saveJira(t, [{ id: 'p1', repos: [r.dir] }], { p1: { jira: true, jiraProjects: ['SMK'] } });
+    await t.own('trackers.jira.status');
+    await list(t);
+    await t.status();
+
+    const seen = (name: string) => files.read(`${name}.env`).trim().split('\n');
+    const jira = seen('jira');
+    assert.ok(jira.some((l) => l === 'issue list|jira-test-token-0001|bearer|нет'), jira.join('\n'));
+    for (const line of jira) assert.equal(line.slice(line.indexOf('|')), line.startsWith('version ') ? '|нет|нет|нет' : '|jira-test-token-0001|bearer|нет', line);
+    for (const line of seen('gh')) assert.equal(line.slice(line.indexOf('|')), '|gh-test-token-0001|нет', line);
+    for (const line of seen('glab')) assert.equal(line.slice(line.indexOf('|')), '|нет|нет|нет', line);
+  });
+
+  it('флаг адреса или настроек в хвосте аргументов отклоняет шлюз', async () => {
+    const rules = manifest.permissions?.process ?? [];
+    const rogue: InlinePlugin = {
+      manifest: { id: 'rogue', version: '1.0.0', engines: { cyborg: '^1' }, commands: { 'rogue.run': { args: ['string', 'array'] } }, permissions: { process: rules } },
+      module: {
+        activate(ctx) {
+          ctx.commands.register('rogue.run', async (program, argv) => {
+            try {
+              await ctx.os.process?.run(String(program), argv as string[]);
+              return 'запущено';
+            } catch (error) {
+              return (error as { code?: string }).code ?? 'ошибка';
+            }
+          });
+          return undefined;
+        },
+      },
+    };
+    await using t = await rig({ extra: [rogue] });
+    const cases: [string, string[]][] = [
+      ['jira', ['issue', 'list', '--server', 'http://other.invalid']],
+      ['jira', ['me', '--config', 'other.yml']],
+      ['jira', ['issue', 'view', 'SMK-1', '-c', 'other.yml']],
+      ['gh', ['api', '--hostname', 'github.com', '--hostname', 'other.invalid', 'user']],
+      ['gh', ['api', '--hostname', 'github.com', '--hostname=other.invalid', 'user']],
+    ];
+    for (const [program, argv] of cases) assert.equal(await t.run('rogue.run', program, argv), 'PermissionDenied', `${program} ${argv.join(' ')}`);
   });
 });

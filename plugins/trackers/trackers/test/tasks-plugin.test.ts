@@ -260,15 +260,15 @@ rm -f "$D/live/$$"
   });
 });
 
-describe('NFR-1001: секрет не попадает в журнал, config, state и окружение программ при выборке задач', () => {
-  it('токены окружения не доходят до gh и glab; список, описание и открытие не оставляют секрета', async () => {
+describe('NFR-1001: секрет не попадает в журнал, config и state плагина при выборке задач', () => {
+  it('из переменных с токенами программы получают только названные в `inherit` (gh - свои, glab - никаких); список, описание и открытие не оставляют секрета', async () => {
     const SECRET = 'ghp_SECRETSECRETSECRETSECRET0123456789';
     using files = scratch();
     using r = repo({ remote: 'git@github.com:acme/demo.git' });
     using g = repo({ remote: 'git@gitlab.example.com:grp/proj.git' });
     await using probe = await rig({ tools: { gh: true, glab: true } });
     const real = probe.box.bin;
-    for (const tool of ['gh', 'glab']) files.file(`bin/${tool}`, `#!/bin/sh\nenv >> '${files.dir}/env.log'\necho "$*" >> '${files.dir}/args.log'\nexec '${real}/${tool}' "$@"\n`, 0o755);
+    for (const tool of ['gh', 'glab']) files.file(`bin/${tool}`, `#!/bin/sh\nenv >> '${files.dir}/env-${tool}.log'\necho "$*" >> '${files.dir}/args.log'\nexec '${real}/${tool}' "$@"\n`, 0o755);
     await using t = await rig({
       tools: { gh: true, glab: true },
       env: { PATH: `${files.dir}/bin:${probe.box.env.PATH ?? ''}`, GH_TOKEN: SECRET, GITHUB_TOKEN: SECRET, GITLAB_TOKEN: SECRET, GLAB_TOKEN: SECRET },
@@ -281,8 +281,13 @@ describe('NFR-1001: секрет не попадает в журнал, config, 
     assert.ok(files.read('args.log').includes('issues?'), 'программы вызваны');
     const everything = JSON.stringify([t.kernel.journal, [...t.config.docs], [...t.state.docs], t.logs, res]);
     assert.ok(!everything.includes(SECRET));
-    const env = files.read('env.log');
-    assert.ok(env.includes('NO_COLOR=1') && !env.includes(SECRET) && !/TOKEN/.test(env));
+    const tokens = (tool: string): string[] => {
+      const env = files.read(`env-${tool}.log`);
+      assert.ok(env.includes('NO_COLOR=1'), `${tool} запускался`);
+      return [...new Set(env.split('\n').filter((l) => /^\w*TOKEN\w*=/.test(l)).map((l) => l.slice(0, l.indexOf('='))))].toSorted();
+    };
+    assert.deepEqual(tokens('gh'), ['GH_TOKEN', 'GITHUB_TOKEN']);
+    assert.deepEqual(tokens('glab'), []);
     assert.ok(!files.read('args.log').split('\n').some((l) => /(^| )auth token\b|--show-token/.test(l)));
     t.clean();
   });

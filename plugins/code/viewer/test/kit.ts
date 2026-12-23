@@ -60,7 +60,7 @@ export interface Neighbor {
   readonly plugin: InlinePlugin;
   readonly ctx: () => PluginContext;
 }
-export function neighbor(id: string, options: { read: boolean }): Neighbor {
+export function neighbor(id: string, options: { read: boolean; write?: boolean }): Neighbor {
   let captured: PluginContext | undefined;
   return {
     ctx: () => {
@@ -73,7 +73,7 @@ export function neighbor(id: string, options: { read: boolean }): Neighbor {
         version: '1.0.0',
         engines: { cyborg: '^1' },
         optional: { 'cyborg.editor': '^1', 'cyborg.git': '^1', 'cyborg.terminal': '^1' },
-        ...(options.read && { permissions: { 'fs.read': ['workspace'] } }),
+        ...(options.read && { permissions: { 'fs.read': ['workspace'], ...(options.write && { 'fs.write': ['workspace'] }) } }),
       },
       module: {
         activate(ctx: PluginContext) {
@@ -110,7 +110,8 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   const logs: string[] = [];
   const sent: unknown[] = [];
   const listeners = new Set<(message: unknown) => void>();
-  const reader = neighbor('reader', { read: true });
+  // Запись - ради `cyborg.git.switch` (как у `files`): смене ветки мало права читать.
+  const reader = neighbor('reader', { read: true, write: true });
   const blind = neighbor('blind', { read: false });
   const config = memoryStore();
   const state = memoryStore();
