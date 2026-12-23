@@ -350,6 +350,8 @@
     {"id": "userData/claude-hooks.json", "kind": "data", "owner": "agent-claude-code", "task": "M-02", "probe": "claude-hooks-", "status": "parity", "title": "claude-hooks-<хеш содержимого>.json (T-36)"},
     {"id": "userData/sessions/<id>.jsonl", "kind": "data", "owner": "agent-claude-code", "task": "M-02", "probe": "jsonl", "status": "parity"},
     {"id": "userData/run-approvals.json", "kind": "data", "owner": "viewer", "task": "M-10", "probe": "run-approvals.json", "status": "parity"},
+    {"id": "userData/session-prelaunch.json", "kind": "data", "owner": "managed-env", "task": "T-16", "probe": "session-prelaunch.json", "status": "ported"},
+    {"id": "userData/prelaunch-approvals.json", "kind": "data", "owner": "managed-env", "task": "T-16", "probe": "prelaunch-approvals.json", "status": "allowlist", "reason": "Подтверждения команды перед запуском лежат в разделе state воркспейса плагина managed-env (его ядро держит по пути файла воркспейса), а не в общем файле userData; прежний файл не читается (решение 7: https://dex-it.github.io/cyborg-plugins/development/decisions/). Карточка: https://github.com/dex-it/cyborg-plugins/blob/master/plugins/workbench/managed-env/README.md"},
     {"id": "userData/workspaces/<хеш>/", "kind": "data", "owner": "core", "task": "-", "probe": "workspaces", "status": "parity"},
     {"id": "конфиг MCP сессии (0600) и токен", "kind": "data", "owner": "sessions", "task": "M-04", "probe": "mcp", "status": "allowlist", "reason": "Токен сессии не пишется на диск совсем: он идёт агенту переменной окружения CYBORG_MCP_TOKEN, а конфиг MCP содержит только URL и ссылку на переменную. Это строже ai-cyborg (файл с правами 0600): шлюз ядра не умеет задавать права файла. Проверено тестом отсутствия токена в аргументах, файлах, журнале и документах (T-05). Стабильный порт serve для подхваченных сессий - вопрос ядра (решение 13: https://dex-it.github.io/cyborg-plugins/development/decisions/)"},
     {"id": "токен Claude для удалённых сессий", "kind": "data", "owner": "remote-sessions", "task": "M-05", "probe": "claude-token", "status": "parity"},
@@ -398,7 +400,8 @@
     {"id": "FR-21016", "kind": "requirement", "feature": "21-managed-env", "title": "Пометка устаревших сессий и перезапуск", "owner": "sessions", "task": "T-17", "status": "allowlist", "reason": "Локальная перезапускается в той же вкладке, а не новой; вкладка spawn_agent, подхваченная после перезапуска приложения, помечается с кнопкой, а перезапуск отказывает с причиной (отказывает remote-sessions по метке демона); после перезапуска хоста плагина подхваченная сессия сравнивается с окружением на момент подхвата. Карточка: https://github.com/dex-it/cyborg-plugins/blob/master/plugins/sessions/sessions/README.md"},
     {"id": "FR-21017", "kind": "requirement", "feature": "21-managed-env", "title": "Пометки, где значение переменной не действует", "owner": "managed-env", "task": "T-16", "status": "ported"},
     {"id": "NFR-21001", "kind": "requirement", "feature": "21-managed-env", "title": "Пределы переменных, кандидатов, выражений и файла", "owner": "managed-env", "task": "T-16", "status": "ported"},
-    {"id": "NFR-21002", "kind": "requirement", "feature": "21-managed-env", "title": "Значения переменных: классификация и доступ", "owner": "managed-env", "task": "T-16", "status": "not-started"},
+    {"id": "NFR-21002", "kind": "requirement", "feature": "21-managed-env", "title": "Значения переменных: классификация и доступ", "owner": "managed-env", "task": "T-16", "status": "ported"},
+    {"id": "FR-21018", "kind": "requirement", "feature": "21-managed-env", "title": "Команда проекта перед запуском Claude в локальных сессиях", "owner": "managed-env", "task": "T-16", "status": "ported"},
     {"id": "FR-22001", "kind": "requirement", "feature": "22-actions", "title": "Запись действия: вид, режим, место, применимость, маска, жест", "owner": "command-buttons", "task": "T-13", "status": "ported"},
     {"id": "FR-22002", "kind": "requirement", "feature": "22-actions", "title": "Слои мест и предел 30 записей на место", "owner": "command-buttons", "task": "T-13", "status": "ported"},
     {"id": "FR-22018", "kind": "requirement", "feature": "22-actions", "title": "Окно «Кнопки»: место «Дерево» и поля действия", "owner": "command-buttons", "task": "T-13", "status": "ported"},
@@ -445,6 +448,8 @@
     {"id": "env:untouch", "kind": "channel", "type": "handle", "owner": "managed-env", "task": "T-16", "status": "ported"},
     {"id": "env:remove", "kind": "channel", "type": "handle", "owner": "managed-env", "task": "T-16", "status": "ported"},
     {"id": "env:cancel", "kind": "channel", "type": "handle", "owner": "managed-env", "task": "T-16", "status": "ported"},
+    {"id": "prelaunch:view", "kind": "channel", "type": "handle", "owner": "managed-env", "task": "T-16", "status": "ported"},
+    {"id": "prelaunch:save", "kind": "channel", "type": "handle", "owner": "managed-env", "task": "T-16", "status": "ported"},
     {"id": "env:names", "kind": "channel", "type": "handle", "owner": "managed-env", "task": "T-16", "status": "ported"},
     {"id": "env:reveal", "kind": "channel", "type": "handle", "owner": "managed-env", "task": "T-16", "status": "ported"},
     {"id": "env:failure-output", "kind": "channel", "type": "handle", "owner": "managed-env", "task": "T-16", "status": "ported"},
@@ -488,10 +493,6 @@
     {"id": "FR-19010", "kind": "requirement", "feature": "19-visualization-panel", "title": "Инструмент save_visualization сохраняет показанную визуализацию в текущий worktree или репозиторий сессии", "owner": "sessions", "task": "T-40", "status": "not-started"},
     {"id": "NFR-19001", "kind": "requirement", "feature": "19-visualization-panel", "title": "Содержимое визуализации выполняется полностью изолированно", "owner": "sessions", "task": "T-40", "status": "not-started"},
     {"id": "NFR-19002", "kind": "requirement", "feature": "19-visualization-panel", "title": "Тяжёлое или упавшее содержимое не подвешивает Cyborg", "owner": "sessions", "task": "T-40", "status": "not-started"},
-    {"id": "FR-21018", "kind": "requirement", "feature": "21-managed-env", "title": "Команда проекта перед запуском Claude", "owner": "managed-env", "task": "T-16", "status": "not-started"},
-    {"id": "prelaunch:view", "kind": "channel", "type": "handle", "owner": "managed-env", "task": "T-16", "status": "not-started"},
-    {"id": "prelaunch:save", "kind": "channel", "type": "handle", "owner": "managed-env", "task": "T-16", "status": "not-started"},
-    {"id": "side:cancel", "kind": "channel", "type": "on", "owner": "sessions", "task": "T-34", "status": "ported"},
-    {"id": "userData/session-prelaunch.json", "kind": "data", "owner": "managed-env", "task": "T-16", "probe": "session-prelaunch.json", "status": "not-started"}
+    {"id": "side:cancel", "kind": "channel", "type": "on", "owner": "sessions", "task": "T-34", "status": "ported"}
   ]
 }

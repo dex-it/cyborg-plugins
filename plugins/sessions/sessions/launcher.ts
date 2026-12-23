@@ -1,6 +1,7 @@
 import type { Agent, AgentEvent, AgentFacts, AgentToolsEndpoint, DocumentInfo, LaunchSpec, OsPty, PluginContext, Provider, PtyHandle, Remote } from '@cyborg-harness/contracts';
 import { validateCreateInput, type CreateInput } from './args.ts';
 import { describe, sessionChange } from './events.ts';
+import { assertNoPrelaunch, PRELAUNCH_AGENT, PRELAUNCH_GONE, PRELAUNCH_PROVIDER, withPrelaunch } from './prelaunch.ts';
 import { collectFragments } from './prompt.ts';
 import type { Registry, Tab } from './registry.ts';
 import type { Lineage } from './delegation.ts';
@@ -120,6 +121,8 @@ export interface Launcher {
   restore(doc: string): Promise<Opened>;
   /** Новый билет на идущую сессию: вид после перезагрузки окна просит его, прежний одноразовый. */
   present(sessionId: string): Promise<string>;
+  /** Вопрос о команде проекта перед запуском, если он нужен сессии этого агента; отказ - исключение. */
+  confirmPrelaunch(agent: string, projectId: string): Promise<void>;
   /** При активации: оставленные pty возвращаются на свои вкладки. */
   adopt(): Promise<void>;
 }
@@ -202,6 +205,42 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     return (named as { readonly id: string }[]).some((h) => h.id === id);
   }
 
+  let prelaunchSeen = false;
+  /** Согласие запускать без команды действует, пока поставщика нет: при перезапуске сессии вопрос не повторяется после остановки процесса. */
+  let withoutPrelaunch = false;
+  // `consumes` с отбором по плагину, а не `optional`: тот связал бы с любым поставщиком, когда `managed-env` выключен.
+  function prelaunch() {
+    const impl = ctx.contracts.all('cyborg.prelaunch', 1).find((p) => p.pluginId === PRELAUNCH_PROVIDER)?.impl;
+    if (impl) {
+      prelaunchSeen = true;
+      withoutPrelaunch = false;
+    }
+    return impl;
+  }
+  // На старте ядро поднимает владельца слоя окружения раньше остальных: пропажу поставщика после этого видно здесь.
+  ctx.subscriptions.add(ctx.contracts.onChange('cyborg.prelaunch', () => void prelaunch()));
+  prelaunch();
+
+  async function confirmPrelaunch(agent: string, projectId: string): Promise<void> {
+    if (agent !== PRELAUNCH_AGENT) return;
+    const provider = prelaunch();
+    if (provider) return provider.ready(projectId);
+    if (!prelaunchSeen || withoutPrelaunch) return;
+    if ((await ctx.dialogs.show(PRELAUNCH_GONE)) !== 'skip') throw new Error('Запуск отменён: команда перед запуском недоступна, плагин «Окружение» не работает');
+    withoutPrelaunch = true;
+  }
+
+  /** Запуск с командой проекта; подтверждение сверяется заново: пока шли вопрос и подготовка, репозитории и команда могли смениться. */
+  async function gated(agent: string, projectId: string, spec: LaunchSpec): Promise<LaunchSpec> {
+    assertNoPrelaunch(spec);
+    if (agent !== PRELAUNCH_AGENT) return spec;
+    const provider = prelaunch();
+    // Пропал между вопросом и запуском - отказ, а не запуск без команды.
+    if (!provider && prelaunchSeen && !withoutPrelaunch) throw new Error('Запуск отменён: плагин «Окружение» перестал отвечать, команда перед запуском не получена');
+    const command = await provider?.command(projectId, spec.cwd);
+    return command ? withPrelaunch(spec, command) : spec;
+  }
+
   async function present(sessionId: string): Promise<string> {
     const handle = registry.live(sessionId)?.handle;
     if (!handle) throw new Error(`сессии ${sessionId} нет`);
@@ -276,6 +315,8 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
       // Только явная просьба продолжить прошлую сессию сверяется с историей (session:resume); документ своей сессии сверять не с чем: журнал мог уйти, а `ended` назовёт причину.
       if (existing === undefined && facts.capabilities.history && !(await inHistory(provider, input.cwd, input.resumeId))) throw new Error('Журнал сессии не найден');
     }
+    // До токена и файлов агента: отказ на вопрос не оставляет следов.
+    await confirmPrelaunch(provider.pluginId, project);
     // Файлы событий агента лежат в общем `plugin-data`: счётчик и время двух окон могут совпасть, поэтому в id есть случайная часть.
     const sessionId = `s${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
     // Восстановленная вкладка остаётся в своей семье (родитель и семья лежат в документе), новая - у того, кто её открыл.
@@ -296,7 +337,8 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
         ...(prepared?.tools && { tools: prepared.tools }),
       });
       try {
-        handle = await pty.spawn({ ...withArgs(spec, prepared?.args ?? []), cols: COLS, rows: ROWS, persist: true, describedBy: provider.pluginId });
+        const launch = await gated(provider.pluginId, project, withArgs(spec, prepared?.args ?? []));
+        handle = await pty.spawn({ ...launch, cols: COLS, rows: ROWS, persist: true, describedBy: provider.pluginId });
       } catch (error) {
         // Поставщик уже завёл файлы сессии: убирает он.
         await provider.impl.ended(sessionId, { code: -1 }).catch(() => undefined);
@@ -389,5 +431,5 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     }
   }
 
-  return { agents, open: (input, options) => open(input, options), choices, restore, present, adopt };
+  return { agents, open: (input, options) => open(input, options), choices, restore, present, confirmPrelaunch, adopt };
 }
