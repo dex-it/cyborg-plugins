@@ -312,9 +312,13 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
 
   function sideDialog(pane: Pane): SideDialog | undefined {
     if (disposed || panes.get(pane.doc) !== pane) return undefined;
+    return (pane.side ??= newSideDialog(pane));
+  }
+
+  function newSideDialog(pane: Pane): SideDialog {
     // Снимается вопрос той сессии, которой задан: сессия вкладки могла смениться.
     const asked = new Map<string, string>();
-    pane.side ??= new SideDialog(pane.body, {
+    return new SideDialog(pane.body, {
       ask: async (prompt, askId) => {
         const sessionId = pane.info.sessionId;
         if (sessionId === null) return { ok: false, reason: 'session-ended' };
@@ -334,7 +338,6 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       saveBox: (box) => memory.setSideBox(box),
       focusTerminal: () => pane.term?.focus(),
     });
-    return pane.side;
   }
 
   async function closeTab(pane: Pane): Promise<void> {
