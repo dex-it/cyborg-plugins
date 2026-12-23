@@ -3,18 +3,39 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // Конфиг репозитория из cwd не доверенный: ключи, исполняющие команды, отключаются при каждом вызове.
-export const SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null'];
+// log.showSignature: с ним stash list и log запускают gpg.program из конфига репозитория.
+export const SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'log.showSignature=false'];
 
 // Для чтения и смены ветки сеть не нужна: git не открывает ни один транспорт и не докачивает объекты partial clone, что бы ни говорил конфиг репозитория.
 // Пустой GIT_ALLOW_PROTOCOL понимают все версии git; с GIT_NO_LAZY_FETCH (git 2.45) недостающий объект - просто отсутствующий.
 export const SAFE_ENV = { GIT_ALLOW_PROTOCOL: '', GIT_NO_LAZY_FETCH: '1' };
 
-function gitRaw(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<Buffer> {
+/** Корень рабочего дерева по файловой системе: ближайший вверх каталог с `.git`; вне репозитория - null. */
+function workTreeOf(cwd: string): string | null {
+  for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, '.git'))) return dir;
+    if (path.dirname(dir) === dir) return null;
+  }
+}
+
+/** core.worktree из конфига репозитория увёл бы git в другой каталог, поэтому дерево называется явно. */
+export function workTreeArgs(cwd: string): string[] {
+  const tree = workTreeOf(cwd);
+  return tree === null ? [] : [`--work-tree=${tree}`];
+}
+
+interface RawOptions {
+  timeoutMs?: number;
+  /** Дерево берётся из конфига репозитория, как у дочернего git подмодуля. */
+  configTree?: boolean;
+}
+
+function gitRaw(cwd: string, args: string[], env?: NodeJS.ProcessEnv, options: RawOptions = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     execFile(
       'git',
-      [...SAFE_CONFIG, '-C', cwd, ...args],
-      { maxBuffer: 64 * 1024 * 1024, encoding: 'buffer', env: { ...process.env, ...env, ...SAFE_ENV } },
+      [...SAFE_CONFIG, '-C', cwd, ...(options.configTree ? [] : workTreeArgs(cwd)), ...args],
+      { maxBuffer: 64 * 1024 * 1024, encoding: 'buffer', env: { ...process.env, ...env, ...SAFE_ENV }, timeout: options.timeoutMs ?? 0 },
       (error, stdout) => (error ? reject(error) : resolve(stdout)),
     );
   });
@@ -39,15 +60,20 @@ const exists = (p: fs.PathLike) => fs.promises.stat(p).then(() => true, () => fa
 // процессом с тем же окружением) перекрываются через GIT_CONFIG_COUNT: в отличие от -c, имя ключа берётся как есть.
 // Фильтры из пользовательского и системного конфига доверенные и остаются.
 // Сбор ключей не должен молча давать неполный набор: любая ошибка, кроме «нет совпадений», уходит наверх.
-async function repoFilterKeys(dir: string, depth = 0): Promise<Set<string>> {
+async function repoFilterKeys(dir: string, timeoutMs?: number, depth = 0): Promise<Set<string>> {
   const keys = new Set<string>();
+  // status подмодуля идёт дочерним git, и тот следует core.worktree из конфига подмодуля: уведённое дерево перекрыть нечем.
+  if (depth > 0) {
+    const top = (await gitRaw(dir, ['rev-parse', '--show-toplevel'], undefined, { timeoutMs, configTree: true })).toString('utf8').replace(/\n$/, '');
+    if ((await fs.promises.realpath(top)) !== (await fs.promises.realpath(dir))) throw new Error('core.worktree вложенного репозитория ведёт в другой каталог');
+  }
   // Конфиг и индекс читаются независимо, поэтому параллельно; ошибка любого из них по-прежнему уходит наверх.
   const [raw, indexRaw] = await Promise.all([
-    gitRaw(dir, ['config', '--show-scope', '--null', '--name-only', '--get-regexp', OVERRIDE_KEY.source], { LC_ALL: 'C' }).catch((e) => {
+    gitRaw(dir, ['config', '--show-scope', '--null', '--name-only', '--get-regexp', OVERRIDE_KEY.source], { LC_ALL: 'C' }, { timeoutMs }).catch((e) => {
       if ((e as { code?: unknown }).code !== 1) throw e;
       return Buffer.alloc(0);
     }),
-    gitRaw(dir, ['ls-files', '--stage', '-z']),
+    gitRaw(dir, ['ls-files', '--stage', '-z'], undefined, { timeoutMs }),
   ]);
   // LC_ALL=C выше: в UTF-8 локали `.` в ERE git не матчит невалидный UTF-8, и такой ключ не попал бы в вывод.
   // latin1 сохраняет байты один в один; ключ отбирает git, повторная проверка именем в JS расходилась бы с его ERE.
@@ -80,15 +106,16 @@ async function repoFilterKeys(dir: string, depth = 0): Promise<Set<string>> {
     populated.push(path.join(dir, text));
   }
   if (populated.length > 0 && depth >= MAX_DEPTH) throw new Error('вложенность репозиториев глубже предела');
-  for (const nested of await Promise.all(populated.map((sub) => repoFilterKeys(sub, depth + 1)))) {
+  for (const nested of await Promise.all(populated.map((sub) => repoFilterKeys(sub, timeoutMs, depth + 1)))) {
     for (const key of nested) keys.add(key);
   }
   return keys;
 }
 
-export async function filterOverrides(root: string): Promise<NodeJS.ProcessEnv> {
+export async function filterOverrides(root: string, timeoutMs?: number): Promise<NodeJS.ProcessEnv> {
   const base = Number(process.env.GIT_CONFIG_COUNT) || 0;
-  const keys = [...(await repoFilterKeys(root))];
+  // status смотрит всё дерево, а ls-files - только каталог запуска: перечень вложенных репозиториев берётся от корня.
+  const keys = [...(await repoFilterKeys(workTreeOf(root) ?? root, timeoutMs))];
   const env: NodeJS.ProcessEnv = { GIT_CONFIG_COUNT: String(base + keys.length) };
   keys.forEach((key, i) => {
     env[`GIT_CONFIG_KEY_${base + i}`] = key;

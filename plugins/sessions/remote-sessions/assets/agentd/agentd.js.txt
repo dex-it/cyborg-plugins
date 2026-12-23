@@ -182,14 +182,24 @@ async function readTextFile(file) {
 var import_node_child_process = require("node:child_process");
 var import_node_fs = __toESM(require("node:fs"), 1);
 var import_node_path2 = __toESM(require("node:path"), 1);
-var SAFE_CONFIG = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
+var SAFE_CONFIG = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false"];
 var SAFE_ENV = { GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1" };
-function gitRaw(cwd, args, env) {
+function workTreeOf(cwd) {
+  for (let dir = import_node_path2.default.resolve(cwd); ; dir = import_node_path2.default.dirname(dir)) {
+    if (import_node_fs.default.existsSync(import_node_path2.default.join(dir, ".git"))) return dir;
+    if (import_node_path2.default.dirname(dir) === dir) return null;
+  }
+}
+function workTreeArgs(cwd) {
+  const tree = workTreeOf(cwd);
+  return tree === null ? [] : [`--work-tree=${tree}`];
+}
+function gitRaw(cwd, args, env, options = {}) {
   return new Promise((resolve, reject) => {
     (0, import_node_child_process.execFile)(
       "git",
-      [...SAFE_CONFIG, "-C", cwd, ...args],
-      { maxBuffer: 64 * 1024 * 1024, encoding: "buffer", env: { ...process.env, ...env, ...SAFE_ENV } },
+      [...SAFE_CONFIG, "-C", cwd, ...options.configTree ? [] : workTreeArgs(cwd), ...args],
+      { maxBuffer: 64 * 1024 * 1024, encoding: "buffer", env: { ...process.env, ...env, ...SAFE_ENV }, timeout: options.timeoutMs ?? 0 },
       (error, stdout) => error ? reject(error) : resolve(stdout)
     );
   });
@@ -202,14 +212,18 @@ var REPO_SCOPES = /* @__PURE__ */ new Set(["local", "worktree"]);
 var MAX_DEPTH = 8;
 var isDir = (p) => import_node_fs.default.promises.stat(p).then((s) => s.isDirectory(), () => false);
 var exists = (p) => import_node_fs.default.promises.stat(p).then(() => true, () => false);
-async function repoFilterKeys(dir, depth = 0) {
+async function repoFilterKeys(dir, timeoutMs, depth = 0) {
   const keys = /* @__PURE__ */ new Set();
+  if (depth > 0) {
+    const top = (await gitRaw(dir, ["rev-parse", "--show-toplevel"], void 0, { timeoutMs, configTree: true })).toString("utf8").replace(/\n$/, "");
+    if (await import_node_fs.default.promises.realpath(top) !== await import_node_fs.default.promises.realpath(dir)) throw new Error("core.worktree \u0432\u043B\u043E\u0436\u0435\u043D\u043D\u043E\u0433\u043E \u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u044F \u0432\u0435\u0434\u0451\u0442 \u0432 \u0434\u0440\u0443\u0433\u043E\u0439 \u043A\u0430\u0442\u0430\u043B\u043E\u0433");
+  }
   const [raw, indexRaw] = await Promise.all([
-    gitRaw(dir, ["config", "--show-scope", "--null", "--name-only", "--get-regexp", OVERRIDE_KEY.source], { LC_ALL: "C" }).catch((e) => {
+    gitRaw(dir, ["config", "--show-scope", "--null", "--name-only", "--get-regexp", OVERRIDE_KEY.source], { LC_ALL: "C" }, { timeoutMs }).catch((e) => {
       if (e.code !== 1) throw e;
       return Buffer.alloc(0);
     }),
-    gitRaw(dir, ["ls-files", "--stage", "-z"])
+    gitRaw(dir, ["ls-files", "--stage", "-z"], void 0, { timeoutMs })
   ]);
   const cfg = raw.toString("latin1").split("\0");
   for (let i = 0; i + 1 < cfg.length; i += 2) {
@@ -236,14 +250,14 @@ async function repoFilterKeys(dir, depth = 0) {
     populated.push(import_node_path2.default.join(dir, text));
   }
   if (populated.length > 0 && depth >= MAX_DEPTH) throw new Error("\u0432\u043B\u043E\u0436\u0435\u043D\u043D\u043E\u0441\u0442\u044C \u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0435\u0432 \u0433\u043B\u0443\u0431\u0436\u0435 \u043F\u0440\u0435\u0434\u0435\u043B\u0430");
-  for (const nested of await Promise.all(populated.map((sub) => repoFilterKeys(sub, depth + 1)))) {
+  for (const nested of await Promise.all(populated.map((sub) => repoFilterKeys(sub, timeoutMs, depth + 1)))) {
     for (const key of nested) keys.add(key);
   }
   return keys;
 }
-async function filterOverrides(root) {
+async function filterOverrides(root, timeoutMs) {
   const base = Number(process.env.GIT_CONFIG_COUNT) || 0;
-  const keys = [...await repoFilterKeys(root)];
+  const keys = [...await repoFilterKeys(workTreeOf(root) ?? root, timeoutMs)];
   const env = { GIT_CONFIG_COUNT: String(base + keys.length) };
   keys.forEach((key, i) => {
     env[`GIT_CONFIG_KEY_${base + i}`] = key;
@@ -358,7 +372,7 @@ function run(cwd, args, env, signal) {
   return new Promise((resolve, reject) => {
     (0, import_node_child_process2.execFile)(
       "git",
-      [...SAFE_CONFIG, "-c", "core.quotePath=false", "-C", cwd, ...args],
+      [...SAFE_CONFIG, "-c", "core.quotePath=false", "-C", cwd, ...workTreeArgs(cwd), ...args],
       { maxBuffer: MAX_OUTPUT_BYTES, encoding: "buffer", env: { ...process.env, ...env, ...SAFE_ENV }, signal, timeout: GIT_TIMEOUT_MS },
       (error, stdout, stderr) => {
         if (!error) return resolve({ stdout, stderr: "", code: 0, overflow: false });
@@ -550,7 +564,7 @@ function matchLines(texts, request, limit) {
 async function gitDiffSearch(request, signal) {
   const { root } = request;
   if (await gitRoot(root) === null) return empty({ error: "\u041D\u0435 git-\u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0439" });
-  const overrides = await filterOverrides(root);
+  const overrides = await filterOverrides(root, GIT_TIMEOUT_MS);
   const diff = await run(
     root,
     ["diff", "HEAD", "-U0", "--no-ext-diff", "--no-textconv", "--no-color", "--no-prefix", "--no-renames", "--ignore-submodules=all"],
@@ -2133,13 +2147,14 @@ exec claude --settings "$CYBORG_SETTINGS" --mcp-config "$CYBORG_MCP" ${args.map(
     return result;
   }
   async dirtyReason(clone) {
-    const run3 = (args, cwd = clone, env = SAFE_ENV) => this.deps.exec("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], { cwd, env, timeoutMs: GIT_PROBE_TIMEOUT_MS });
+    const run3 = (args, cwd = clone, env = SAFE_ENV) => this.deps.exec("git", [...SAFE_CONFIG, ...args], { cwd, env, timeoutMs: GIT_PROBE_TIMEOUT_MS });
     const trees = await run3(["worktree", "list", "--porcelain"]);
     const paths = trees.code === 0 ? trees.stdout.split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9)) : [clone];
     for (const tree of paths.length ? paths : [clone]) {
-      const overrides = import_node_fs6.default.existsSync(import_node_path6.default.join(tree, ".git")) ? await filterOverrides(tree).catch(() => null) : {};
+      const repository = import_node_fs6.default.existsSync(import_node_path6.default.join(tree, ".git"));
+      const overrides = repository ? await filterOverrides(tree, GIT_PROBE_TIMEOUT_MS).catch(() => null) : {};
       if (overrides === null) return UNCHECKED_CLONE;
-      const status = await run3(["status", "--porcelain=v1", "--untracked-files=all"], tree, { ...overrides, ...SAFE_ENV });
+      const status = await run3([...repository ? [`--work-tree=${tree}`] : [], "status", "--porcelain=v1", "--untracked-files=all"], tree, { ...overrides, ...SAFE_ENV });
       if (status.code !== 0) return UNCHECKED_CLONE;
       if (status.stdout.trim()) return "\u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u0432 \u0440\u0430\u0431\u043E\u0447\u0435\u043C \u0434\u0435\u0440\u0435\u0432\u0435";
     }

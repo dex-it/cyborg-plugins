@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { gitHeadContent, gitStatus, gitSwitch } from '../src/main/git';
+import { filterOverrides, gitFiles, gitHeadContent, gitStatus, gitSwitch } from '../src/main/git';
 import { gitDiffSearch, gitGrep } from '../src/main/git-search';
 
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
@@ -80,6 +80,67 @@ describe('git на хосте: команды из конфига репозит
     assert.deepEqual(await gitStatus(repo), {});
     await gitDiffSearch(request(repo), new AbortController().signal);
     assert.equal(fs.existsSync(marker), false, 'фильтр из конфига репозитория запускался');
+  });
+
+  it('core.worktree репозитория не уводит чтение и поиск в другой каталог', async (t) => {
+    const base = temp(t);
+    const repo = seed(base);
+    const other = path.join(base, 'other');
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(other, 'secret.txt'), 'needle чужой\n');
+    sh(repo, 'config', 'core.worktree', other);
+    assert.deepEqual(await gitStatus(repo), {});
+    assert.deepEqual(await gitFiles(repo), ['a.txt']);
+    const found = await gitGrep(request(repo), new AbortController().signal);
+    assert.deepEqual(found.hits.map((h) => h.rel), ['a.txt']);
+    await gitSwitch(repo, 'feature');
+    assert.deepEqual(fs.readdirSync(other), ['secret.txt']);
+  });
+
+  it('вложенный репозиторий с уведённым core.worktree: фильтры за ним не запускаются, статус не считается', async (t) => {
+    const base = temp(t);
+    const repo = seed(base);
+    const marker = path.join(base, 'filter-ran');
+    const sub = path.join(repo, 'sub');
+    sh(base, 'clone', '-q', path.join(base, 'origin'), sub);
+    sh(repo, 'update-index', '--add', '--cacheinfo', `160000,${sh(sub, 'rev-parse', 'HEAD').trim()},sub`);
+    // Дерево подмодуля уведено в другой каталог, а там - свой вложенный репозиторий с фильтром.
+    const away = path.join(base, 'away');
+    fs.mkdirSync(away);
+    const deep = path.join(away, 'deep');
+    sh(base, 'clone', '-q', path.join(base, 'origin'), deep);
+    sh(sub, 'update-index', '--add', '--cacheinfo', `160000,${sh(deep, 'rev-parse', 'HEAD').trim()},deep`);
+    fs.writeFileSync(path.join(away, 'a.txt'), BASE);
+    sh(sub, 'config', 'core.worktree', away);
+    fs.writeFileSync(path.join(deep, '.git', 'info', 'attributes'), '* filter=x\n');
+    sh(deep, 'config', 'filter.x.clean', `echo ran >> '${marker}'; cat`);
+    fs.utimesSync(path.join(deep, 'a.txt'), new Date(1000), new Date(1000));
+    assert.deepEqual(await gitStatus(repo), {});
+    assert.equal(fs.existsSync(marker), false, 'фильтр из конфига репозитория запускался');
+  });
+
+  it('обычный подмодуль: правка в нём видна в статусе, в том числе из подкаталога', async (t) => {
+    const base = temp(t);
+    const repo = seed(base);
+    sh(repo, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', path.join(base, 'origin'), 'lib');
+    sh(repo, 'commit', '-qm', 'подмодуль');
+    assert.deepEqual(await gitStatus(repo), {});
+    fs.writeFileSync(path.join(repo, 'lib', 'a.txt'), 'иначе\n');
+    fs.mkdirSync(path.join(repo, 'dir'));
+    assert.deepEqual(await gitStatus(repo), { lib: 'M' });
+    assert.deepEqual(await gitStatus(path.join(repo, 'dir')), { lib: 'M' });
+  });
+
+  it('сбор перекрытий не ждёт зависший git дольше срока', async (t) => {
+    const base = temp(t);
+    const repo = seed(base);
+    fs.writeFileSync(path.join(base, 'git'), '#!/bin/sh\nexec sleep 60\n', { mode: 0o755 });
+    const kept = process.env.PATH;
+    process.env.PATH = `${base}${path.delimiter}${kept}`;
+    t.after(() => void (process.env.PATH = kept));
+    const started = Date.now();
+    await assert.rejects(filterOverrides(repo, 300));
+    assert.ok(Date.now() - started < 30_000);
   });
 
   for (const lazy of ['promisor', 'только фильтр'] as const) {
