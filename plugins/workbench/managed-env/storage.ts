@@ -1,5 +1,6 @@
-// Файл определений в каталоге данных плагина: общий для всех окон, 0600, запись атомарная (`ctx.os.fs.writeText` сохраняет режим существующего файла).
-// Режима у `writeText` нет, поэтому файл заводится и приводится к 0600 программой: в аргументах только пути, содержимое идёт через `writeText`.
+// Файл определений в каталоге данных плагина: общий для всех окон, 0600 в каталоге 0700, запись атомарная (`writeText` и `mkdir` с `private`, ядро rc.16).
+// Ядро старше rc.16 признак молча пропускает, а в файле лежат значения переменных: поэтому файл по-прежнему заводится и приводится к 0600 программой,
+// в аргументах только пути, содержимое идёт через `writeText`.
 import type { OsFs } from '@cyborg-harness/contracts';
 import { MAX_FILE_BYTES } from './env-vars.ts';
 import { SHELL, type Run } from './env-eval.ts';
@@ -38,9 +39,9 @@ export function fileStorage(fs: OsFs, run: Run, dir: string): EnvStorage & { rea
       }
     },
     async write(text) {
-      await fs.mkdir(dir);
+      await fs.mkdir(dir, { private: true });
       await shell(PREPARE, file);
-      await fs.writeText(file, text);
+      await fs.writeText(file, text, { private: true });
     },
     async keepCorrupt(now) {
       const copy = `${file}.corrupt-${now.toISOString().replace(/[:.]/g, '-')}`;

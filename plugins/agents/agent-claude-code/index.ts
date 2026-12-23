@@ -55,9 +55,10 @@ const plugin: PluginModule = {
     const settings = `${paths.data}/${settingsName}`;
     const sessionsDir = `${paths.data}/sessions`;
     const projects = `${paths.home}/.claude/projects`;
-    await fs.mkdir(sessionsDir);
+    // События несут cwd и имена инструментов, конфиг MCP - адрес сервера сессии: каталог 0700 и файлы 0600, как в ai-cyborg (events-store.ts).
+    await fs.mkdir(sessionsDir, { private: true });
     // Атомарно (writeText): соседний инстанс пишет тот же файл, а запускающийся claude не должен прочитать обрезанный.
-    const writeSettings = (): Promise<void> => fs.writeText(settings, hooksText);
+    const writeSettings = (): Promise<void> => fs.writeText(settings, hooksText, { private: true });
     await writeSettings();
     for (const entry of await fs.list(paths.data).catch(() => [])) {
       if (entry.name === settingsName || !SETTINGS_NAME.test(entry.name)) continue;
@@ -108,9 +109,10 @@ const plugin: PluginModule = {
         const args = claudeArgs(request, mcp, mods);
         const resumed = request.resumeId === undefined ? undefined : await resumeCwd(fs, projects, request.cwd, request.resumeId);
         await writeSettings();
-        await fs.writeText(file, '');
+        // Хук дописывает в этот файл (`>>`), режим остаётся.
+        await fs.writeText(file, '', { private: true });
         inputs.drop(request.sessionId);
-        if (request.tools && mcp !== undefined) await fs.writeText(mcp, JSON.stringify(mcpConfig(request.tools.url)));
+        if (request.tools && mcp !== undefined) await fs.writeText(mcp, JSON.stringify(mcpConfig(request.tools.url)), { private: true });
         // Файл создан пустым при запуске: первая подписка читает его с начала, события до взвода наблюдателя не теряются (FR-5003).
         sessions.set(request.sessionId, { offset: 0, cwd: request.cwd, resume: request.resumeId !== undefined, ...(resumed !== undefined && resumed !== request.cwd && { resumed }) });
         // Окружение claude - только названное здесь и в правиле `launch`: ядро добавляет PATH, HOME, локаль и ничего из окружения приложения,
