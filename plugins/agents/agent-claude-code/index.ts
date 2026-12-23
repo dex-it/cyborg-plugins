@@ -1,5 +1,5 @@
 import type { Agent, Disposable, PluginModule } from '@cyborg-harness/contracts';
-import type { AgentWithDelete } from '@cyborg-plugins/contracts';
+import type { AgentExtended } from '@cyborg-plugins/contracts';
 import { claudeArgs, EFFORTS, LAUNCH_SCRIPT, mcpConfig, MODELS, SESSION_ID } from './args.ts';
 import { builtinPlugins } from './builtin.ts';
 import { registerClaudeMd } from './claude-md.ts';
@@ -84,7 +84,10 @@ const plugin: PluginModule = {
     const inputs = inputStates(fs, sessionsDir, eventsFile);
     const builtins = builtinPlugins(ctx.os);
 
-    const agent: AgentWithDelete = {
+    const agent: AgentExtended = {
+      namedHistory: (cwd, ids) => namedHistory(fs, projects, cwd, ids),
+      historyFacts: (cwd, id) => sessionFacts(fs, projects, cwd, id),
+      setBuiltin: (name, enabled) => builtins.set(name, enabled),
       async facts() {
         const result = await ctx.os.process?.run('$SHELL', ['-lc', 'claude --version']).catch(() => undefined);
         const version = result?.code === 0 ? /\d+\.\d+\.\d+/.exec(result.stdout)?.[0] : undefined;
@@ -230,12 +233,8 @@ const plugin: PluginModule = {
     ctx.contracts.provide('cyborg.agent', '1.2', agent);
 
     // Список по каталогу: вид «Сессии проекта» (history:list) берёт им избранные и названия.
-    ctx.commands.register('agent-claude-code.history.list', (cwd) => (typeof cwd === 'string' ? listHistory(fs, projects, cwd) : []));
-    ctx.commands.register('agent-claude-code.history.named', (cwd, ids) => namedHistory(fs, projects, cwd, ids));
-    ctx.commands.register('agent-claude-code.history.facts', (cwd, id) => sessionFacts(fs, projects, cwd, id));
     // Встроенные моды сессий: окно «Расширения» (T-39) показывает и переключает их этими командами, файлы плагина не читая.
     ctx.commands.register('agent-claude-code.builtins.list', () => builtins.list());
-    ctx.commands.register('agent-claude-code.builtins.set', (name, enabled) => builtins.set(name, enabled));
     registerClaudeMd(ctx);
     return undefined;
   },

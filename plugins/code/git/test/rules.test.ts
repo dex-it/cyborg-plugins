@@ -66,7 +66,7 @@ describe('git: правила process закрепляют запуски', () =
 
   it('каждое правило начинается с отключения fsmonitor, хуков и необязательных замков', () => {
     for (const rule of rules) assert.deepEqual(rule.args.slice(0, args.SAFE_ARGS.length), [...args.SAFE_ARGS], rule.args.join(' '));
-    assert.deepEqual(args.SAFE_ARGS, ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']);
+    assert.deepEqual(args.SAFE_ARGS, ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'log.showSignature=false']);
   });
 
   it('у каждого правила запрещены флаги, меняющие конфиг, каталог и исполняемые программы; у смены ветки - ещё и флаги, меняющие смысл команды', () => {
@@ -78,7 +78,8 @@ describe('git: правила process закрепляют запуски', () =
 
   it('переменные окружения: запрет транспортов - у каждого правила; перекрытие фильтров и хуков - у status, diff и switch; LC_ALL - у запросов ключей конфига и diff', () => {
     const envOf = (tail: readonly string[]) => rules.find((r) => r.args.join('\0') === [...args.SAFE_ARGS, ...tail].join('\0'))?.env;
-    const transport = Object.keys(args.SAFE_ENV);
+    // `GIT_WORK_TREE` - рабочее дерево явно, мимо `core.worktree`: у всех запусков.
+    const transport = [...Object.keys(args.SAFE_ENV), 'GIT_WORK_TREE'];
     const override = ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_*', 'GIT_CONFIG_VALUE_*'];
     assert.deepEqual(args.SAFE_ENV, { GIT_ALLOW_PROTOCOL: '', GIT_NO_LAZY_FETCH: '1' });
     assert.deepEqual(envOf(args.STATUS_ARGS), [...override, ...transport]);
@@ -90,7 +91,7 @@ describe('git: правила process закрепляют запуски', () =
   });
 
   it('выражения ключей конфига закреплены дословно', () => {
-    assert.equal(args.OVERRIDE_KEY, '^(filter\\..+\\.(clean|process|required)|hook\\..+\\.(command|event))$');
+    assert.equal(args.OVERRIDE_KEY, '^(filter\\.(.*\\.)?(clean|process|required)|hook\\.(.*\\.)?(command|event))$');
     assert.equal(args.SWITCH_RISK_KEY, '^(filter\\.|extensions\\.partialclone$|remote\\..*\\.(promisor|partialclonefilter)$)');
   });
 

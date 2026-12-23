@@ -6,17 +6,13 @@
   "provides": {
     "cyborg.agent": {
       "version": "1.2",
-      "guard": { "deleteHistory": { "fs.write": 0 } },
-      "bundledOnly": ["launch", "watch", "ended", "history", "acceptsInput", "onInput", "deleteHistory"]
+      "guard": { "deleteHistory": { "fs.write": 0 }, "namedHistory": { "fs.read": 0 }, "historyFacts": { "fs.read": 0 } },
+      "bundledOnly": ["launch", "watch", "ended", "history", "acceptsInput", "onInput", "deleteHistory", "namedHistory", "historyFacts", "setBuiltin"]
     }
   },
   "optional": { "cyborg.editor": "^1" },
   "commands": {
-    "agent-claude-code.history.list": { "args": ["string"], "callers": "plugins", "guard": { "fs.read": 0 } },
-    "agent-claude-code.history.named": { "args": ["string", "array"], "callers": "plugins", "guard": { "fs.read": 0 } },
-    "agent-claude-code.history.facts": { "args": ["string", "string"], "callers": "plugins", "guard": { "fs.read": 0 } },
     "agent-claude-code.builtins.list": { "callers": "plugins" },
-    "agent-claude-code.builtins.set": { "args": ["string", "boolean"], "callers": "plugins" },
     "agent-claude-code.claude-md.edit": {},
     "agent-claude-code.claude-md.open": {}
   },

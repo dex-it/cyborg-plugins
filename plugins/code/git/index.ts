@@ -1,6 +1,7 @@
 import type { GitStatus, PluginContext, PluginModule, Remote, Subscription, TreeMark } from '@cyborg-harness/contracts';
 import type { GitV12, SessionsV12 } from '@cyborg-plugins/contracts';
 import { SAFE_ARGS, SAFE_ENV, STATUS_ARGS, STATUS_PLAIN_FLAG } from './args.ts';
+import { createWorkTree } from './worktree.ts';
 import { gitChanges, gitGrep, requestProblem } from './search.ts';
 import { createFollower } from './follow.ts';
 import { filterOverrides, NOT_A_REPOSITORY, type FilterHost } from './filters.ts';
@@ -31,7 +32,7 @@ const plugin: PluginModule = {
     if (!proc) throw new Error('нет ctx.os.process: в манифесте git нет права process');
     const { fs } = ctx.os;
 
-    const run: Run = (args, cwd, options = {}) =>
+    const spawnGit: Run = (args, cwd, options = {}) =>
       proc.run('git', [...SAFE_ARGS, ...args], {
         cwd,
         timeoutMs: options.timeoutMs ?? READ_TIMEOUT_MS,
@@ -39,12 +40,19 @@ const plugin: PluginModule = {
         env: { ...options.env, ...SAFE_ENV },
         ...(options.signal && { signal: options.signal }),
       });
+    const trees = createWorkTree(spawnGit, fs);
+    /** Всякий запуск - с явным рабочим деревом: `core.worktree` конфига репозитория увёл бы чтение и смену ветки в чужой каталог. */
+    const run: Run = async (args, cwd, options = {}) => {
+      const tree = await trees.workTree(cwd);
+      return spawnGit(args, cwd, tree === undefined ? options : { ...options, env: { ...options.env, GIT_WORK_TREE: tree } });
+    };
     const host: FilterHost = {
       git: (args, cwd, env) => run(args, cwd, env && { env }),
       async populated(dir) {
         const [self, dotGit] = await Promise.all([fs.stat(dir).catch(() => undefined), fs.stat(`${dir}/.git`).catch(() => undefined)]);
         return self?.kind === 'dir' && dotGit !== undefined;
       },
+      ...trees,
     };
     const follower = createFollower(fs, (message, level) => ctx.log(message, level));
 

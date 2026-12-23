@@ -1,5 +1,5 @@
-import type { AgentEvent, AgentToolsEndpoint, PluginContext } from '@cyborg-harness/contracts';
-import type { RemoteSessionBinding } from '@cyborg-plugins/contracts';
+import type { AgentEvent, AgentToolsEndpoint, PluginContext, Remote } from '@cyborg-harness/contracts';
+import type { AgentExtended, RemoteSessionBinding } from '@cyborg-plugins/contracts';
 import { collectTools, readActions, type ToolSource } from './agent-tools.ts';
 import { cleanMessage } from './args.ts';
 import { installAssets } from './assets.generated.ts';
@@ -121,10 +121,10 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       tokens.revoke(sessionId);
       sideQuestions.drop(sessionId);
     },
-    // Команда агента, а не контракт: у `cyborg.agent` названия разговора нет. Нет команды - сведений нет.
+    // Член `historyFacts` есть не у всякого агента: нет члена - сведений нет.
     journal: async (agent, cwd, resumeId) => {
-      const found = await ctx.commands.run(`${agent}.history.facts`, cwd, resumeId);
-      return typeof found === 'object' && found !== null ? (found as { title?: string; task?: string }) : undefined;
+      const impl = ctx.contracts.all('cyborg.agent', 1).find((p) => p.pluginId === agent)?.impl as Remote<AgentExtended> | undefined;
+      return (await impl?.historyFacts?.(cwd, resumeId)) ?? undefined;
     },
   });
 

@@ -20,6 +20,10 @@ export interface FilterHost {
   git(args: readonly string[], cwd: string, env?: Readonly<Record<string, string>>): Promise<ProcessResult>;
   /** Каталог есть и в нём свой `.git`. */
   populated(dir: string): Promise<boolean>;
+  /** Корень рабочего дерева каталога; `undefined` - не репозиторий. */
+  workTree(dir: string): Promise<string | undefined>;
+  /** git в этом каталоге работает с ним самим, а не с деревом из `core.worktree`. */
+  ownTree(dir: string): Promise<boolean>;
 }
 
 function ok(result: ProcessResult, what: string): void {
@@ -33,18 +37,12 @@ function nested(dir: string, rel: string): string | undefined {
   return resolve(dir, rel);
 }
 
-/** Ключи фильтров репозитория в `dir` и вложенных; `null` - `dir` не репозиторий. */
-async function repoFilterKeys(host: FilterHost, dir: string, depth: number): Promise<Set<string> | null> {
-  // Конфиг и индекс читаются независимо, поэтому параллельно.
-  const [config, index] = await Promise.all([
-    // LC_ALL=C: в UTF-8 локали `.` в ERE git не сопоставляется с невалидным UTF-8, и такой ключ не попал бы в вывод.
-    host.git(FILTER_CONFIG_ARGS, dir, { LC_ALL: 'C' }),
-    host.git(LS_STAGE_ARGS, dir),
-  ]);
-  if (index.code !== 0 && depth === 0 && NOT_A_REPOSITORY.test(index.stderr)) return null;
+/** Ключи фильтров и хуков из конфига самого репозитория в `dir`. */
+async function configKeys(host: FilterHost, dir: string): Promise<Set<string>> {
+  // LC_ALL=C: в UTF-8 локали `.` в ERE git не сопоставляется с невалидным UTF-8, и такой ключ не попал бы в вывод.
+  const config = await host.git(FILTER_CONFIG_ARGS, dir, { LC_ALL: 'C' });
   // Код 1 у `--get-regexp` - «совпадений нет».
   if (config.truncated || config.code !== 1) ok(config, 'git config');
-  ok(index, 'git ls-files');
 
   const keys = new Set<string>();
   const fields = config.stdout.split('\0');
@@ -55,6 +53,18 @@ async function repoFilterKeys(host: FilterHost, dir: string, depth: number): Pro
     // Хук не переписывается, а выключается: `hook.<имя>.enabled`, имя - всё между первой и последней точкой.
     keys.add(key.startsWith('hook.') ? `${key.slice(0, key.lastIndexOf('.'))}.enabled` : key);
   }
+  return keys;
+}
+
+/** Ключи фильтров репозитория в `dir` и вложенных; `null` - `dir` не репозиторий. */
+async function repoFilterKeys(host: FilterHost, dir: string, depth: number): Promise<Set<string> | null> {
+  // Дочерний `git status` вложенного репозитория берёт `core.worktree` из его конфига: ключи другого дерева было бы неоткуда взять.
+  if (depth > 0 && !(await host.ownTree(dir))) throw new Error('core.worktree вложенного репозитория уводит git из его каталога');
+  // Конфиг и индекс читаются независимо, поэтому параллельно.
+  const [keys, index] = await Promise.all([configKeys(host, dir).catch((error: unknown) => error as Error), host.git(LS_STAGE_ARGS, dir)]);
+  if (index.code !== 0 && depth === 0 && NOT_A_REPOSITORY.test(index.stderr)) return null;
+  if (keys instanceof Error) throw keys;
+  ok(index, 'git ls-files');
 
   const populated: string[] = [];
   for (const entry of index.stdout.split('\0')) {
@@ -75,13 +85,8 @@ async function repoFilterKeys(host: FilterHost, dir: string, depth: number): Pro
   return keys;
 }
 
-/**
- * Окружение для `status`, `diff` и `switch` в `root`, перекрывающее фильтры и хуки из конфига репозитория и вложенных; `null` - `root` не репозиторий.
- * Прежнего GIT_CONFIG_COUNT нет: шлюз передаёт программе только базовое окружение и имена из правила.
- */
-export async function filterOverrides(host: FilterHost, root: string): Promise<Record<string, string> | null> {
-  const keys = await repoFilterKeys(host, root, 0);
-  if (keys === null) return null;
+/** Перекрытие ключей через окружение. Прежнего GIT_CONFIG_COUNT нет: шлюз передаёт программе только базовое окружение и имена из правила. */
+function overrides(keys: ReadonlySet<string>): Record<string, string> {
   const env: Record<string, string> = { GIT_CONFIG_COUNT: String(keys.size) };
   [...keys].forEach((key, i) => {
     env[`GIT_CONFIG_KEY_${String(i)}`] = key;
@@ -89,4 +94,18 @@ export async function filterOverrides(host: FilterHost, root: string): Promise<R
     env[`GIT_CONFIG_VALUE_${String(i)}`] = key.endsWith('.required') || key.startsWith('hook.') ? 'false' : '';
   });
   return env;
+}
+
+/**
+ * Окружение для `status` и `diff` из `dir`, перекрывающее фильтры и хуки из конфига репозитория и вложенных; `null` - `dir` не репозиторий.
+ * Ключи собираются с корня рабочего дерева: из подкаталога git смотрит на весь репозиторий.
+ */
+export async function filterOverrides(host: FilterHost, dir: string): Promise<Record<string, string> | null> {
+  const keys = await repoFilterKeys(host, (await host.workTree(dir)) ?? dir, 0);
+  return keys === null ? null : overrides(keys);
+}
+
+/** То же для `switch`: во вложенные репозитории он не заходит (`SWITCH_ARGS`), хватает ключей самого репозитория. */
+export async function ownOverrides(host: FilterHost, root: string): Promise<Record<string, string>> {
+  return overrides(await configKeys(host, root));
 }

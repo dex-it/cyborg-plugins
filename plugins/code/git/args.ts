@@ -4,9 +4,9 @@
 /**
  * Начало аргументов любого запуска: конфиг репозитория из каталога человека недоверенный (SAFE_CONFIG ai-cyborg).
  * `core.fsmonitor=false` - команда из `.git/config` не запускается, `core.hooksPath=/dev/null` - хуки тоже, `--no-optional-locks` - чтение не пишет в индекс
- * и не будит наше же слежение за `.git`.
+ * и не будит наше же слежение за `.git`. `log.showSignature=false` - `gpg.program` из конфига не запускается командой, печатающей коммит.
  */
-export const SAFE_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null'] as const;
+export const SAFE_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'log.showSignature=false'] as const;
 
 /**
  * Окружение любого запуска: git не открывает ни один транспорт и не докачивает объекты, что бы ни говорил конфиг репозитория. Плагин только читает и меняет ветку, сеть ему не нужна.
@@ -16,9 +16,9 @@ export const SAFE_ENV = { GIT_ALLOW_PROTOCOL: '', GIT_NO_LAZY_FETCH: '1' } as co
 
 /**
  * Выражение для `config --get-regexp`: ключи репозитория, которые перекрываются перед `status`, `diff` и `switch` (`filters.ts`) - драйверы фильтров и хуки из конфига
- * (git 2.54, `core.hooksPath` на них не действует).
+ * (git 2.54, `core.hooksPath` на них не действует). Имя в ключе бывает пустым или отсутствует (`[hook ""]`, `[hook]`).
  */
-export const OVERRIDE_KEY = String.raw`^(filter\..+\.(clean|process|required)|hook\..+\.(command|event))$`;
+export const OVERRIDE_KEY = String.raw`^(filter\.(.*\.)?(clean|process|required)|hook\.(.*\.)?(command|event))$`;
 /**
  * Ключи, из-за которых git запустил бы команду из конфига репозитория: фильтры (smudge при смене ветки) и докачка partial clone транспортом из конфига.
  * Удалённый репозиторий становится источником докачки и по одному `partialclonefilter`, без `promisor`.
@@ -42,8 +42,11 @@ export const BLOB_ARGS = ['cat-file', 'blob'] as const;
 export const REMOTES_ARGS = ['remote', '-v'] as const;
 export const BRANCHES_ARGS = ['for-each-ref', '--sort=-committerdate', '--format=%(refname)', 'refs/heads', 'refs/remotes'] as const;
 export const SWITCH_RISK_ARGS = [...CONFIG, SWITCH_RISK_KEY] as const;
-/** Подмодули со своим непроверенным конфигом `switch` не трогает, даже если репозиторий задал `submodule.recurse`; `--` - дальше только имя ветки, не флаг. */
-export const SWITCH_ARGS = ['-c', 'submodule.recurse=false', 'switch', '--'] as const;
+/**
+ * Подмодули со своим непроверенным конфигом `switch` не трогает, даже если репозиторий задал `submodule.recurse`; `-q` - без сводки по рабочему дереву, ради которой
+ * git запускает `status` во вложенных репозиториях, в том числе появившихся только в целевой ветке (причина отказа выводится и с ним). `--` - дальше только имя ветки, не флаг.
+ */
+export const SWITCH_ARGS = ['-c', 'submodule.recurse=false', 'switch', '-q', '--'] as const;
 
 // Поиск (`search`, M-12): `git grep` и `git diff` только читают. Запрос идёт одним аргументом `-e<запрос>`: он не равен ни одному запрещённому флагу и не становится флагом git.
 const GREP_BASE = ['grep', '-n', '-I', '--null', '--no-color'] as const;

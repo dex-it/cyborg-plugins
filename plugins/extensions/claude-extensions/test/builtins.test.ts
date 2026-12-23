@@ -4,24 +4,35 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PluginContext } from '@cyborg-harness/contracts';
+import type { AgentExtended } from '@cyborg-plugins/contracts';
 import type { InlinePlugin } from '@cyborg-harness/testing';
 import type { BuiltinPlugin } from '../shared.ts';
 import { FakeElement, until, withDocument } from './dom.ts';
 import { openWindow, rig } from './kit.ts';
 
+/** Подставной владелец: список - командой; переключатель у `agent-claude-code` - член `cyborg.agent`, у `sessions` - команда. */
 function owner(id: string, name: string, core: boolean, calls: unknown[][] = []): InlinePlugin {
+  const agent = id === 'agent-claude-code';
   return {
-    manifest: { id, version: '1.0.0', engines: { cyborg: '^1' }, commands: { [`${id}.builtins.list`]: { callers: 'plugins' }, [`${id}.builtins.set`]: { args: ['string', 'boolean'], callers: 'plugins' } } },
+    manifest: {
+      id,
+      version: '1.0.0',
+      engines: { cyborg: '^1' },
+      ...(agent && { provides: { 'cyborg.agent': { version: '1.2', bundledOnly: ['setBuiltin'] } } }),
+      commands: { [`${id}.builtins.list`]: { callers: 'plugins' }, ...(!agent && { [`${id}.builtins.set`]: { args: ['string', 'boolean'], callers: 'plugins' } }) },
+    },
     module: {
       activate(ctx: PluginContext) {
         let enabled = true;
         const list = (): BuiltinPlugin[] => [{ name, description: `про ${name}`, enabled, core, components: [], hooks: [{ kind: core ? 'hook' : 'mod', name: 'x' }] }];
-        ctx.commands.register(`${id}.builtins.list`, () => list());
-        ctx.commands.register(`${id}.builtins.set`, (target, value) => {
+        const toggle = (target: unknown, value: unknown): BuiltinPlugin[] => {
           calls.push([id, target, value]);
           enabled = value === true;
           return list();
-        });
+        };
+        ctx.commands.register(`${id}.builtins.list`, () => list());
+        if (agent) ctx.contracts.provide('cyborg.agent', '1.2', { setBuiltin: async (target: string, value: boolean) => toggle(target, value) } as unknown as AgentExtended);
+        else ctx.commands.register(`${id}.builtins.set`, toggle);
         return undefined;
       },
     },
@@ -29,7 +40,7 @@ function owner(id: string, name: string, core: boolean, calls: unknown[][] = [])
 }
 
 describe('встроенные плагины Cyborg в окне', () => {
-  it('список собран у владельцев, ядро первым; переключатель уходит владельцу; неизвестное имя - отказ', async () => {
+  it('список собран у владельцев, ядро первым; переключатель уходит владельцу (у агента - членом контракта); неизвестное имя - отказ', async () => {
     const calls: unknown[][] = [];
     await using t = await rig({ extra: [owner('agent-claude-code', 'cyborg-limits', false, calls), owner('sessions', 'cyborg', true, calls)] });
     const list = (await t.run('claude-extensions.builtins')) as BuiltinPlugin[];
