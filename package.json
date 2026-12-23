@@ -38,5 +38,10 @@
     "fixtures",
     "contracts",
     "plugins/*/*"
-  ]
+  ],
+  "overrides": {
+    "monaco-editor": {
+      "dompurify": "3.5.2"
+    }
+  }
 }
