@@ -139,6 +139,8 @@ export const CONFIG_PIECE_BYTES = 256 * 1024;
 const DISK_TIMEOUT_MS = 120_000;
 const SEARCH_TIMEOUT_MS = 40_000;
 const CLOSE_LATE_MS = 15 * 60_000;
+/** Ответ `deleteHistory` укладывается в срок вызова члена контракта (`callTimeout` ядра, по умолчанию 10 минут), иначе списки пропали бы. */
+const DELETE_BUDGET_MS = 9 * 60_000;
 const HISTORY_TIMEOUT_MS = 8_000;
 const HOST_TEXT_MAX = 2000;
 
@@ -519,7 +521,7 @@ export class RemoteService {
   async deleteHistory(cwd: unknown, ids: unknown): Promise<{ deleted: string[]; failed: { id: string; reason: string }[] }> {
     if (typeof cwd !== 'string' || !Array.isArray(ids)) throw new Error('Некорректное удаление сессии');
     const out = { deleted: [] as string[], failed: [] as { id: string; reason: string }[] };
-    for (const id of ids) {
+    const remove = async (id: unknown): Promise<{ deleted?: string; failed?: { id: string; reason: string } }> => {
       try {
         const found = await this.locate(id);
         if (!found) throw new Error('Некорректное удаление сессии');
@@ -528,12 +530,33 @@ export class RemoteService {
         if (!item || !Array.isArray(item.dirs) || !item.dirs.includes(cwd)) throw new Error('Журнал сессии не найден');
         if (item.asleep !== true) throw new Error('сессия работает: закройте её вкладку');
         const result = hostCleanup(await found.host.request({ type: 'close', sid: found.sid, keep: false }, CLOSE_LATE_MS));
-        out.deleted.push(found.sid);
-        if (result.kept.length) out.failed.push({ id: found.sid, reason: closeText(found.sid.slice(0, 8), found.alias, result) });
+        return { deleted: found.sid, ...(result.kept.length && { failed: { id: found.sid, reason: closeText(found.sid.slice(0, 8), found.alias, result) } }) };
       } catch (error) {
-        out.failed.push({ id: String(id), reason: error instanceof Error ? error.message : String(error) });
+        return { failed: { id: String(id), reason: error instanceof Error ? error.message : String(error) } };
+      }
+    };
+    const timers = this.deps.timers ?? realTimers;
+    let expired = false;
+    let timer: unknown = null;
+    const late = new Promise<null>((resolve) => {
+      timer = timers.set(() => {
+        expired = true;
+        resolve(null);
+      }, DELETE_BUDGET_MS);
+    });
+    for (const id of ids) {
+      if (expired) {
+        out.failed.push({ id: String(id), reason: 'не успели за отведённое время: повторите удаление' });
+        continue;
+      }
+      const done = await Promise.race([remove(id), late]);
+      if (done === null) out.failed.push({ id: String(id), reason: 'хост ещё убирает клоны: проверьте список позже' });
+      else {
+        if (done.deleted) out.deleted.push(done.deleted);
+        if (done.failed) out.failed.push(done.failed);
       }
     }
+    timers.clear(timer);
     return out;
   }
 

@@ -43,7 +43,7 @@ async function open(r: Rig, over: Partial<SpawnMsg> = {}, instance = 'inst-1', a
   conn.receive(msg);
   await until(() => r.spawned.length > before || c.of('exit').length > 0 || c.of('error').length > 0);
   if (agentClones && r.spawned.length > before) {
-    for (const [i, repo] of msg.repos.entries()) if (i !== msg.selected) fs.mkdirSync(path.join(r.home, '.cyborg', 'work', msg.sid, repo.name), { recursive: true });
+    for (const [i, repo] of msg.repos.entries()) if (i !== msg.selected) spawnSync('git', ['init', '-q', path.join(r.home, '.cyborg', 'work', msg.sid, repo.name)]);
   }
   return { c, conn, sid: msg.sid };
 }
@@ -387,7 +387,7 @@ describe('daemon: report и close', () => {
     const r = rig(t);
     const { c, conn, sid } = await open(r);
     const stray = path.join(r.home, '.cyborg', 'work', sid, 'b-copy');
-    fs.mkdirSync(stray);
+    spawnSync('git', ['init', '-q', stray]);
     r.answers['rev-list'] = { stdout: '1\n' };
     conn.receive({ type: 'close', rid: 7, sid, keep: false } as Msg);
     await until(() => c.of('close').length === 1);
@@ -516,6 +516,41 @@ describe('daemon: уборка клона на настоящем git', () => {
     assert.equal(fs.existsSync(marker), false, 'фильтр из конфига репозитория запускался');
     assert.deepEqual(done.removed, [clone]);
   });
+
+  for (const old of [false, true]) {
+    it(`дерево без .git из списка worktree не открывается как репозиторий, клон остаётся (${old ? 'git без safe.bareRepository' : 'как есть'})`, async (t) => {
+      const { c, conn, sid, clone, r } = await started(t);
+      const marker = path.join(r.home, 'ran');
+      const tree = path.join(r.home, 'tree');
+      git(r.home, 'init', '-q', '--bare', tree);
+      fs.writeFileSync(path.join(tree, 'f.txt'), 'x\n');
+      git(tree, '--git-dir', tree, '--work-tree', tree, 'add', 'f.txt');
+      git(tree, 'config', 'core.bare', 'false');
+      git(tree, 'config', 'core.worktree', tree);
+      fs.mkdirSync(path.join(tree, 'info'), { recursive: true });
+      fs.writeFileSync(path.join(tree, 'info', 'attributes'), '* filter=x\n');
+      git(tree, 'config', 'filter.x.clean', `echo ran >> '${marker}'; cat`);
+      fs.utimesSync(path.join(tree, 'f.txt'), new Date(1000), new Date(1000));
+      // Запись о worktree без самого `.git` в дереве: `worktree list` называет это дерево.
+      const entry = path.join(clone, '.git', 'worktrees', 'z');
+      fs.mkdirSync(entry, { recursive: true });
+      fs.writeFileSync(path.join(entry, 'gitdir'), `${path.join(tree, '.git')}\n`);
+      fs.writeFileSync(path.join(entry, 'HEAD'), 'ref: refs/heads/main\n');
+      fs.writeFileSync(path.join(entry, 'commondir'), '../..\n');
+      if (old) {
+        const bin = path.join(r.home, 'old-git');
+        const real = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+        fs.mkdirSync(bin);
+        fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nn=$#\ni=0\nwhile [ $i -lt $n ]; do a=$1; shift; [ "$a" = safe.bareRepository=explicit ] && a=safe.bareRepository=all; set -- "$@" "$a"; i=$((i+1)); done\nexec '${real}' "$@"\n`, { mode: 0o755 });
+        const kept = process.env.PATH;
+        process.env.PATH = `${bin}${path.delimiter}${kept}`;
+        t.after(() => void (process.env.PATH = kept));
+      }
+      const done = await closeAndSee(c, conn, sid);
+      assert.equal(fs.existsSync(marker), false, 'фильтр из конфига репозитория запускался');
+      assert.deepEqual(done.kept, [{ path: clone, reason: 'клон не проверен: git завершился с ошибкой или не ответил' }]);
+    });
+  }
 
   it('чистый клон на ветке из origin убирается', async (t) => {
     const { c, conn, sid, clone } = await started(t);
@@ -898,7 +933,7 @@ describe('daemon: перезапуск', () => {
         tickMs: 10,
         exec: async (file, args, opts) => {
           if (args[0] === 'clone') {
-            fs.mkdirSync(args[args.length - 1], { recursive: true });
+            spawnSync('git', ['init', '-q', args[args.length - 1]]);
             if (args[args.length - 1].endsWith(`${path.sep}b`)) await gate;
           }
           return { code: 0, stdout: '', stderr: '' };

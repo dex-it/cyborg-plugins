@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // Конфиг репозитория из cwd не доверенный: ключи, исполняющие команды, отключаются при каждом вызове.
-// log.showSignature: с ним stash list и log запускают gpg.program из конфига репозитория.
-export const SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'log.showSignature=false'];
+// log.showSignature: с ним stash list и log запускают gpg.program из конфига репозитория. safe.bareRepository (git 2.38): вложенный каталог с раскладкой bare
+// не открывается как репозиторий со своим конфигом.
+export const SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'log.showSignature=false', '-c', 'safe.bareRepository=explicit'];
 
 // Для чтения и смены ветки сеть не нужна: git не открывает ни один транспорт и не докачивает объекты partial clone, что бы ни говорил конфиг репозитория.
 // Пустой GIT_ALLOW_PROTOCOL понимают все версии git; с GIT_NO_LAZY_FETCH (git 2.45) недостающий объект - просто отсутствующий.
@@ -114,8 +115,11 @@ async function repoFilterKeys(dir: string, timeoutMs?: number, depth = 0): Promi
 
 export async function filterOverrides(root: string, timeoutMs?: number): Promise<NodeJS.ProcessEnv> {
   const base = Number(process.env.GIT_CONFIG_COUNT) || 0;
-  // status смотрит всё дерево, а ls-files - только каталог запуска: перечень вложенных репозиториев берётся от корня.
-  const keys = [...(await repoFilterKeys(workTreeOf(root) ?? root, timeoutMs))];
+  // status смотрит всё дерево, а ls-files - только каталог запуска: перечень вложенных репозиториев берётся от корня. Репозиторий же git находит от каталога
+  // запуска: у git без safe.bareRepository это может быть bare-репозиторий внутри дерева, поэтому ключи объединяются.
+  const found = new Set<string>();
+  for (const dir of new Set([root, workTreeOf(root) ?? root])) for (const key of await repoFilterKeys(dir, timeoutMs)) found.add(key);
+  const keys = [...found];
   const env: NodeJS.ProcessEnv = { GIT_CONFIG_COUNT: String(base + keys.length) };
   keys.forEach((key, i) => {
     env[`GIT_CONFIG_KEY_${base + i}`] = key;

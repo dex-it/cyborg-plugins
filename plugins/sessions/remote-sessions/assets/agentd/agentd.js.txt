@@ -182,7 +182,7 @@ async function readTextFile(file) {
 var import_node_child_process = require("node:child_process");
 var import_node_fs = __toESM(require("node:fs"), 1);
 var import_node_path2 = __toESM(require("node:path"), 1);
-var SAFE_CONFIG = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false"];
+var SAFE_CONFIG = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false", "-c", "safe.bareRepository=explicit"];
 var SAFE_ENV = { GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1" };
 function workTreeOf(cwd) {
   for (let dir = import_node_path2.default.resolve(cwd); ; dir = import_node_path2.default.dirname(dir)) {
@@ -257,7 +257,9 @@ async function repoFilterKeys(dir, timeoutMs, depth = 0) {
 }
 async function filterOverrides(root, timeoutMs) {
   const base = Number(process.env.GIT_CONFIG_COUNT) || 0;
-  const keys = [...await repoFilterKeys(workTreeOf(root) ?? root, timeoutMs)];
+  const found = /* @__PURE__ */ new Set();
+  for (const dir of /* @__PURE__ */ new Set([root, workTreeOf(root) ?? root])) for (const key of await repoFilterKeys(dir, timeoutMs)) found.add(key);
+  const keys = [...found];
   const env = { GIT_CONFIG_COUNT: String(base + keys.length) };
   keys.forEach((key, i) => {
     env[`GIT_CONFIG_KEY_${base + i}`] = key;
@@ -2151,7 +2153,8 @@ exec claude --settings "$CYBORG_SETTINGS" --mcp-config "$CYBORG_MCP" ${args.map(
     const trees = await run3(["worktree", "list", "--porcelain"]);
     const paths = trees.code === 0 ? trees.stdout.split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9)) : [clone];
     for (const tree of paths.length ? paths : [clone]) {
-      const overrides = import_node_fs6.default.existsSync(import_node_path6.default.join(tree, ".git")) ? await filterOverrides(tree, GIT_PROBE_TIMEOUT_MS).catch(() => null) : {};
+      if (!import_node_fs6.default.existsSync(import_node_path6.default.join(tree, ".git"))) return UNCHECKED_CLONE;
+      const overrides = await filterOverrides(tree, GIT_PROBE_TIMEOUT_MS).catch(() => null);
       if (overrides === null) return UNCHECKED_CLONE;
       const status = await run3(["status", "--porcelain=v1", "--untracked-files=all"], tree, { ...overrides, ...SAFE_ENV });
       if (status.code !== 0) return UNCHECKED_CLONE;
