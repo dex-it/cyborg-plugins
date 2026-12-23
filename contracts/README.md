@@ -43,7 +43,7 @@ import type { SessionBar } from '@cyborg-plugins/contracts';
 | `cyborg.sessions` 1.2 | one | `sessions` | `sessions` | `onChange`, `reveal` (типы ядра) и `create`, `send`, `paste`, `labels`, `setLabels`, `find`, `uses` (`SessionsV12`) |
 | `cyborg.agent` 1.2 | many | `sessions` | `agent-claude-code` | типы ядра и необязательный `deleteHistory` (`AgentWithDelete`): удаление прошлых сессий |
 | `cyborg.git` 1.2 | one | `git` | `git` | `status`, `onChange` (типы ядра), `root`, `branch`, `headContent`, `branches`, `switch`, `remotes`, `files` (`GitV11`) и `grep`, `changes` (`GitV12`, поиск) |
-| `cyborg.remote-sessions` 1 | one | `sessions`, `files`, `viewer`, `search`, `command-buttons` | `remote-sessions` | `hosts`, `links`, `prepare`, `createTask`, `report`, `close`, `sleep`, `fs`, `search` (все только плагинам поставки) |
+| `cyborg.remote-sessions` 1 | one | `sessions`, `files`, `viewer`, `search`, `command-buttons` | `remote-sessions` | `hosts`, `links`, `prepare`, `createTask`, `report`, `close`, `sleep`, `outcome`, `fs`, `search` (все только плагинам поставки) |
 
 Отличия от проектной модели `plugins/planned-contracts.json` и от каталога контрактов ядра:
 

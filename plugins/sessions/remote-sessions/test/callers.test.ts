@@ -9,7 +9,7 @@ import type { AgentWithDelete, RemoteSessionsControl } from '@cyborg-plugins/con
 import type { InlinePlugin } from '@cyborg-harness/testing';
 import { manifest, rig, until, type Rig } from './kit.ts';
 
-const MEMBERS = ['close', 'createTask', 'fs', 'hosts', 'links', 'prepare', 'report', 'search', 'sleep'] as const;
+const MEMBERS = ['close', 'createTask', 'fs', 'hosts', 'links', 'outcome', 'prepare', 'report', 'search', 'sleep'] as const;
 const NO_SID = '11111111-1111-1111-1111-111111111111';
 
 const contexts = new Map<string, PluginContext>();

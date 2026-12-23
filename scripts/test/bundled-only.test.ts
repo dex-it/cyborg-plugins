@@ -33,7 +33,7 @@ const CLOSED: Readonly<Record<string, readonly string[]>> = {
   'cyborg.agent': ['acceptsInput', 'deleteHistory', 'ended', 'history', 'launch', 'onInput', 'watch'],
   'cyborg.project-settings': ['save'],
   // Действия на SSH-хостах и чтение с них.
-  'cyborg.remote-sessions': ['close', 'createTask', 'fs', 'hosts', 'links', 'prepare', 'report', 'search', 'sleep'],
+  'cyborg.remote-sessions': ['close', 'createTask', 'fs', 'hosts', 'links', 'outcome', 'prepare', 'report', 'search', 'sleep'],
 };
 
 /** Поставщики вне перечня: `agent-shell` не хранит ни файлов, ни истории. */

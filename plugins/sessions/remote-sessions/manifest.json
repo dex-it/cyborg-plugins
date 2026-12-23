@@ -13,7 +13,7 @@
     "cyborg.project-settings": { "version": "1.0", "bundledOnly": ["save"] },
     "cyborg.remote-sessions": {
       "version": "1.0",
-      "bundledOnly": ["hosts", "links", "prepare", "createTask", "report", "close", "sleep", "fs", "search"]
+      "bundledOnly": ["hosts", "links", "prepare", "createTask", "report", "close", "sleep", "outcome", "fs", "search"]
     }
   },
   "optional": {
@@ -79,6 +79,11 @@
       ]
     },
     "remote-sessions.sleep": {
+      "args": [
+        "string"
+      ]
+    },
+    "remote-sessions.outcome": {
       "args": [
         "string"
       ]

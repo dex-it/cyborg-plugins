@@ -544,6 +544,8 @@ export interface RemoteSessionsControl {
   close(resumeId: string, keep: boolean): Promise<string>;
   /** Усыпить живую сессию человека. */
   sleep(resumeId: string): Promise<void>;
+  /** Итог сессии без смотрящего терминала, пока remote-sessions предлагает его `sessions`; в другое время пусто. */
+  outcome(sid: string): Promise<unknown>;
   /** Чтение клонов сессии на хосте (`list`, `read`, `head`, `files`, `root`, `branch`, `status`); границу клонов держит демон. */
   fs(resumeId: string, op: string, path: string): Promise<unknown>;
   /** Поиск по содержимому (`text`) или изменениям (`changes`) клона; ответ разбирает потребитель. */

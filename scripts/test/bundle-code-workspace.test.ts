@@ -3,7 +3,7 @@
 // (`fakePty`, память секретов): живого claude и Electron здесь нет. Нужен `npm run harness:link`; без него тест пропускается.
 
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -54,6 +54,14 @@ const skip = (!core || !delivery || !testing || !cli) && 'нет ядра: npm r
 const OWN = ['files', 'viewer', 'git', 'search'];
 const BASE = ['projects', 'agent-claude-code', 'sessions', 'session-isolation', 'session-notifications'];
 const MEMBERS = [...BASE, ...OWN];
+
+/** Версии DOMPurify, вошедшие в собранный плагин: по заголовку лицензии и по присвоению `DOMPurify.version`. */
+const purifierVersions = (dir: string): string[] => {
+  const found = readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && /\.m?js$/.test(e.name))
+    .flatMap((e) => [...readFileSync(path.join(e.parentPath, e.name), 'utf8').matchAll(/(?:@license DOMPurify |DOMPurify\.version\s*=\s*["'])(\d+\.\d+\.\d+)/g)].map((m) => m[1] ?? ''));
+  return [...new Set(found)];
+};
 
 describe('бандл code-workspace: состав и полнота', () => {
   const { catalog, bundles } = checkRepo(REPO_ROOT);
@@ -109,6 +117,9 @@ describe('бандл code-workspace: сборка и поставка на на�
       const root = path.join(dir, 'delivery');
       const { readDelivery, verifyDelivery } = delivery as Delivery;
       assert.deepEqual(await verifyDelivery(root, await readDelivery(root)), []);
+      // Своя копия санитайзера monaco заменяется перед сборкой: в бандле viewer только версия из зависимостей репозитория.
+      const purifier = JSON.parse(readFileSync(path.join(REPO_ROOT, 'node_modules/dompurify/package.json'), 'utf8')) as { version: string };
+      assert.deepEqual(purifierVersions(path.join(root, 'viewer')), [purifier.version]);
 
       const manifests = MEMBERS.map((id) => JSON.parse(readFileSync(path.join(root, id, 'manifest.json'), 'utf8')) as { id: string });
       const sandbox = path.join(out, 'sandbox');
