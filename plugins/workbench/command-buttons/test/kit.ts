@@ -79,6 +79,8 @@ export interface RigOptions {
   readonly bundled?: readonly string[];
   /** Каталог сессии `s1`; по умолчанию выдуманный. */
   readonly cwd?: string;
+  /** Права потребителя `probe`; по умолчанию - как у `files`. */
+  readonly consumer?: Record<string, string[]>;
   /** Поверх среды тест-кита: окружение, корни проектов. */
   readonly os?: StartKernelOptions['os'];
   readonly load?: StartKernelOptions['load'];
@@ -109,8 +111,8 @@ export async function rig(options: RigOptions = {}) {
       engines: { cyborg: '^1' },
       consumes: { 'cyborg.session-bar': '^1', 'cyborg.agent-tool': '^1' },
       optional: { 'cyborg.prompts': '^1', 'cyborg.launch-buttons': '^1', 'cyborg.tree-actions': '^1' },
-      // Как у `files`: поставщик пунктов дерева проверяет, что корень строки открыт самому вызывающему.
-      permissions: { 'fs.read': ['workspace'] },
+      // Как у `files`: поставщик пунктов дерева проверяет, что корень строки открыт самому вызывающему, а для запуска - и на запись.
+      permissions: options.consumer ?? { 'fs.read': ['workspace'], 'fs.write': ['workspace'] },
     },
     module: {
       activate(ctx) {

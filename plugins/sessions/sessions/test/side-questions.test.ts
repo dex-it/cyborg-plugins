@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { mcpHandler, type McpBackend } from '../mcp.ts';
-import { parseSideAnswer, SIDE_ALIVE_MS, SideQuestions } from '../side-questions.ts';
-import { DEFAULT_SIDE_QUESTION, MAX_HISTORY_TURNS, sideFailure, sidePrompt, sideUsageLine } from '../side-question.ts';
+import { isSideId, parseSideAnswer, SIDE_ALIVE_MS, SideQuestions } from '../side-questions.ts';
+import { DEFAULT_SIDE_QUESTION, MAX_HISTORY_TURNS, sideFailure, sidePrompt, sideStartAction, sideUsageLine } from '../side-question.ts';
 
 describe('очередь вопросов к моду сессии', () => {
   it('без опроса мода вопрос сразу получает no-mod', async () => {
@@ -70,6 +70,53 @@ describe('очередь вопросов к моду сессии', () => {
     assert.equal(side.ready('1'), false);
   });
 
+  it('мод занят форком дольше SIDE_ALIVE_MS: новый вопрос ждёт в очереди, а не получает no-mod', async () => {
+    let now = 0;
+    const side = new SideQuestions(() => now, 5);
+    const polled = side.next('1');
+    const first = side.ask('1', 'поясни фрагмент');
+    const taken = await polled;
+    assert.ok(taken);
+    now = SIDE_ALIVE_MS + 1_000;
+    const second = side.ask('1', 'уточнение');
+    side.answer('1', taken.id, { ok: true, text: 'ответ на первый' });
+    await first;
+    const next = await side.next('1');
+    assert.equal(next?.prompt, 'уточнение');
+    side.answer('1', next.id, { ok: true, text: 'ответ на второй' });
+    assert.deepEqual(await second, { ok: true, text: 'ответ на второй' });
+  });
+
+  it('снятый вопрос уходит из очереди, а форку, который его задаёт, alive говорит прекратить', async () => {
+    const side = new SideQuestions(Date.now, 5);
+    await side.next('1');
+    const queued = side.ask('1', 'в очереди', 'a1');
+    assert.equal(side.cancel('1', 'a1'), true);
+    assert.deepEqual(await queued, { ok: false, reason: 'cancelled' });
+    assert.equal(await side.next('1'), null, 'снятый вопрос мод уже не получает');
+    const polled = side.next('1');
+    const running = side.ask('1', 'у форка', 'a2');
+    assert.equal((await polled)?.id, 'a2');
+    assert.equal(side.alive('1', 'a2'), true);
+    assert.equal(side.alive('2', 'a2'), false, 'чужой сессии вопрос не принадлежит');
+    assert.equal(side.cancel('2', 'a2'), false, 'чужая сессия вопрос не снимает');
+    side.cancel('1', 'a2');
+    assert.deepEqual(await running, { ok: false, reason: 'cancelled' });
+    assert.equal(side.alive('1', 'a2'), false);
+    assert.equal(side.answer('1', 'a2', { ok: true, text: 'поздно' }), false, 'ответ прерванного форка не принимается');
+    assert.equal(await side.next('1'), null, 'снятый вопрос не отдаётся повторно');
+  });
+
+  it('номер вопроса от вида: повтор занятого - bad-request; номер проверяется', async () => {
+    const side = new SideQuestions(Date.now, 5);
+    void side.next('1');
+    void side.ask('1', 'q', 'same');
+    assert.deepEqual(await side.ask('1', 'q', 'same'), { ok: false, reason: 'bad-request' });
+    side.drop('1');
+    assert.equal(isSideId('0b5e-4f_1'), true);
+    for (const bad of ['', 'a b', 'x'.repeat(65), 5, null]) assert.equal(isSideId(bad), false, String(bad));
+  });
+
   it('ответ мода разбирается по известным полям', () => {
     assert.equal(parseSideAnswer({ text: 'x' }), null);
     assert.deepEqual(parseSideAnswer({ id: 'a', isAnswered: true, text: 't', ms: 12, usage: { cache_read_input_tokens: 5, input_tokens: 'x' }, extra: 1 }), {
@@ -101,6 +148,18 @@ describe('маршруты /side сервера Cyborg', () => {
     assert.deepEqual(await answered, { ok: true, text: 'ответ', ms: 3 });
   });
 
+  it('/side/alive: 204, пока ответ нужен, 410 - снят; номер и токен проверяются', async () => {
+    const side = new SideQuestions();
+    const handle = mcpHandler({ callerOf: () => undefined, backend, version: 'v', side: { questions: side, sessionOf: (t) => (t === 'свой' ? '7' : undefined) } });
+    void side.next('7');
+    void side.ask('7', 'вопрос', 'q1');
+    assert.equal((await handle(request('/side/alive', { id: 'q1' }))).status, 204);
+    assert.equal((await handle(request('/side/alive', { id: 'q1' }, 'wrong'))).status, 401);
+    side.cancel('7', 'q1');
+    assert.equal((await handle(request('/side/alive', { id: 'q1' }))).status, 410);
+    assert.equal((await handle(request('/side/alive', { id: 'a b' }))).status, 400);
+  });
+
   it('без очереди вопросов маршрутов /side нет', async () => {
     const handle = mcpHandler({ callerOf: () => 1, backend, version: 'v' });
     assert.equal((await handle(request('/side/next', {}))).status, 404);
@@ -116,6 +175,14 @@ describe('текст вопроса форку', () => {
     assert.ok(!prompt.includes('Вопрос: в0\n'), 'старые вопросы окна отброшены');
     assert.ok(prompt.includes(`Вопрос: в${MAX_HISTORY_TURNS + 1}`));
     assert.ok(prompt.endsWith(`Вопрос: ${DEFAULT_SIDE_QUESTION}`));
+  });
+
+  it('отдельный Shift при начатой переписке: тот же фрагмент - к ней, без ответа - спросить снова, другой - новая', () => {
+    assert.equal(sideStartAction(undefined, 'a'), 'new');
+    assert.equal(sideStartAction({ fragment: 'a', asked: true }, '  a\n'), 'focus');
+    assert.equal(sideStartAction({ fragment: 'a', asked: false }, 'a'), 'ask');
+    assert.equal(sideStartAction({ fragment: 'a', asked: true }, 'b'), 'new');
+    assert.equal(sideFailure({ ok: false, reason: 'cancelled' }), 'Вопрос снят.');
   });
 
   it('причины без ответа и строка расхода', () => {

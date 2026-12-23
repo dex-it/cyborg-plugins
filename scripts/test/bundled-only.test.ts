@@ -30,8 +30,6 @@ const CLOSED: Readonly<Record<string, readonly string[]>> = {
   // В тексте команды перед запуском агента бывает секрет.
   'cyborg.prelaunch': ['command', 'ready'],
 };
-/** Поставщика этих контрактов в репозитории может ещё не быть; появится - обязан пометить члены. */
-const MAY_BE_ABSENT: ReadonlySet<string> = new Set(['cyborg.prelaunch']);
 
 interface Declared {
   readonly version: string;
@@ -51,7 +49,7 @@ const provided = dirs(root)
 describe('bundledOnly: перечень в манифестах', () => {
   it('каждый поставщик закрывает ровно члены из перечня, лишних пометок нет', () => {
     for (const p of provided) assert.deepEqual([...(p.bundledOnly ?? [])].toSorted(), CLOSED[p.contract] ?? [], `${p.id}: ${p.contract}`);
-    for (const contract of Object.keys(CLOSED)) assert.ok(MAY_BE_ABSENT.has(contract) || provided.some((p) => p.contract === contract), `у ${contract} нет поставщика`);
+    for (const contract of Object.keys(CLOSED)) assert.ok(provided.some((p) => p.contract === contract), `у ${contract} нет поставщика`);
   });
 });
 

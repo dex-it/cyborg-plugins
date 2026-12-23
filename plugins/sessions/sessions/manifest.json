@@ -6,7 +6,7 @@
   "provides": { "cyborg.sessions": { "version": "1.4", "bundledOnly": ["create", "send", "paste", "setLabels", "adoptRemote"] } },
   "requires": { "cyborg.projects": "^1" },
   "optional": { "cyborg.env": "^1" },
-  "consumes": { "cyborg.agent": "^1", "cyborg.session-prompt": "^1", "cyborg.agent-tool": "^1", "cyborg.session-bar": "^1" },
+  "consumes": { "cyborg.agent": "^1", "cyborg.session-prompt": "^1", "cyborg.agent-tool": "^1", "cyborg.session-bar": "^1", "cyborg.prelaunch": "^1" },
   "commands": {
     "sessions.agents": {},
     "sessions.create": { "args": ["record"] },
@@ -41,7 +41,8 @@
     "sessions.family": {},
     "sessions.builtins.list": { "callers": "plugins" },
     "sessions.builtins.set": { "args": ["string", "boolean"], "callers": "plugins" },
-    "sessions.side-ask": { "args": ["string", "string"] },
+    "sessions.side-ask": { "args": ["string", "string", "string"] },
+    "sessions.side-cancel": { "args": ["string", "string"] },
     "sessions.children": {},
     "sessions.actions": { "args": ["string"] }
   },
@@ -62,6 +63,12 @@
         "program": "$SHELL",
         "args": ["-lc", "if [ -z \"$CLAUDE_CODE_OAUTH_TOKEN$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN\" ]; then\n  a=$(claude auth status --json 2>/dev/null </dev/null)\n  if printf %s \"$a\" | grep -q '\"loggedIn\": *false' && printf %s \"$a\" | grep -q '\"apiProvider\": *\"firstParty\"'; then\n    printf '\\n\\033[1mClaude Code не залогинен.\\033[0m Без входа сессия не продолжится, а Code Mode не включится.\\n\\n'\n    printf 'Enter - войти (claude auth login), Ctrl+C - закрыть вкладку.\\n'\n    read -r _ || exit 1\n    claude auth login || { printf '\\nВход не выполнен. Enter - закрыть.\\n'; read -r _; exit 1; }\n  fi\nfi\nexec claude --settings \"$CYBORG_SETTINGS\" \"$@\"", "cyborg"],
         "env": ["CYBORG_EVENTS", "CYBORG_SETTINGS", "CYBORG_MCP_TOKEN"],
+        "deny": ["--dangerously-skip-permissions", "--permission-mode", "--allowedTools", "--allowed-tools", "--disallowedTools", "--tools"]
+      },
+      {
+        "program": "$SHELL",
+        "args": ["-lc", "cyborg_cwd=$PWD\ncyborg_prelaunch() { eval \"$CYBORG_PRELAUNCH\"; }\nif cyborg_prelaunch; then :; else\n  cyborg_code=$?\n  printf '\\n\\033[1mКоманда перед запуском Claude завершилась с ошибкой (код %s).\\033[0m Её окружение могло не примениться. Команда задана в окне «Окружение».\\n\\n' \"$cyborg_code\"\n  printf 'Enter - всё равно запустить Claude, Ctrl+C - закрыть вкладку.\\n'\n  read -r _ || exit 1\nfi\nset +eu\ncd \"$cyborg_cwd\" || exit 1\nunset CYBORG_PRELAUNCH\nif [ -z \"$CLAUDE_CODE_OAUTH_TOKEN$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN\" ]; then\n  a=$(claude auth status --json 2>/dev/null </dev/null)\n  if printf %s \"$a\" | grep -q '\"loggedIn\": *false' && printf %s \"$a\" | grep -q '\"apiProvider\": *\"firstParty\"'; then\n    printf '\\n\\033[1mClaude Code не залогинен.\\033[0m Без входа сессия не продолжится, а Code Mode не включится.\\n\\n'\n    printf 'Enter - войти (claude auth login), Ctrl+C - закрыть вкладку.\\n'\n    read -r _ || exit 1\n    claude auth login || { printf '\\nВход не выполнен. Enter - закрыть.\\n'; read -r _; exit 1; }\n  fi\nfi\nexec claude --settings \"$CYBORG_SETTINGS\" \"$@\"", "cyborg"],
+        "env": ["CYBORG_EVENTS", "CYBORG_SETTINGS", "CYBORG_MCP_TOKEN", "CYBORG_PRELAUNCH"],
         "deny": ["--dangerously-skip-permissions", "--permission-mode", "--allowedTools", "--allowed-tools", "--disallowedTools", "--tools"]
       },
       {

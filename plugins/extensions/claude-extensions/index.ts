@@ -148,6 +148,7 @@ const plugin: PluginModule = {
     });
 
     ctx.commands.register('claude-extensions.load', (request) => handlers.load(request));
+    ctx.commands.register('claude-extensions.last', (request) => handlers.last(request));
     ctx.commands.register('claude-extensions.probe', (dir) => handlers.probe(dir));
     ctx.commands.register('claude-extensions.act', (value) => handlers.act(value));
     const builtins = createBuiltins((command, ...args) => Promise.resolve(ctx.commands.run(command, ...args)), (message) => ctx.log(message, 'warn'));

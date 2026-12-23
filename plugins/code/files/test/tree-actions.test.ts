@@ -88,10 +88,20 @@ describe('пункты меню (FR-22005, D-67)', () => {
     assert.equal(root.some((e) => e.label === BUILTIN_LABELS.trash || e.label === BUILTIN_LABELS.run), false);
     const items = [...BUILTIN_ITEMS, rec('Сборка', { kind: 'console', gesture: 'alt+left', hotkey: 'Alt+B' })];
     const entries = menuEntries(items, fileRow('a.sh'), { Сборка: 'в удалённой сессии консольных команд нет' }, true, false);
-    assert.deepEqual(entries.map((e) => e.label), [...BUILTIN_ITEMS.map((b) => b.label), 'Сборка']);
+    const { copyPath, copyRel, paste, open, run, trash } = BUILTIN_LABELS;
+    assert.deepEqual(entries.filter((e) => !e.separator).map((e) => e.label), [open, run, trash, copyPath, copyRel, paste, 'Сборка']);
     assert.deepEqual(entries.at(-1), { label: 'Сборка', text: 'Сборка - в удалённой сессии консольных команд нет', enabled: false, hint: 'Alt+B · Alt+левый клик' });
-    assert.equal(entries[0]?.text, BUILTIN_LABELS.copyPath);
+    assert.equal(entries[0]?.text, BUILTIN_LABELS.open);
     assert.deepEqual(menuEntries([], fileRow('a'), {}, false, false), [{ label: null, text: 'Нет действий', enabled: false }]);
+  });
+
+  it('группы: действия с файлом, путь, остальное; внутри группы - порядок набора, пустая группа без разделителя', () => {
+    const items = [...BUILTIN_ITEMS, rec('Терминал', { kind: 'console' }), rec('Переименовать', { kind: 'console', applies: 'file' })];
+    const shape = (row: { kind: 'file' | 'root'; name: string }): (string | null)[] => menuEntries(items, row, {}, true, false).map((e) => (e.separator ? '---' : e.label));
+    const { copyPath, copyRel, paste, open, run, trash } = BUILTIN_LABELS;
+    assert.deepEqual(shape(fileRow('a.sh') as { kind: 'file'; name: string }), [open, run, 'Переименовать', trash, '---', copyPath, copyRel, paste, '---', 'Терминал']);
+    assert.deepEqual(shape({ kind: 'root', name: 'repo' }), [open, '---', copyPath, copyRel, paste, '---', 'Терминал']);
+    assert.deepEqual(menuEntries([rec('Только')], fileRow('a.ts'), {}, false, false).map((e) => e.separator), [undefined]);
   });
 
   it('маска сверяется с именем без учёта регистра, шаблоны через запятую; негодная не подходит ничему', () => {
@@ -268,7 +278,7 @@ describe('bindTreeActions: клик, меню, сочетания на стро�
     copy.fire(copy.row('src/a.ts'), 'contextmenu', { button: 2 });
     await tick();
     assert.deepEqual(copy.log, ['menu', 'copy /r/src/a.ts']);
-    const off = copy.menus[0]?.filter((e) => !e.enabled).map((e) => e.text);
+    const off = copy.menus[0]?.filter((e) => !e.enabled && !e.separator).map((e) => e.text);
     assert.deepEqual(off, [`${BUILTIN_LABELS.open} - в удалённой сессии недоступно`, `${BUILTIN_LABELS.run} - в удалённой сессии недоступно`, `${BUILTIN_LABELS.trash} - в удалённой сессии недоступно`]);
     const trash = harness(BUILTIN_ITEMS, { ctx, menu: BUILTIN_LABELS.trash });
     trash.fire(trash.row('src/a.ts'), 'contextmenu', { button: 2 });

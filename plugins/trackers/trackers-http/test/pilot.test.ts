@@ -194,11 +194,14 @@ test('PL-10: токен вводит человек; плагин другого
   await assert.rejects(list(r, CORP, 'issues', 'a/b'), /отвергает токен \(401\)/);
   await r.run('trackers-http.set-token', r.hub(CORP), TOKEN);
 
-  // Сервер, который в ответе об ошибке повторяет присланный токен (прокси так делают): строка плагина с телом ответа идёт через вычёркивание ядра.
+  // Сервер, который в ответе об ошибке повторяет присланный токен (прокси так делают). Тело в строку плагина не идёт вовсе: обрезанный кусок токена
+  // вычёркивание ядра не узнаёт. Набивка ставит токен поперёк двухсотого знака тела.
   r.fake.echo = true;
+  r.fake.echoPad = 154;
   await r.run('trackers-http.set-token', r.hub(CORP), OTHER_TOKEN);
   await assert.rejects(list(r, CORP, 'issues', 'a/b'), /отвергает токен/);
-  assert.ok(r.logs.some((l) => l.includes('401 Unauthorized: token [секрет]')), `строка плагина с вычеркнутым токеном: ${r.logs.join(' | ')}`);
+  assert.ok(!r.logs.join('\n').includes(OTHER_TOKEN.slice(0, 6)), `кусок токена в строке плагина: ${r.logs.join(' | ')}`);
+  assert.ok(r.logs.some((l) => l.endsWith('issues 401')), `строка плагина называет код: ${r.logs.join(' | ')}`);
   r.fake.echo = false;
   await r.run('trackers-http.set-token', r.hub(CORP), TOKEN);
   assert.equal((await list(r, CORP, 'issues', 'a/b')).items.length, 3);

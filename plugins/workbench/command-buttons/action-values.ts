@@ -2,7 +2,7 @@
 // Перенос src/main/action-values.ts ai-cyborg (0406ec7): PR ветки отдаёт `cyborg.pr-lookup`, пути - POSIX (консольных команд на Windows нет).
 
 import { BAR_PLACEHOLDERS_ALL, BUILTIN_LABELS, TREE_PLACEHOLDERS, type ActionPlace, type ActionRecord, type RowRef } from './actions.ts';
-import { CONTROL } from './commands.ts';
+import { BAR_PLACEHOLDERS, CONTROL, modeSignRefusal, unsafeValue } from './commands.ts';
 import { shellQuote } from './shell-quote.ts';
 
 export interface SessionInfo {
@@ -174,8 +174,18 @@ export function agentText(rec: ActionRecord, values: Record<string, string>): st
   });
 }
 
-/** Текст уходит без Enter, если он без Enter или начинается с «/» либо «#» (FR-22019). */
-export const sendsWithEnter = (rec: ActionRecord): boolean => rec.submit && !/^[/#]/.test(rec.text);
+/** Почему текст записи вида agent с этими значениями агенту не отдаётся: {branch}, {pr} или {task} с посторонними знаками (как у полосы); текст, начинающийся с «!» или «#», если он из файла проекта или знак пришёл из подстановки. */
+export function agentRefusal(rec: ActionRecord, values: Record<string, string>): string | null {
+  for (const name of BAR_PLACEHOLDERS) {
+    const value = values[name];
+    const unsafe = value === undefined ? null : unsafeValue(name, value);
+    if (unsafe) return unsafe;
+  }
+  return modeSignRefusal(agentText(rec, values), rec.text, rec.projectText === true);
+}
+
+/** Текст уходит без Enter, если он без Enter, начинается с «/» либо «#» (FR-22019) или Enter ему придержан из-за слоя проекта. */
+export const sendsWithEnter = (rec: ActionRecord): boolean => rec.submit && !rec.holdEnter && !/^[/#]/.test(rec.text);
 
 function sessionReason(ctx: ValueCtx, rec: ActionRecord): string | null {
   const s = ctx.session;
@@ -206,5 +216,6 @@ export async function staticReason(rec: ActionRecord, ctx: ValueCtx, ports: Valu
     if (why) return why;
   }
   const resolved = await resolveValues(placeholdersIn(rec.text, ctx.place), ctx, ports, true);
-  return 'refuse' in resolved ? resolved.refuse : null;
+  if ('refuse' in resolved) return resolved.refuse;
+  return rec.kind === 'agent' ? agentRefusal(rec, resolved.values) : null;
 }

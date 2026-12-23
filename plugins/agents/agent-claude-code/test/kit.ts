@@ -76,12 +76,12 @@ export function nodeFs(log: string[] = []): OsFs {
     watch: unsupported('watch'),
     writeText: unsupported('writeText'),
     mkdir: unsupported('mkdir'),
+    // `trash` есть в `OsFs` с ядра 1.0.0-rc.13; на ядре без него лишний член пропускает `as`.
+    trash: unsupported('trash'),
     async remove(p) {
       log.push(p);
       await rm(p, { recursive: true, force: true });
     },
-    // `trash` есть в `OsFs` с ядра 1.0.0-rc.13; на ядре без него лишний член пропускает `as`.
-    trash: unsupported('trash'),
   } as OsFs;
 }
 

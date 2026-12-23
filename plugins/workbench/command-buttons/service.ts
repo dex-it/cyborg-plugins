@@ -16,6 +16,7 @@ import {
   approvalTexts,
   buttonsView,
   CONSOLE_NO_MODE,
+  keptTexts,
   renameAction,
   resetActionField,
   setActionDisabled,
@@ -607,16 +608,26 @@ export class ButtonsService {
   }
 
   /** Сжатие, раскладка по двум разделам и запись пары; base - сверка обоих с диском. */
-  async #writeActions(layer: FileLayer, entries: ActionEntry[], state: ButtonsState, projectId: string | undefined, base?: LayerSnapshot): Promise<void> {
+  async #writeActions(layer: FileLayer, entries: ActionEntry[], state: ButtonsState, projectId: string | undefined, base?: LayerSnapshot): Promise<ReturnType<typeof splitLayer>> {
     const ctx = actionCtx(state, layer);
-    await (this.#deps.actions as NonNullable<ButtonsDeps['actions']>).saveLayer(layer, splitLayer(compactActions(entries, ctx.belowBar, this.#deps.mac), ctx.below), base, projectId);
+    const written = splitLayer(compactActions(entries, ctx.belowBar, this.#deps.mac), ctx.below);
+    await (this.#deps.actions as NonNullable<ButtonsDeps['actions']>).saveLayer(layer, written, base, projectId);
+    return written;
   }
 
-  /** «Сохранить» одобряет действующие шаблоны консольных записей сохранённого слоя (FR-22017); слой проекта приходит из репозитория, поэтому в нём - только тексты, которых до сохранения не было. Сбой записи одобрений - false. */
-  async #approveLayer(layer: FileLayer, before: ReadonlySet<string>, projectId: string | undefined): Promise<boolean> {
+  /**
+   * «Сохранить» одобряет действующие шаблоны консольных записей сохранённого слоя (FR-22017), но только те, которых до сохранения не было:
+   * лежавшее в файле (из репозитория, от сессии, правленное снаружи) и унаследованное из нижнего слоя человек не менял. Берётся то, что
+   * записано из показанного окном, а не перечитанное с диска. Сбой записи одобрений - false.
+   */
+  async #approveLayer(layer: FileLayer, before: ReadonlySet<string>, state: ButtonsState, written: ReturnType<typeof splitLayer>): Promise<boolean> {
     if (!this.#deps.approvals) return true;
-    const texts = approvalTexts(await this.#actionsState(await (this.#deps.actions as NonNullable<ButtonsDeps['actions']>).load(projectId)), layer);
-    return this.#deps.approvals.approve(layer === 'workspace' ? texts.filter((t) => !before.has(t)) : texts);
+    const saved: ButtonsState = {
+      ...state,
+      commands: { ...state.commands, [layer]: written.commands },
+      actions: { global: state.actions?.global, workspace: state.actions?.workspace, [layer]: written.actions },
+    };
+    return this.#deps.approvals.approve(approvalTexts(saved, layer).filter((t) => !before.has(t)));
   }
 
   /** base: { actions } - снимок обоих разделов из окна; { commands } - запрос без своего раздела; null - сверки нет (текст из редактора). */
@@ -637,7 +648,7 @@ export class ButtonsService {
     const { config } = loaded;
     const projectId = loaded.project?.id;
     if (scope === 'workspace' && baseProject !== undefined && baseProject !== projectId) return { error: OTHER_PROJECT };
-    const before = new Set(approvalTexts(state, scope));
+    const before = keptTexts(state, scope);
     if (base !== null && 'commands' in base && norm(config[scope]) !== norm(base.commands)) return { error: CHANGED };
     const wantPrompts = prompts !== undefined ? compactPrompts(prompts) : undefined;
     const current = await this.#deps.prompts.read();
@@ -656,13 +667,14 @@ export class ButtonsService {
       const problem = promptsProblem(wantPrompts);
       if (problem) return { error: problem, issues: parseLaunchButtons(wantPrompts).issues };
     }
+    let written: ReturnType<typeof splitLayer>;
     try {
-      await this.#writeActions(scope, merged.entries, state, projectId, base !== null && 'actions' in base ? base.actions : undefined);
+      written = await this.#writeActions(scope, merged.entries, state, projectId, base !== null && 'actions' in base ? base.actions : undefined);
       if (promptsChanged) await this.#deps.prompts.savePrompts(wantPrompts as Record<string, unknown>);
     } catch (error) {
       return { error: messageOf(error) };
     }
-    const approved = approve ? await this.#approveLayer(scope, before, projectId) : true;
+    const approved = approve ? await this.#approveLayer(scope, before, state, written) : true;
     return { ...(approved ? {} : { approvalsFailed: true as const }), ...(checked.warnings.length ? { warnings: checked.warnings } : {}) };
   }
 

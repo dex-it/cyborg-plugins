@@ -16,6 +16,7 @@ declare module '@cyborg-harness/contracts' {
     'cyborg.tree-actions': { 1: TreeActions };
     'cyborg.launch-buttons': { 1: LaunchButtons };
     'cyborg.env': { 1: ManagedEnvironment };
+    'cyborg.prelaunch': { 1: ProjectPrelaunch };
   }
 }
 
@@ -413,15 +414,15 @@ export interface TreeActionItem {
 
 /** Чем кончился запуск своей записи. */
 export type TreeActionOutcome =
-  /** Текст агенту: доставляет `files` (в сессию дерева либо новой сессией с этим первым сообщением). */
-  | { readonly agent: { readonly text: string; readonly submit: boolean } }
+  /** Текст агенту: доставляет `files` (в сессию дерева либо новой сессией с этим первым сообщением); `note` - почему он вставлен без Enter, `files` показывает это человеку. */
+  | { readonly agent: { readonly text: string; readonly submit: boolean; readonly note?: string } }
   /** Команда запущена или человек отменил вопрос. */
   | { readonly done: true }
   | { readonly refuse: string };
 
 /**
  * `cyborg.tree-actions` 1, кратность one, поставщик `command-buttons`, потребитель `files`.
- * `reasons` и `run` объявляются с `guard` `fs.read` на `0.root`. Без поставщика у `files` остаётся встроенный набор.
+ * `reasons` и `run` объявляются с `guard` `fs.read` на `0.root`, `run` - ещё и `fs.write`: запущенная команда меняет файлы корня. Без поставщика у `files` остаётся встроенный набор.
  */
 export interface TreeActions {
   /** Набор в порядке меню: встроенные и свои; выключенных записей в нём нет. */
@@ -489,4 +490,17 @@ export interface ManagedEnvironment {
   /** Имена, значение которых для процесса стало другим, чем при запуске сессии с этой отметкой. */
   stale(stamp: EnvStampValue): Promise<string[]>;
   onChange(listener: () => void): Subscription;
+}
+
+// ---------- cyborg.prelaunch ----------
+
+/**
+ * `cyborg.prelaunch` 1, кратность one, поставщик `managed-env`: команда проекта перед запуском Claude в локальных сессиях (FR-21018 ai-cyborg).
+ * Команду отдают только там, где её подтвердил человек (проект, репозитории, текст, воркспейс); членов для самого подтверждения в контракте нет.
+ */
+export interface ProjectPrelaunch {
+  /** Команда есть, а места не подтверждали - вопрос человеку; «Отмена» - исключение, и запускать нельзя. */
+  ready(projectId: string): Promise<void>;
+  /** Команда для запуска в `cwd`; пусто - запуск без неё; место не подтверждено - исключение. */
+  command(projectId: string, cwd: string): Promise<string>;
 }

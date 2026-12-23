@@ -29,6 +29,8 @@ export interface TermFacade {
   focus(): void;
   /** Выделенный в терминале текст; пусто - выделения нет. */
   selection(): string;
+  /** Программа сама ведёт мышь (режимы мыши включены): тогда выделяет она, а не терминал. */
+  tracksMouse(): boolean;
   /** Подогнать число столбцов и строк под узел. */
   fit(): void;
   setFontSize(size: number): void;
