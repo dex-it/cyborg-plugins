@@ -7,8 +7,12 @@ import type { Mounted, World } from '../player/world.ts';
 
 async function open(w: World, status: Mounted): Promise<Mounted> {
   const button = await until('кнопка «Статус»', () => all(status.root, '#status-toggle').find((b) => !b.hidden));
-  click(button);
-  await until('окно карточки', () => w.kernel.window.modal?.view === 'status-card');
+  // Прежнее окно ядро уже закрыло, а плагин мог об этом ещё не узнать: такой клик он пропускает, поэтому клик повторяется.
+  await until('окно карточки', () => {
+    if (w.kernel.window.modal?.view === 'status-card') return true;
+    click(button);
+    return false;
+  });
   const card = w.mount('trackers', 'status-card', mountCard);
   try {
     await until('задача Jira в карточке', () => all(card.root, '.status-link').some((e) => textOf(e) === 'SMK-1') && !textOf(card.root).includes('Загрузка'));
