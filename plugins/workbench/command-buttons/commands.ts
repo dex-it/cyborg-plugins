@@ -381,8 +381,9 @@ function applyLayer(base: BarRow[], parsed: ParsedLayer, layer: FileLayer, issue
       own.push(e);
       continue;
     }
-    const builtin = base.some((b) => b.origin === 'builtin' && sameLabel(b.label, e.label));
-    issues.push({ place: 'bar', layer, label: e.label, field: 'label', message: builtin ? `«${e.label}»: подпись встроенной кнопки повторена, действует первая запись` : `«${e.label}»: подпись повторена в слое, действует первая запись` });
+    // Повтор встроенной называется её подписью, а не тем регистром, в каком её повторили.
+    const builtin = base.find((b) => b.origin === 'builtin' && sameLabel(b.label, e.label));
+    issues.push({ place: 'bar', layer, label: e.label, field: 'label', message: builtin ? `«${builtin.label}»: подпись встроенной кнопки повторена, действует первая запись` : `«${e.label}»: подпись повторена в слое, действует первая запись` });
   }
   return placeLayer(base, own, rowsMatch).flatMap(({ below, own: entry }) => {
     if (entry === undefined) return below ? [below] : [];
