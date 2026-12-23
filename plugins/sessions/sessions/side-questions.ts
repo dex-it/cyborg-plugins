@@ -17,6 +17,9 @@ export const SIDE_ALIVE_MS = 40_000;
 export const SIDE_ANSWER_MS = 180_000;
 const MAX_REDELIVERIES = 1;
 
+/** Номер вопроса от вида: вид знает его заранее, чтобы снять вопрос. */
+export const isSideId = (id: unknown): id is string => typeof id === 'string' && /^[\w-]{1,64}$/.test(id);
+
 interface Pending {
   caller: string;
   ask: SideAsk;
@@ -42,20 +45,37 @@ export class SideQuestions {
     this.answerMs = answerMs;
   }
 
-  /** Мод сессии на связи: ждёт вопроса или спрашивал недавно. */
+  /** Мод сессии на связи: ждёт вопроса, спрашивал недавно или занят форком. */
   ready(caller: string): boolean {
     const at = this.seen.get(caller);
-    return this.waiters.has(caller) || (at !== undefined && this.now() - at < SIDE_ALIVE_MS);
+    if (this.waiters.has(caller) || (at !== undefined && this.now() - at < SIDE_ALIVE_MS)) return true;
+    for (const p of this.pending.values()) if (p.caller === caller && p.delivered) return true;
+    return false;
   }
 
-  ask(caller: string, prompt: string): Promise<SideAnswer> {
+  ask(caller: string, prompt: string, id: string = crypto.randomUUID()): Promise<SideAnswer> {
+    if (this.pending.has(id)) return Promise.resolve({ ok: false, reason: 'bad-request' });
     if (!this.ready(caller)) return Promise.resolve({ ok: false, reason: 'no-mod' });
-    const ask: SideAsk = { id: crypto.randomUUID(), prompt };
+    const ask: SideAsk = { id, prompt };
     return new Promise((resolve) => {
       const timer = setTimeout(() => this.settle(ask.id, { ok: false, reason: 'timeout' }), this.answerMs);
       this.pending.set(ask.id, { caller, ask, delivered: false, redelivered: 0, resolve, timer });
       this.hand(caller, ask);
     });
+  }
+
+  /** Вид снял вопрос: из очереди он уходит сразу, форк мод прервёт по ответу alive. */
+  cancel(caller: string, id: string): boolean {
+    const p = this.pending.get(id);
+    if (!p || p.caller !== caller) return false;
+    this.settle(id, { ok: false, reason: 'cancelled' });
+    return true;
+  }
+
+  /** Мод во время форка: нужен ли ещё ответ на вопрос id. */
+  alive(caller: string, id: string): boolean {
+    this.seen.set(caller, this.now());
+    return this.pending.get(id)?.caller === caller;
   }
 
   /** Долгий опрос мода: вопрос, как только он есть, либо null по истечении ожидания. */

@@ -39,7 +39,10 @@ const tool: AgentTool = {
     const raw = isRecord(input) ? input.actions : undefined;
     if (name !== SUGGEST_TOOL || !Array.isArray(raw)) return Promise.resolve({ text: 'ожидается { "actions": [{ "label", "text", "submit"? }] }', isError: true });
     const actions = readSuggestions(raw);
-    return Promise.resolve({ text: actions.length > 0 ? `кнопок показано: ${String(actions.length)}` : 'кнопок нет: ни одна запись не прошла проверку', actions });
+    // Результат вызова виден в терминале под строкой инструмента: это «строка кнопок» ai-cyborg (D-44), только принятые подписи. Markdown там не рисуется,
+    // поэтому без разметки; управляющих символов в подписях нет (readSuggestions).
+    const line = `✦ Дальше: ${actions.map((a) => `«${a.label}»`).join(', ')}`;
+    return Promise.resolve({ text: actions.length > 0 ? line : 'кнопок нет: ни одна запись не прошла проверку', actions });
   },
 };
 

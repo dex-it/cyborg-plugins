@@ -91,7 +91,7 @@ describe('кнопки от модели: появление и снятие (FR
     const s = await session(r);
     await s.hooks({ hook_event_name: 'Stop', last_assistant_message: 'готово' });
     assert.deepEqual(s.suggests(), []);
-    assert.deepEqual(await call(s.mcp, [{ label: 'Тест', text: 'напиши тест', submit: true }]), { text: 'кнопок показано: 1', isError: false });
+    assert.deepEqual(await call(s.mcp, [{ label: 'Тест', text: 'напиши тест', submit: true }]), { text: '✦ Дальше: «Тест»', isError: false });
     await until(() => s.suggests().length === 1, 'кнопки ушли виду');
     assert.deepEqual(await actionsOf(s), { actions: [{ label: 'Тест', text: 'напиши тест', submit: true }], ready: false });
     await s.hooks(suggestHook, { hook_event_name: 'Stop', last_assistant_message: 'Готово.' });
