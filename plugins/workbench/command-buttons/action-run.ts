@@ -6,13 +6,14 @@ import type { ActionApprovals } from './action-approvals.ts';
 import type { ActionJobs } from './action-jobs.ts';
 import { findRecord, type ActionsView } from './action-layers.ts';
 import { shellTemplateIssues, shownCommand, toShellScript } from './action-shell.ts';
+import { PROJECT_ENTER_NOTE } from './commands.ts';
 import { agentRefusal, agentText, baseName, checkRowPath, placeholdersIn, resolveValues, sendsWithEnter, staticReason, treeValues, type ValueCtx, type ValuePorts } from './action-values.ts';
 import { applicable, type ActionPlace, type ActionRecord, type RowRef, type RunMode } from './actions.ts';
 import { LABEL_MAX } from './commands.ts';
 
 export type RunRequest = { place: ActionPlace; label: string; row?: RowRef; sessionId?: string; projectId?: string; remote?: boolean };
 export type RunOutcome =
-  | { agent: { text: string; submit: boolean } }
+  | { agent: { text: string; submit: boolean; note?: string } }
   | { started: 'terminal' }
   | { started: 'job'; id: number }
   | { cancelled: true }
@@ -225,7 +226,7 @@ export function createActionRunner(deps: RunnerDeps): { run(req: unknown): Promi
     // Значения взяты заново: ветка могла смениться после проверки выше.
     const refused = agentRefusal(rec, values.values);
     if (refused) return { refuse: refused };
-    return { agent: { text: agentText(rec, values.values), submit: sendsWithEnter(rec) } };
+    return { agent: { text: agentText(rec, values.values), submit: sendsWithEnter(rec), ...(rec.holdEnter && { note: PROJECT_ENTER_NOTE }) } };
   }
 
   return {

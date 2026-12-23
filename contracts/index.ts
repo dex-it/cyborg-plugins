@@ -547,8 +547,8 @@ export interface TreeActionItem {
 
 /** Чем кончился запуск своей записи. */
 export type TreeActionOutcome =
-  /** Текст агенту: доставляет `files` (в сессию дерева либо новой сессией с этим первым сообщением). */
-  | { readonly agent: { readonly text: string; readonly submit: boolean } }
+  /** Текст агенту: доставляет `files` (в сессию дерева либо новой сессией с этим первым сообщением); `note` - почему он вставлен без Enter, `files` показывает это человеку. */
+  | { readonly agent: { readonly text: string; readonly submit: boolean; readonly note?: string } }
   /** Команда запущена или человек отменил вопрос. */
   | { readonly done: true }
   | { readonly refuse: string };
