@@ -90,6 +90,12 @@
       ],
       "callers": "plugins"
     },
+    "remote-sessions.outcome": {
+      "args": [
+        "string"
+      ],
+      "callers": "plugins"
+    },
     "remote-sessions.fs": {
       "args": [
         "string",

@@ -41,7 +41,16 @@ describe('создание и запуск удалённой сессии на 
     // Клонирование идёт в фоне демона: клон с нужной веткой появляется следом за ответом.
     await until('клон на хосте на ветке feat/x', () => existsSync(path.join(info.cwd, '.git', 'HEAD')) && readFileSync(path.join(info.cwd, '.git', 'HEAD'), 'utf8').includes('feat/x'));
     assert.equal(statSync(r.cyborg('sessions', info.sid)).mode & 0o777, 0o700);
-    const meta = JSON.parse(readFileSync(r.cyborg('sessions', info.sid, 'meta.json'), 'utf8')) as Record<string, unknown>;
+    // Демон пишет meta.json не атомарно: читаем, когда файл записан целиком.
+    let meta: Record<string, unknown> = {};
+    await until('meta.json записан целиком', () => {
+      try {
+        meta = JSON.parse(readFileSync(r.cyborg('sessions', info.sid, 'meta.json'), 'utf8')) as Record<string, unknown>;
+        return true;
+      } catch {
+        return false;
+      }
+    });
     assert.equal(meta.branch, 'feat/x');
     assert.deepEqual(meta.limits, { maxPerHost: 4, taskMs: 4 * 3600_000, idleMs: 30 * 60_000 });
     // Токен Claude, токены gh и glab и токен сессии на диск хоста не пишутся (NFR-17001).

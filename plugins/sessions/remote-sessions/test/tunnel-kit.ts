@@ -3,7 +3,7 @@
 // `realize` запускает ту же программу с теми же аргументами и связывает её ввод и вывод с поддельным pty, как сделал бы node-pty.
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import type { FakePty } from '@cyborg-harness/testing';
 import { rig, until, type Rig } from './kit.ts';
 
@@ -108,6 +108,42 @@ export async function lead(r: Rig, cwd: string): Promise<{ proc: Proc; mcp: Mcp;
   });
   const peers = JSON.parse((await mcp.tool('list_sessions')).text) as { id: number; self?: boolean }[];
   return { proc, mcp, sessionId: opened.sessionId, number: peers.find((p) => p.self)?.id ?? 0 };
+}
+
+export interface Peer {
+  id: number;
+  self?: boolean;
+  host?: string;
+  link?: string;
+  parent?: number;
+  child?: boolean;
+  state: string;
+  cwd: string;
+}
+
+export const peersOf = async (mcp: Mcp): Promise<Peer[]> => JSON.parse((await mcp.tool('list_sessions')).text) as Peer[];
+
+/** Локальный руководитель порождает удалённого агента и подключается к его терминалу и MCP, как это делает окно и claude на хосте. */
+export async function spawnRemote(r: Rig, boss: Awaited<ReturnType<typeof lead>>, branch: string, extra: Record<string, unknown> = {}) {
+  assert.ok(r.repos);
+  const before = r.pty.procs.length;
+  const answer = await boss.mcp.tool('spawn_agent', { host: 'dev1', repo: r.repos.work.dir, branch, prompt: 'сделай задание X', ...extra });
+  assert.equal(answer.isError, false, answer.text);
+  const number = Number(/сессии (\d+) на dev1/.exec(answer.text)?.[1]);
+  assert.ok(number > 0, answer.text);
+  const proc = r.pty.procs[before] as Proc;
+  assert.equal(proc.file, 'ssh');
+  const term = realize(r, proc);
+  await until('claude на хосте получил задание', () => term.out.text.includes('сделай задание X'));
+  const sid = / attach (\S+) /.exec(proc.args.at(-1) ?? '')?.[1];
+  assert.ok(sid, 'сессия на хосте');
+  const events = r.cyborg('sessions', sid, 'events.jsonl');
+  // Хуки claude на хосте: подставной пишет SessionStart без номера разговора, поэтому тест дописывает его, как настоящий хук.
+  await until('вкладка агента узнала начало сессии по опросу хоста', async () => {
+    appendFileSync(events, `${JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid })}\n`);
+    return (await peersOf(boss.mcp)).find((p) => p.id === number)?.state === 'waiting';
+  });
+  return { number, proc, term, sid, mcp: remoteMcp(r, sid), events };
 }
 
 export const sessionsRig = (options: { hosts?: string[] } = {}): Promise<Rig> => rig({ repos: true, withSessions: true, ...options });

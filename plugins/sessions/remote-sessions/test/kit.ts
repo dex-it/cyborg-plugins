@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Agent, PluginContext, Provider, Remote } from '@cyborg-harness/contracts';
-import { memoryStore, startKernel, type FakePty, type InlinePlugin, type MemoryStore, type TestKernel } from '@cyborg-harness/testing';
+import { memoryStore, startKernel, type FakePty, type InlinePlugin, type MemoryStore, type StartKernelOptions, type TestKernel } from '@cyborg-harness/testing';
 import { fixtureRepo, toolbox, type FixtureRepo, type Toolbox } from '@cyborg-plugins/fixtures';
 import { ASSETS } from '../assets.generated.ts';
 import { bundleOf, type AgentdBundle } from '../install.ts';
@@ -59,6 +59,8 @@ export interface RigOptions {
   withSessions?: boolean;
   /** Сообщения главной части видам плагина `remote-sessions` (`ctx.views.channel(view).post`). */
   onView?: (view: string, message: unknown) => void;
+  /** Поверх среды ядра: например `notify`, чтобы увидеть уведомления. */
+  os?: StartKernelOptions['os'];
 }
 
 export interface Rig extends AsyncDisposable {
@@ -203,7 +205,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       onLog: (pluginId, message) => void (pluginId === 'remote-sessions' && logs.push(message)),
       ...(options.onView && { onViewMessage: (pluginId: string, view: string, message: unknown) => void (pluginId === 'remote-sessions' && options.onView?.(view, message)) }),
     },
-    os: { env: { PATH, HOME: process.env.HOME ?? sshHome, SHELL: path.join(box.bin, 'shell'), ...options.env } },
+    os: { env: { PATH, HOME: process.env.HOME ?? sshHome, SHELL: path.join(box.bin, 'shell'), ...options.env }, ...options.os },
   }).catch((error: unknown) => {
     cleanup();
     throw error;
