@@ -92,6 +92,8 @@ describe('remote:create: что уходит демону', () => {
     assert.equal(spawn.sid, SID_A);
     assert.equal(spawn.branch, 'feat/x');
     assert.equal(spawn.selected, 1);
+    assert.equal(spawn.token, 's'.repeat(64));
+    assert.equal(info.host, 'dev1');
     assert.equal('prompt' in spawn, false, 'задание из окна не принимается');
     assert.deepEqual(spawn.repos, [
       { local: '/r/a', url: 'git@gl.example.com:o/a.git', name: 'a' },
@@ -134,6 +136,76 @@ describe('remote:create: что уходит демону', () => {
     await assert.rejects(svc.createWithPrompt('p1', { host: 'dev1', repo: '/r/a', branch: 'b', prompt: 'p', model: 1 }), /model и effort - строки/);
   });
 
+  /** Служба с репозиториями `/loc/a` и `/loc/b` и адресами origin из таблицы; `log` - всё, что ушло демону. */
+  function located(urls: Record<string, string | null>, extra: Partial<ServiceDeps> = {}, tools = { gh: false, glab: false }) {
+    const log: Record<string, unknown>[] = [];
+    const dev1 = stubHost('dev1', () => ({ type: 'spawn', sid: SID_A, cwd: '/c', clones: [] }), log);
+    Object.assign(dev1, { tools });
+    const svc = service({ dev1 }, { project: async () => ({ repos: ['/loc/a', '/loc/b'], hosts: ['dev1'] }), originUrl: async (d) => urls[d] ?? null, gitAuth: async () => [], ...extra });
+    const create = () => svc.create('p1', { host: 'dev1', repo: '/loc/a', branch: 'feat/x' });
+    return { create, log, host: dev1 };
+  }
+  const spawned = (log: Record<string, unknown>[]) => log.find((m) => m.type === 'spawn') as { repos: { url: string }[]; auth: unknown };
+  const PLAIN = { '/loc/a': 'git@h:o/a.git', '/loc/b': 'git@h:o/b.git' };
+  const CLAUDE = `sk-ant-oat01-${'c'.repeat(30)}`;
+
+  it('учётные данные в адресе origin (https://пользователь:токен@хост/…) на хост не уходят: ни в spawn, ни в клон; вкладка называет это заметкой', async () => {
+    const r = located({ '/loc/a': 'https://oauth2:glpat-SECRET123@gitlab.example.com/o/a.git', '/loc/b': 'https://ghp_TOKENONLY@github.com/o/b.git' });
+    const info = await r.create();
+    assert.deepEqual(spawned(r.log).repos.map((x) => x.url), ['https://gitlab.example.com/o/a.git', 'https://github.com/o/b.git']);
+    const wire = JSON.stringify(r.log);
+    assert.ok(!wire.includes('SECRET123') && !wire.includes('TOKENONLY'), 'секрет из адреса ушёл по каналу');
+    assert.ok(info.notes?.some((n) => /\/loc\/a/.test(n) && /учётные данные/.test(n)), `нет заметки: ${JSON.stringify(info.notes)}`);
+    assert.ok(info.notes?.some((n) => /\/loc\/b/.test(n) && /учётные данные/.test(n)));
+  });
+
+  it('адрес origin без учётных данных уходит как есть: scp-форма, ssh:// с пользователем git, https без пользователя', async () => {
+    const r = located({ '/loc/a': 'ssh://git@h.example.com:2222/o/a.git', '/loc/b': 'https://h.example.com/o/b.git' });
+    const info = await r.create();
+    assert.deepEqual(spawned(r.log).repos.map((x) => x.url), ['ssh://git@h.example.com:2222/o/a.git', 'https://h.example.com/o/b.git']);
+    assert.ok(!info.notes?.some((n) => /учётные данные/.test(n)));
+  });
+
+  it('репозиторий без origin: отказ с путём, демону ничего не уходит', async () => {
+    const r = located({ '/loc/a': 'u', '/loc/b': null });
+    await assert.rejects(r.create(), /\/loc\/b нет origin/);
+    assert.equal(r.log.length, 0);
+  });
+
+  it('spawn несёт токены хостингов origin, хост рабочего репозитория и токен Claude; агент получает их окружением', async () => {
+    // Окружение агента на хосте проверяет companions/agentd/test/agentd.test.ts.
+    const asked: string[][] = [];
+    const r = located(PLAIN, { gitAuth: async (urls) => (asked.push(urls), [{ kind: 'gitlab', host: 'h', token: 'glpat-ONE' }]), claudeToken: async () => CLAUDE }, { gh: false, glab: true });
+    const info = await r.create();
+    assert.deepEqual(asked, [['git@h:o/a.git', 'git@h:o/b.git']]);
+    assert.deepEqual(spawned(r.log).auth, { git: [{ kind: 'gitlab', host: 'h', token: 'glpat-ONE' }], primary: 'h', claude: CLAUDE });
+    assert.deepEqual(info.notes, []);
+  });
+
+  it('хост без токена и сбой сбора не мешают запуску: заметка называет хост, клон идёт ключами хоста', async () => {
+    const r = located(PLAIN, { gitAuth: async () => Promise.reject(new Error('gh упал')) });
+    const info = await r.create();
+    assert.deepEqual(spawned(r.log).auth, { git: [], primary: 'h' });
+    assert.deepEqual(info.notes, ['для h нет токена gh или glab на этой машине: клон и push идут ключами хоста']);
+  });
+
+  it('claude на хосте без входа: без токена - отказ с подсказкой, с токеном - запуск', async () => {
+    const without = located(PLAIN);
+    Object.assign(without.host, { claudeLoggedIn: false });
+    await assert.rejects(without.create(), /не залогинен[\s\S]*«Вход Claude»/);
+    const withToken = located(PLAIN, { claudeToken: async () => CLAUDE });
+    Object.assign(withToken.host, { claudeLoggedIn: false });
+    const info = await withToken.create();
+    assert.equal(info.host, 'dev1');
+  });
+
+  it('prepare: сверх предела хоста - ошибка до передачи вкладки', async () => {
+    const dev1 = stubHost('dev1', () => ({ type: 'list', sessions: [item(SID_A), item(SID_B, { asleep: true })] }));
+    const svc = service({ dev1 });
+    await assert.rejects(svc.prepare('p1', 'dev1', { max_agents_per_host: 1 }), /предел 1/);
+    await svc.prepare('p1', 'dev1', {});
+  });
+
   it('отказ демона (предел сессий на хосте) доходит до человека текстом демона', async () => {
     const dev1 = stubHost('dev1', () => Promise.reject(new Error('на хосте уже 4 удалённых сессий (предел 4)')));
     await assert.rejects(service({ dev1 }).create('p1', { host: 'dev1', repo: '/r/a', branch: 'b' }), /предел 4/);
@@ -144,7 +216,7 @@ describe('remote:discover и history:remote', () => {
   const dev1 = stubHost('dev1', () => ({
     type: 'list',
     sessions: [
-      item(SID_A),
+      item(SID_A, { reported: true }),
       item(SID_B, { busy: true }),
       item(SID_C, { asleep: true, title: 'Разговор\x1b[31m' }),
       item('44444444-4444-4444-4444-444444444444', { exited: true }),
@@ -159,6 +231,9 @@ describe('remote:discover и history:remote', () => {
     assert.deepEqual(found.sessions.map((s) => s.resumeId), [SID_A]);
     assert.deepEqual(found.sessions[0]?.roots, [`/h/work/${SID_A}/a`, `/h/work/${SID_A}/b`]);
     assert.deepEqual(found.unreachable, [{ host: 'dev2', reason: 'хост требует пароль' }]);
+    assert.equal(found.sessions[0]?.reported, true, '«итог сдан» приходит с list');
+    const empty = stubHost('dev1', () => ({ type: 'list', sessions: [] }));
+    assert.deepEqual((await service({ dev1: empty }).discover('p1')).sessions, []);
     await assert.rejects(service({ dev1 }).discover('нет'), /проект не найден/);
   });
 
@@ -173,8 +248,18 @@ describe('remote:discover и history:remote', () => {
     const t0 = Date.now();
     const h = await service({ dev1, dev2: hung }, { historyTimeoutMs: 50 }).history('p1');
     assert.ok(Date.now() - t0 < 2000);
-    assert.equal(h.entries.length, 1);
+    assert.deepEqual(h.entries.map((e) => [e.host, e.id]), [['dev1', SID_C]]);
+    assert.deepEqual(h.unreachable.map((u) => u.host), ['dev2']);
     assert.match(h.unreachable[0]?.reason ?? '', /не ответил/);
+  });
+
+  it('«История»: хост, к которому не подключиться, назван и показан в интерфейсе оффлайн с причиной', async () => {
+    const failing = stubHost('dev1', () => ({ type: 'list', sessions: [] }));
+    Object.assign(failing, { ensure: () => Promise.reject(new Error('хост не принял ключ: Permission denied (publickey)')) });
+    const got = await service({ dev1: failing }, { project: async () => ({ repos: ['/r/a', '/r/b'], hosts: ['dev1'] }) }).history('p1');
+    assert.deepEqual(got.entries, []);
+    assert.equal(got.unreachable[0]?.host, 'dev1');
+    assert.match(got.unreachable[0]?.reason ?? '', /\S/);
   });
 });
 
@@ -198,6 +283,26 @@ describe('remote:wake, remote:remove-asleep, remote:purge, remote:disk, закр
     await assert.rejects(svc.wake('p1', 'dev1', SID_A), /спящая сессия не найдена/);
     await assert.rejects(svc.wake('p1', 'evil', SID_C), /хост не из списка проекта/);
     await assert.rejects(svc.wake('p1', 'dev1', 'не-uuid'), /Некорректное пробуждение/);
+  });
+
+  it('wake собирает доступы заново: токен, сменившийся во время сна, доходит до агента', async () => {
+    let token = 'glpat-ONE';
+    const log: Record<string, unknown>[] = [];
+    const dev1 = stubHost('dev1', (m) => (m.type === 'list' ? { type: 'list', sessions: [item(SID_C, { asleep: true })] } : { type: 'wake', sid: SID_C, cwd: '/h/c', clones: ['/h/c'], round: 2 }), log);
+    const svc = service({ dev1 }, { originUrl: async () => 'git@h:o/a.git', gitAuth: async () => [{ kind: 'gitlab', host: 'h', token }] });
+    token = 'glpat-TWO';
+    const woke = await svc.wake('p1', 'dev1', SID_C);
+    assert.equal((log.find((m) => m.type === 'wake') as { auth: { git: { token: string }[] } }).auth.git[0]?.token, 'glpat-TWO');
+    assert.deepEqual(woke.notes, ['на хосте нет glab: агент не откроет MR']);
+  });
+
+  it('удаление спящей: клоны убраны, грязный клон - текст отказа; запись снята, wake больше не находит; чужой хост - отказ', async () => {
+    // Снятие записи на настоящем демоне - session.test.ts.
+    const dev1 = stubHost('dev1', () => ({ type: 'close', removed: [], kept: [{ path: `/h/.cyborg/work/${SID_C}/a`, reason: 'изменения в рабочем дереве' }] }));
+    const svc = service({ dev1 });
+    assert.match(await svc.removeAsleep('p1', 'dev1', SID_C), /Уборка отказана - оставлены dev1:\S+\/work\/\S+\/a \(изменения в рабочем дереве\)/);
+    await assert.rejects(svc.wake('p1', 'other', SID_C), /хост не из списка проекта/);
+    await assert.rejects(svc.removeAsleep('p1', 'dev1', '../x'), /Некорректное/);
   });
 
   it('remove-asleep: close без keep; отказ уборки возвращается текстом, чистая уборка - пустой строкой', async () => {
@@ -251,6 +356,12 @@ describe('remote:wake, remote:remove-asleep, remote:purge, remote:disk, закр
     await assert.rejects(service({ dev1 }).disk('p1', 'evil'), /хост не из списка проекта/);
   });
 
+  it('disk: живая сессия приходит с состоянием и размером клонов', async () => {
+    const dev1 = stubHost('dev1', () => ({ type: 'disk', free: 5, total: 10, sessions: [{ sid: SID_A, state: 'live', bytes: 2048 * 1024, title: 'т', branch: 'b', dirs: ['/r/a'], lastActive: 3, dirty: [], measured: true }] }));
+    const disk = await service({ dev1 }).disk('p1', 'dev1');
+    assert.deepEqual(disk.sessions.map((s) => [s.state, s.bytes]), [['live', 2048 * 1024]]);
+  });
+
   it('close: по resumeId, keep булевый; текст итога называет клоны', async () => {
     const log: Record<string, unknown>[] = [];
     const dev1 = stubHost('dev1', () => ({ type: 'close', removed: ['/h/a'], kept: [] }), log);
@@ -278,6 +389,24 @@ describe('remote:fs и remote:search: только чтение и в грани
     assert.deepEqual(log[0], { type: 'fs', sid: SID_A, op: 'read', path: '/h/work/a/x.ts' });
     for (const [op, p] of [['write', '/h/a'], ['switch', '/h/a'], ['read', '../etc'], ['read', '/h/../etc'], ['read', 5]] as const) await assert.rejects(svc.fs(SID_A, op, p), /Некорректная|вне каталогов/, `${op} ${String(p)}`);
     assert.equal(log.length, 1);
+  });
+
+  it('fsOp: путь вне клонов, относительный, с «..», чужая и локальная вкладка, нет связи - отказ; путь в клоне доходит до демона', async () => {
+    // Границу клонов держит демон (session.test.ts): здесь то, что плагин отвергает сам.
+    const log: Record<string, unknown>[] = [];
+    const dev1 = stubHost('dev1', () => ({ type: 'fs', value: [] }), log);
+    const svc = service({ dev1 }, {}, onDev1());
+    const root = '/h/work/a';
+    for (const bad of ['work/a', `${root}/../x`, 5, undefined]) {
+      await assert.rejects(svc.fs(SID_A, 'list', bad), /Путь вне каталогов удалённой сессии/, String(bad));
+    }
+    // Номер локальной вкладки вместо resumeId.
+    await assert.rejects(svc.fs(5, 'list', root), /Некорректная файловая операция/);
+    assert.equal(log.length, 0, 'отвергнутые пути демону не уходят');
+    await svc.fs(SID_A, 'list', root);
+    assert.deepEqual(log, [{ type: 'fs', sid: SID_A, op: 'list', path: root }]);
+    Object.assign(dev1, { ensure: () => Promise.reject(new Error('нет связи с dev1')) });
+    await assert.rejects(svc.fs(SID_A, 'list', root), /нет связи/);
   });
 
   it('fs: ошибка демона (путь вне клонов) - отказ с её текстом', async () => {

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AgentEvent, PtyHandle } from '@cyborg-harness/contracts';
+import { hookSettings, translate } from '../../../agents/agent-claude-code/hooks.ts';
 import { ChildSessions } from '../child-sessions.ts';
 import { Delegation, OUTBOX_QUIET_MS } from '../delegation.ts';
 import { SUBMIT_DELAY_MS } from '../input.ts';
@@ -12,6 +13,7 @@ import { Registry, type Tab } from '../registry.ts';
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const A = '11111111-1111-1111-1111-111111111111';
 const B = '22222222-2222-2222-2222-222222222222';
+const C = '33333333-3333-3333-3333-333333333333';
 
 function rig(quietMs = 0) {
   const registry = new Registry(() => undefined);
@@ -52,7 +54,8 @@ test('состояние по событиям агента: starting до на�
   assert.equal(peerOf(r, 1, 1)?.state, 'starting');
   r.feed(tab, { type: 'session', resumeId: A });
   assert.equal(peerOf(r, 1, 1)?.state, 'waiting', 'SessionStart: CC загрузился и ждёт');
-  r.feed(tab, { type: 'prompt' });
+  // SessionStart после сжатия разговора посреди хода работу не прерывает.
+  r.feed(tab, { type: 'prompt' }, { type: 'session', resumeId: A });
   assert.equal(peerOf(r, 1, 1)?.state, 'working');
   r.feed(tab, { type: 'turnEnd', background: true, text: 'ещё работаю' });
   assert.equal(peerOf(r, 1, 1)?.state, 'working', 'Stop с фоновыми задачами ход не кончает');
@@ -62,10 +65,25 @@ test('состояние по событиям агента: starting до на�
   assert.equal(peerOf(r, 1, 1)?.state, 'waiting', 'то же «ждёт», объявленное после тишины, вопросом к человеку не становится');
   r.feed(tab, { type: 'prompt' }, { type: 'waiting', reason: 'Просит разрешение' });
   assert.deepEqual([peerOf(r, 1, 1)?.state, peerOf(r, 1, 1)?.reason], ['asking', 'Просит разрешение']);
+  r.feed(tab, ...translate({ hook_event_name: 'Notification', notification_type: 'idle_prompt' }, undefined));
+  assert.equal(peerOf(r, 1, 1)?.state, 'asking');
   r.feed(tab, { type: 'activity' });
   assert.deepEqual([peerOf(r, 1, 1)?.state, peerOf(r, 1, 1)?.reason], ['working', undefined], 'работа снимает причину');
   r.feed(tab, { type: 'cwd', cwd: '/b' });
   assert.equal(peerOf(r, 1, 1)?.cwd, '/b');
+  // Инструмент фонового субагента после конца хода сессию не «будит».
+  r.feed(tab, { type: 'turnEnd', background: false }, ...translate({ hook_event_name: 'PostToolUse', tool_name: 'Read', agent_id: 'bg' }, '/b'));
+  assert.equal(peerOf(r, 1, 1)?.state, 'waiting');
+});
+
+test('упавший инструмент - работа: после запроса разрешения сессия снова working, хук подписан на все инструменты', () => {
+  const r = rig();
+  const tab = r.open('s1', 'Claude Code 1');
+  r.feed(tab, ...translate({ hook_event_name: 'Notification', notification_type: 'permission_prompt' }, undefined));
+  assert.equal(peerOf(r, 1, 1)?.state, 'asking');
+  r.feed(tab, ...translate({ hook_event_name: 'PostToolUseFailure', tool_name: 'Bash' }, undefined));
+  assert.equal(peerOf(r, 1, 1)?.state, 'working');
+  assert.deepEqual(hookSettings().hooks.PostToolUseFailure, hookSettings().hooks.PostToolUse);
 });
 
 test('номера: из заголовка вкладки, занятый - следующий; peers - вкладки того же проекта, без вышедших', () => {
@@ -100,6 +118,9 @@ test('родитель и семья: дочерняя берёт семью р�
   const peers = r.delegation.peers(1) ?? [];
   assert.equal(peers.find((p) => p.id === 2)?.parent, 1);
   assert.equal('parent' in (peers.find((p) => p.id === 1) ?? {}), false);
+  const family = r.delegation.family();
+  assert.equal(family.find((f) => f.sessionId === 's2')?.parentNumber, 1);
+  assert.equal(family.find((f) => f.sessionId === 's1')?.parentNumber, undefined);
   assert.deepEqual([1, 2, 3, 4].map((n) => r.delegation.isChild(n)), [false, true, true, false]);
   // Родитель закрыт: подпись и семья остаются у дочерней.
   r.delegation.forget('s1');
@@ -111,8 +132,8 @@ test('перечень дочерних разговоров: первое со�
   const own = r.open('s1', 'Claude Code 1');
   const child = r.open('s2', 'Claude Code 2', ['/a'], r.delegation.lineageOf('s1'));
   r.feed(own, { type: 'session', resumeId: A });
-  r.feed(child, { type: 'session', resumeId: B }, { type: 'session', resumeId: B });
-  assert.deepEqual([...(await r.children.all())], [B]);
+  r.feed(child, { type: 'session', resumeId: B }, { type: 'session', resumeId: B }, { type: 'session', resumeId: C });
+  assert.deepEqual([...(await r.children.all())], [B, C]);
 });
 
 test('say: ждущей сессии - вставкой и Enter отдельной записью; запуск, вопрос и завершённая сессия - отказ', async () => {

@@ -37,6 +37,7 @@ const plugin: PluginModule = {
     const sessions: SessionsV13 = {
       ...bridge.decorate(createContract(ctx, registry, launcher, input, delegate.remoteOf)),
       adoptRemote: (sessionId, remote) => delegate.adoptRemote(sessionId, remote),
+      setBuiltin: (name, enabled) => delegate.setBuiltin(name, enabled),
     };
     ctx.contracts.provide('cyborg.sessions', CONTRACT_VERSION, sessions);
     registerCommands(ctx, registry, launcher, input, bridge.opened);

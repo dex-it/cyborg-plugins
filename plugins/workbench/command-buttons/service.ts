@@ -138,6 +138,8 @@ interface Current {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const norm = (value: unknown): string => canonicalJson(value ?? null) ?? 'null';
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** Файл слоя негоден: в ответе записи сказано и то, что она не выполнена. */
+const unwritten = (problem: string): string => `${problem}: исправьте его, кнопки записаны не были`;
 const joined = (issues: ButtonIssue[]): string => issues.map((i) => i.message).join('\n');
 const labelAt = (entries: readonly unknown[], label: string): number => entries.findIndex((e) => isRecord(e) && typeof e.label === 'string' && sameLabel(e.label, label));
 const ORIGIN = { builtin: 'builtin', global: 'all', workspace: 'workspace' } as const;
@@ -308,7 +310,7 @@ export class ButtonsService {
   /** Проверка и сжатие слоя до записи: отказ - issues, файлы не меняются. */
   #prepare(current: Current, layer: FileLayer, raw: unknown): { entries: unknown[] } | { error: string; issues?: ButtonIssue[] } {
     if (layer === 'workspace' && !current.project) return { error: NOT_OPEN };
-    if (layer === 'workspace' && current.project?.problem) return { error: current.project.problem };
+    if (layer === 'workspace' && current.project?.problem) return { error: unwritten(current.project.problem) };
     if (current.problem) return { error: current.problem };
     if (JSON.stringify(raw ?? null).length > MAX_COMMANDS_TEXT) return { error: 'Некорректный текст кнопок' };
     const checked = checkLayer(layer, raw, current.state.commands, this.#deps.mac);
@@ -600,7 +602,7 @@ export class ButtonsService {
     const loaded = await (this.#deps.actions as NonNullable<ButtonsDeps['actions']>).load(projectId);
     const { config, project } = loaded;
     if (layer === 'workspace' && project === null) return { error: NOT_OPEN };
-    if (layer === 'workspace' && project?.problem) return { error: project.problem };
+    if (layer === 'workspace' && project?.problem) return { error: unwritten(project.problem) };
     if (config.globalProblem) return { error: config.globalProblem };
     const own = layer === 'global' ? config.globalActionsProblem : config.workspaceActionsProblem;
     if (own) return { error: own };

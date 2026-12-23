@@ -33,6 +33,53 @@ describe('Кнопки: встроенные и общий слой', () => {
   });
 });
 
+describe('Кнопки: общий набор и набор воркспейса', () => {
+  const shared = [{ label: 'Мердж', text: 'смерджи {pr}', submit: true, hotkey: 'F3' }, { label: 'Фикс', text: 'исправь', submit: true, hotkey: 'F5' }];
+
+  it('общий набор ложится на встроенные: замена на месте, новые следом', () => {
+    const base = bar(shared).buttons;
+    assert.deepEqual(base.map((b) => b.label), ['Сливай', 'Сделай PR', 'Мердж', 'Приберись', 'Фикс']);
+    assert.equal(base[2]?.text, 'смерджи {pr}');
+  });
+
+  it('копия встроенной кнопки в файле воркспейса не заслоняет общую кнопку', () => {
+    const copies = bar().buttons.map((b) => ({ ...b }));
+    const { buttons } = resolveBar({ global: shared, workspace: copies }, true);
+    assert.equal(buttons.find((b) => b.label === 'Мердж')?.text, 'смерджи {pr}');
+    assert.equal(buttons.length, bar(shared).buttons.length);
+  });
+
+  it('запись слоя хранит только отличия от нижнего: правка общего набора доходит до воркспейса', async () => {
+    const saved: unknown[][] = [];
+    const buttons = new ButtonsService({
+      commands: { read: async () => ({ raw: shared }), saveCommands: async () => undefined },
+      prompts: { read: async () => ({ raw: undefined }), savePrompts: async () => undefined },
+      project: { read: async () => ({ id: 'p', name: 'P', commands: undefined }), save: async (_id, c) => void saved.push(c) },
+      mac: true,
+      announce: () => undefined,
+    });
+    const mine = { label: 'New', text: '/new', submit: true };
+    const effective = bar(shared).buttons;
+    assert.deepEqual(await buttons.saveText(JSON.stringify([...effective, mine]), 'workspace'), {});
+    assert.deepEqual(saved, [[mine]]);
+    saved.length = 0;
+    await buttons.saveText(JSON.stringify(effective.map((b) => (b.label === 'Фикс' ? { ...b, text: 'исправь всё' } : b))), 'workspace');
+    assert.deepEqual(saved, [[{ label: 'Фикс', text: 'исправь всё', submit: true }]]);
+  });
+});
+
+describe('Кнопки: замечания проверки', () => {
+  it('повтор подписи встроенной кнопки называется: вторая запись не попадает на полосу, молча терять её нельзя', () => {
+    const list = [{ label: 'Сливай', text: 'a' }, { label: 'сливай', text: 'b' }, { label: 'Своя', text: 'c' }];
+    const checked = check(list, true);
+    assert.equal(checked.ok, false);
+    assert.match(refusal(checked), /«Сливай»: подпись встроенной кнопки повторена/);
+    const merged = bar(list);
+    assert.equal(merged.buttons.find((b) => b.label === 'Сливай')?.text, 'a');
+    assert.equal(merged.problems.length, 1);
+  });
+});
+
 describe('Кнопки: проверка слоя перед записью', () => {
   it('корректный массив проходит и возвращается как есть', () => {
     const raw = [{ label: 'A', text: 'a', submit: true, hotkey: 'Alt+A' }];
@@ -118,6 +165,16 @@ describe('Кнопки: запись текстом одного слоя', () =
     assert.deepEqual(saved, []);
   });
 
+  it('не JSON, не массив и любая замеченная проблема - отказ с причиной', async () => {
+    const { buttons } = service();
+    const why = async (text: string): Promise<string> => (await buttons.saveText(text, 'global')).error ?? '';
+    assert.match(await why('[{'), /^Не JSON/);
+    assert.match(await why('{"a":1}'), /Нужен массив/);
+    assert.match(await why('[{"label":"A"}]'), /«A»: запись без text правит кнопку нижнего слоя, а кнопки «A» ниже нет/);
+    assert.match(await why('[{"label":"A","text":"a","submt":true}]'), /неизвестное поле submt/);
+    assert.match(await why('[{"label":"A","text":"a","hotkey":"Alt+S"},{"label":"B","text":"b","hotkey":"Alt+S"}]'), /уже у кнопки «A»/);
+  });
+
   it('отказ записи хранилища - в ответе, без исключения', async () => {
     assert.deepEqual(await service('диск полон').buttons.saveText('[]', 'global'), { error: 'диск полон' });
   });
@@ -129,7 +186,7 @@ describe('Промпты кнопок: запись из окна', () => {
   it('проверка повторяется при записи, негодное не пишется, ошибка записи - в ответе', async () => {
     const ok = service();
     assert.deepEqual(await ok.buttons.save(save({ 'mr.ci': { text: 'ок' } })), {});
-    assert.ok(ok.saved.some((v) => JSON.stringify(v) === JSON.stringify({ 'mr.ci': { text: 'ок' } })));
+    assert.deepEqual(ok.saved, [[], { 'mr.ci': { text: 'ок' } }]);
 
     const bad = service();
     for (const prompts of [5, [], { 'mr.ci': { text: 'x'.repeat(MAX_PROMPTS_TEXT + 1) } }]) {

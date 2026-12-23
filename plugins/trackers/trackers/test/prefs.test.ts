@@ -37,6 +37,7 @@ describe('FR-10002 настройки видов: память вида и readC
   it('хранилище недоступно: чтение даёт значение по умолчанию, запись не бросает и держит значение до закрытия окна', async () => {
     const { ctx } = stateOf(undefined, true);
     const prefs = statePrefs(ctx);
+    assert.equal(prefs.read('cyborg.mrs.filter'), null);
     assert.equal(readChoice(prefs, 'cyborg.mrs.filter', ['all', 'mine'] as const, 'all'), 'all');
     assert.doesNotThrow(() => prefs.write('cyborg.mrs.filter', 'mine'));
     await new Promise((r) => setImmediate(r));

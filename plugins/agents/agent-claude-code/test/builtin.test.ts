@@ -4,12 +4,15 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import type { Remote } from '@cyborg-harness/contracts';
+import type { AgentExtended } from '@cyborg-plugins/contracts';
 import { ASSETS } from '../assets.generated.ts';
 import { hooksOf, LIMITS_MOD, type BuiltinPlugin } from '../builtin.ts';
 import { rig, type Rig } from './kit.ts';
 
 const file = (r: Rig) => path.join(r.data, 'builtin-plugins.json');
-const set = (r: Rig, name: unknown, enabled: unknown) => r.consumer.commands.run('agent-claude-code.builtins.set', name, enabled) as Promise<BuiltinPlugin[]>;
+/** Переключатель - член контракта; негодные типы аргументов доходят до поставщика как есть. */
+const set = (r: Rig, name: unknown, enabled: unknown) => (r.agent as Remote<AgentExtended>).setBuiltin!(name as string, enabled as boolean) as Promise<BuiltinPlugin[]>;
 let launched = 0;
 async function modDirs(r: Rig): Promise<string[]> {
   const spec = await r.agent.launch({ sessionId: `m${String(++launched)}`, cwd: r.cwd });

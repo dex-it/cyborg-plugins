@@ -2,7 +2,7 @@
 // ввод и вывод идут через него; сессия на хосте живёт под демоном и переживает обрыв (новый `launch` с тем же `resumeId` подхватывает её).
 // События (`watch`) читаются опросом файла хуков на хосте: потокового процесса у плагина нет (cyborg-harness#260).
 import type { AgentEvent, HistoryEntry, LaunchRequest, LaunchSpec, Subscription } from '@cyborg-harness/contracts';
-import type { AgentWithDelete } from '@cyborg-plugins/contracts';
+import type { AgentExtended } from '@cyborg-plugins/contracts';
 import type { ProjectView } from './args.ts';
 import { remoteGate, STOP_QUIET_MS, translate, waitAfterStop, wholeLines, type HookEvent, type RemoteGate } from './events.ts';
 import type { AgentdBundle } from './install.ts';
@@ -145,7 +145,7 @@ const SUN_PATH_MAX = 107;
 
 const randomHex = (bytes: number): string => [...crypto.getRandomValues(new Uint8Array(bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
-export function makeAgent(deps: AgentDeps): AgentWithDelete {
+export function makeAgent(deps: AgentDeps): AgentExtended {
   const tracked = new Map<string, Tracked>();
   const poll = deps.pollMs ?? POLL_MS;
   const inputQuiet = deps.quietMs ?? INPUT_QUIET_MS;

@@ -189,6 +189,15 @@ describe('FR-2016 validateMrListArgs', () => {
       assert.equal(validateMrListArgs('p', 'all', [bad], false), null);
     }
   });
+
+  it('намерение ci: промпт про упавший пайплайн с адресом MR; прочие намерения прежние', () => {
+    const ref = { kind: 'github' as const, host: 'github.com', path: 'o/a', number: 7 };
+    assert.equal(mrPrompt(ref, 'ci'), 'Пайплайн MR https://github.com/o/a/pull/7 упал: найди причину в логах упавших заданий, переключись на ветку MR и исправь её.');
+    const start = validateMrStart({ mr: ref, intent: 'ci' });
+    assert.equal(start && mrPrompt(start.mr, start.intent), mrPrompt(ref, 'ci'));
+    assert.equal(validateMrStart({ mr: ref, intent: 'deploy' }), null);
+    assert.match(mrPrompt(ref, 'review'), /^\/dex-auto:auto review /);
+  });
 });
 
 describe('FR-2011 validateMrStart (validateSessionStart ai-cyborg, ветка MR)', () => {

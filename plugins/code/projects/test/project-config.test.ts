@@ -255,6 +255,14 @@ describe('файл проекта .cyborg/project.json: общие поля', ()
     assert.equal((await json(w.a)).version, 1);
   });
 
+  it('атомарно: временного файла не остаётся', async () => {
+    await using w = await world();
+    await w.save([record('p', [w.a], 'Первое')]);
+    await w.save([record('p', [w.a], 'Второе')]);
+    assert.equal((await json(w.a)).name, 'Второе');
+    assert.deepEqual(await readdir(path.join(w.a, '.cyborg')), ['project.json']);
+  });
+
   it('удаление соседа не возвращает в файл проекта устаревшее имя из записи', async () => {
     await using w = await world((a, b) => ({ projects: [record('p', [a], 'Из записи'), record('q', [b])], before: () => seedFile(a, '{"version": 1, "name": "Из файла"}') }));
     await utimes(projectFileOf(w.a), new Date(1000), new Date(1000));

@@ -366,3 +366,87 @@ describe('FR-1021: normalizeColor', () => {
     for (const bad of ['red', '', null, 'zzzzzz', 7, '#12345', undefined]) assert.equal(normalizeColor(bad), null);
   });
 });
+describe('TrackersService: проверка входа и выборка списка (listTasks)', () => {
+  const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const statusOf = (user: string) => `git.corp\n  ✓ Logged in to git.corp as ${user} (/x)\n`;
+  const make = (glabAuth: () => Promise<CliResult> | CliResult, ghUser: () => Promise<CliResult> | CliResult = () => ok('me\n')) => {
+    const calls: Call[] = [];
+    const svc = new TrackersService({
+      run: async (cmd, args) => {
+        calls.push({ cmd, args });
+        if (cmd === 'glab' && args[0] === 'auth') return glabAuth();
+        if (cmd === 'gh' && args.includes('user')) return ghUser();
+        return ok('[]');
+      },
+      remotes: async () => ['git@github.com:o/a.git', 'git@git.corp:g/p.git'],
+      projects: () => ({ projects: [{ ...project, trackers: BOTH }] }),
+    });
+    const isAuth = (c: Call) => (c.cmd === 'glab' && c.args[0] === 'auth') || (c.cmd === 'gh' && c.args.includes('user'));
+    return { svc, listCalls: () => calls.filter((c) => !isAuth(c)) };
+  };
+
+  it('«Обновить» с прежним результатом: список стартует до завершения новой auth status; результат не изменился - выборка одна', async () => {
+    let n = 0;
+    let release!: (r: CliResult) => void;
+    const { svc, listCalls } = make(() => (++n === 1 ? ok('', statusOf('mmx')) : new Promise<CliResult>((r) => (release = r))));
+    await listTasks(svc, 'p1', true, []);
+    const before = listCalls().length;
+    const p = listTasks(svc, 'p1', true, [], true);
+    await tick();
+    assert.ok(listCalls().length > before, 'список не стартовал до новой проверки');
+    release(ok('', statusOf('mmx')));
+    await p;
+    assert.equal(listCalls().length - before, before);
+  });
+
+  it('новая проверка изменила пользователя GitLab: выборка перестроена по ней', async () => {
+    let n = 0;
+    const { svc, listCalls } = make(() => ok('', statusOf(++n === 1 ? 'old' : 'new')));
+    await listTasks(svc, 'p1', true, []);
+    await listTasks(svc, 'p1', true, [], true);
+    const assignees = listCalls().map((c) => c.args.at(-1) ?? '').filter((u) => u.includes('assignee_username'));
+    assert.deepEqual(assignees.map((u) => /assignee_username=(\w+)/.exec(u)?.[1]), ['old', 'old', 'new']);
+  });
+
+  it('новая проверка изменила логин gh: выборка перестроена по нему', async () => {
+    let n = 0;
+    const { svc, listCalls } = make(() => ok('', statusOf('mmx')), () => ok(++n === 1 ? 'a\n' : 'b\n'));
+    await listTasks(svc, 'p1', true, []);
+    await listTasks(svc, 'p1', true, [], true);
+    const assignees = listCalls().map((c) => c.args.at(-1) ?? '').filter((u) => u.includes('repos/o/a/issues')).map((u) => /assignee=(\w+)/.exec(u)?.[1]);
+    assert.deepEqual(assignees, ['a', 'a', 'b']);
+  });
+
+  it('«Обновить»: у хоста без входа меняется только текст ошибки - выборка не перестраивается', async () => {
+    const down = (what: string) => `gitlab.com\n  x gitlab.com: api call failed: ${what}\n`;
+    let n = 0;
+    const { svc, listCalls } = make(() => ok('', statusOf('mmx') + down(++n === 1 ? 'dial tcp: i/o timeout' : 'dial tcp: no route')));
+    await listTasks(svc, 'p1', true, []);
+    const once = listCalls().length;
+    await listTasks(svc, 'p1', true, [], true);
+    assert.equal(listCalls().length, once * 2);
+  });
+
+  it('«Обновить»: хост без входа сменил состояние с ошибки на «не вошёл» - выборка перестроена', async () => {
+    let n = 0;
+    const { svc, listCalls } = make(() => ok('', statusOf('mmx') + (++n === 1 ? 'gitlab.com\n  x gitlab.com: api call failed: dial tcp: i/o timeout\n' : 'gitlab.com\n  x No token provided\n')));
+    await listTasks(svc, 'p1', true, []);
+    const once = listCalls().length;
+    await listTasks(svc, 'p1', true, [], true);
+    assert.equal(listCalls().length, once * 3);
+  });
+
+  it('сохранение проектов, изменившее источники: следующая выборка идёт по прежнему результату параллельно с новой проверкой', async () => {
+    let n = 0;
+    let release!: (r: CliResult) => void;
+    const { svc, listCalls } = make(() => (++n === 1 ? ok('', statusOf('mmx')) : new Promise<CliResult>((r) => (release = r))));
+    await listTasks(svc, 'p1', false, []);
+    const before = listCalls().length;
+    svc.resetAuth();
+    const p = listTasks(svc, 'p1', false, []);
+    await tick();
+    assert.ok(listCalls().length > before);
+    release(ok('', statusOf('mmx')));
+    await p;
+  });
+});

@@ -5,6 +5,7 @@
   "engines": {
     "cyborg": "^1"
   },
+  "consumes": { "cyborg.agent": "^1" },
   "optional": {
     "cyborg.projects": "^1",
     "cyborg.sessions": "^1",
