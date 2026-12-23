@@ -154,6 +154,10 @@ async function readOutcome(sid: string, pushes: Omit<Msg, 'sid'>[]): Promise<{ o
   return { outcomes, sent };
 }
 
+/** Итог записан на хосте и claude вышел: демон выставляет `exited` чуть позже записи итога (после уборки и чтения вывода). */
+const ghosted = (r: Rig, sid: string): Promise<void> =>
+  until('итог записан на хосте, сессия вышла', async () => metaOf(r, sid)?.ended !== undefined && (await hostList(r)).some((s) => s.sid === sid && s.exited === true));
+
 /** Первый запуск Cyborg создал сессии и закрылся, оставив «хост»; второй - новое окно на нём. */
 async function restart<T>(clock: Clock | undefined, before: (r: SeenRig) => Promise<T>, away: (r: SeenRig, made: T) => Promise<void>) {
   const first = await seenRig({ keepHost: true, ...(clock && { clock }) });
@@ -222,7 +226,7 @@ describe('подхват: итог сессии, завершившейся бе
     using world = await restart(clock, (r) => createTask(r, 'ghost-1'), async (r, sid) => {
       dirtyClone(r, sid);
       clock.forward(120_000);
-      await until('итог записан на хосте', () => metaOf(r, sid)?.ended !== undefined);
+      await ghosted(r, sid);
     });
     await using second = await world.open({ autopickup: true });
     await until('уведомление об итоге', () => second.notes.length > 0);
@@ -243,7 +247,7 @@ describe('подхват: итог сессии, завершившейся бе
       async (r) => ({ alive: await create(r, 'ghost-2'), ghost: await createTask(r, 'ghost-3') }),
       async (r, made) => {
         clock.forward(120_000);
-        await until('итог призрака записан', () => metaOf(r, made.ghost)?.ended !== undefined);
+        await ghosted(r, made.ghost);
       },
     );
     await using second = await world.open({ autopickup: true });
@@ -436,6 +440,8 @@ describe('close_agent и уборка', () => {
     release();
     await until('поздний отказ у вызвавшей', () => /Уборка отказана - оставлены dev1:\S+\/work\/\S+ \(изменения в рабочем дереве\)/.test(written(boss.proc)));
     await until('вкладка закрыта', async () => !(await isOpen(r, agent.tab)));
+    // Окно показывается само по себе: закрытая вкладка его ещё не гарантирует.
+    await until('окно об отказе уборки', () => r.dialogs.some((d) => /Уборка отказана/.test(d)));
     assert.equal(r.dialogs.filter((d) => /Уборка отказана/.test(d)).length, 1);
   });
 
