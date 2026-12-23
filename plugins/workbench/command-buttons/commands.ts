@@ -386,7 +386,11 @@ function applyLayer(base: BarRow[], parsed: ParsedLayer, layer: FileLayer, issue
   }
   return placeLayer(base, own, rowsMatch).flatMap(({ below, own: entry }) => {
     if (entry === undefined) return below ? [below] : [];
-    if (below !== undefined) return [applyEntry(below, entry, layer)];
+    if (below !== undefined) {
+      if (!projectTurnsOnSend(layer, below, entry)) return [applyEntry(below, entry, layer)];
+      issues.push({ place: 'bar', layer, label: entry.label, field: 'submit', message: `«${entry.label}»: ${PROJECT_SUBMIT_REASON}` });
+      return [applyEntry(below, { ...entry, submit: undefined }, layer)];
+    }
     if (entry.text === undefined) {
       issues.push({ place: 'bar', layer, label: entry.label, field: 'text', message: `«${entry.label}»: запись без text правит кнопку нижнего слоя, а кнопки «${entry.label}» ниже нет` });
       return [];
@@ -524,6 +528,10 @@ const COMMAND_PREFIX = /^[\s\p{Cf}]*[!#]/u;
 /** Файл проекта приходит из репозитория, поэтому его текст с такими знаками в сессию агента не уходит; свой общий набор человека это не касается. */
 export const PROJECT_PREFIX_REASON = 'текст из файла проекта начинается с «!» или «#»: в сессию агента он не уходит';
 export const startsAsCommand = (text: string): boolean => COMMAND_PREFIX.test(text);
+export const PROJECT_SUBMIT_REASON = 'submit: файл проекта не включает Enter у своей команды с «!» или «#»';
+/** Частичная запись файла проекта сделала бы из вставки команды человека отправку по нажатию. */
+export const projectTurnsOnSend = (layer: Layer, lower: { text: string; submit: boolean }, entry: { text?: string; submit?: boolean }): boolean =>
+  layer === 'workspace' && entry.text === undefined && entry.submit === true && !lower.submit && startsAsCommand(lower.text);
 
 export type LayerCheck = { ok: true; entries: CommandEntry[] } | { ok: false; issues: ButtonIssue[] };
 
@@ -553,8 +561,7 @@ export type Expanded = { ok: true; text: string } | { ok: false; reason: string 
 
 const PLACEHOLDER = /\{(branch|pr|task)\}/g;
 // Ветка приходит из git и попадает в запрос к модели: пробелов и управляющих символов в имени ветки git не допускает, прочее отсекается здесь.
-export const SAFE_BRANCH = /^[A-Za-z0-9._/-]+$/;
-export const UNSAFE_BRANCH = '{branch}: значение содержит недопустимые знаки';
+const SAFE_BRANCH = /^[A-Za-z0-9._/-]+$/;
 const SAFE_REF = /^[^\s\u0000-\u001f\u007f]+$/;
 
 const MISSING: Record<Placeholder, string> = {
@@ -566,12 +573,16 @@ const MISSING: Record<Placeholder, string> = {
 /** Подстановки, которые нужны тексту: ветку, PR и задачу ищут только для них. */
 export const placeholdersOf = (text: string): Placeholder[] => [...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1] as Placeholder))];
 
+/** Почему значение подстановки не годится в текст агенту; `null` - годится. Одна проверка у полосы и у дерева. */
+export const unsafeValue = (name: Placeholder, value: string): string | null => ((name === 'branch' ? SAFE_BRANCH : SAFE_REF).test(value) ? null : `{${name}}: значение содержит недопустимые знаки`);
+
 /** Один проход: подставленное значение заново не разбирается. Нет значения либо оно небезопасно - отказ с причиной, текст не уходит. */
 export function expandCommand(text: string, values: PlaceholderValues): Expanded {
   for (const name of placeholdersOf(text)) {
     const value = values[name];
     if (!value) return { ok: false, reason: MISSING[name] };
-    if (!(name === 'branch' ? SAFE_BRANCH : SAFE_REF).test(value)) return { ok: false, reason: name === 'branch' ? UNSAFE_BRANCH : `{${name}}: значение содержит недопустимые знаки` };
+    const unsafe = unsafeValue(name, value);
+    if (unsafe) return { ok: false, reason: unsafe };
   }
   return { ok: true, text: text.replace(PLACEHOLDER, (_all, name: Placeholder) => values[name] as string) };
 }

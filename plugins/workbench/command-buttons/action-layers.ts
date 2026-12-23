@@ -29,6 +29,8 @@ import {
   parseLayer,
   placeLayer,
   PROJECT_PREFIX_REASON,
+  PROJECT_SUBMIT_REASON,
+  projectTurnsOnSend,
   sameLabel,
   startsAsCommand,
   TEXT_MAX,
@@ -353,7 +355,8 @@ function applyEntry(row: Row, e: ActionEntry, layer: FileLayer, issues: ButtonIs
         delete out.from.mode;
       }
     } else {
-      if (e.submit !== undefined) set('submit', e.submit);
+      if (projectTurnsOnSend(layer, row, e)) bad('submit', PROJECT_SUBMIT_REASON);
+      else if (e.submit !== undefined) set('submit', e.submit);
       if (e.mode !== undefined) {
         if (row.kind === 'console') set('mode', e.mode);
         else bad('mode', 'mode: поле не применимо');

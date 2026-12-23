@@ -10,7 +10,7 @@ import type { FileLayer } from '../commands.ts';
 import { ButtonsService } from '../service.ts';
 import { layerRig } from './layer-rig.ts';
 import { nodeFs } from './node-fs.ts';
-import { actionCtx, approvalTexts, buttonsView, GROUP_TITLES, setActionFields, type ButtonRow, type ButtonsState } from '../buttons.ts';
+import { actionCtx, addAction, approvalTexts, buttonsView, GROUP_TITLES, keptTexts, setActionFields, type ButtonRow, type ButtonsState } from '../buttons.ts';
 import {
   actionFormFields,
   actionMarks,
@@ -136,7 +136,7 @@ describe('окно «Кнопки»: одобрение консольных к�
     assert.deepEqual([...source.matchAll(/api\.(\w*[Aa]pprov\w*)/g)].map((m) => m[1]), ['actionsApproved', 'actionsApproved']);
   });
 
-  it('цель п.7.24: число неодобренных перед «Сохранить» считает выключенные и частичные над общими («из: общая»), но не записи только общего слоя', async () => {
+  it('защита, цель п.7.24: число неодобренных перед «Сохранить» считает новые команды слоя, в том числе выключенные, но не частичные над общими («из: общая») и не лежавшие в файле', async () => {
     const r = await rig();
     r.writeOwn('global', [LINT, { place: 'bar', label: 'Сборка', kind: 'console', mode: 'background', text: 'npm run build' }, { place: 'bar', label: 'Деплой', kind: 'console', mode: 'terminal', text: 'make deploy' }]);
     r.writeOwn('workspace', [
@@ -146,9 +146,20 @@ describe('окно «Кнопки»: одобрение консольных к�
     ]);
     const o = await r.open();
     assert.equal(rowOf(o.rows, 'tree', 'Линт').from.text, 'global');
-    assert.deepEqual(unapprovedToSave(o.state, 'workspace', o.approved).sort(), ['eslint {path}', 'npm run build', 'npm test'].sort());
-    assert.equal(unapprovedToSave(o.state, 'workspace', new Map([['npm test', true]])).length, 2);
-    assert.equal(approveCountText(unapprovedToSave(o.state, 'workspace', o.approved).length), 'Сохранение одобрит неодобренных команд: 3');
+    const kept = keptTexts(o.state, 'workspace');
+    assert.deepEqual(unapprovedToSave(o.state, 'workspace', o.approved, kept), []);
+    const added = addAction(actionCtx(o.state, 'workspace'), { place: 'tree', label: 'Новая', kind: 'console', mode: 'background', text: 'make new', disabled: true });
+    assert.ok(added.ok);
+    // И новая частичная запись над общей командой: выключение заводит её в черновике.
+    const files = writeActionEntries(o.state, 'workspace', [...added.entries, { place: 'bar', label: 'Деплой', disabled: true }]);
+    assert.ok(!('error' in files));
+    const state = { ...o.state, commands: { ...o.state.commands, workspace: files.commands }, actions: { global: o.state.actions?.global, workspace: files.actions } };
+    assert.ok(approvalTexts(state, 'workspace').includes('make deploy'));
+    assert.deepEqual(unapprovedToSave(state, 'workspace', o.approved, kept), ['make new']);
+    assert.equal(unapprovedToSave(state, 'workspace', new Map([['make new', true]]), kept).length, 0);
+    assert.deepEqual(await r.service.save(saveRequest(state, 'workspace', o.base)), {});
+    assert.equal(await r.approvals.has('make new'), true);
+    for (const text of ['eslint {path}', 'npm run build', 'npm test', 'make deploy']) assert.equal(await r.approvals.has(text), false, text);
   });
 
   it('цель п.7.15: «Сохранить» прошло, а одобрение не записалось - сообщение в окне, окно не закрывается, пометка «не одобрена» остаётся', async () => {

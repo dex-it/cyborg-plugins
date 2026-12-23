@@ -16,6 +16,7 @@ import {
   approvalTexts,
   buttonsView,
   CONSOLE_NO_MODE,
+  keptTexts,
   renameAction,
   resetActionField,
   setActionDisabled,
@@ -616,8 +617,8 @@ export class ButtonsService {
 
   /**
    * «Сохранить» одобряет действующие шаблоны консольных записей сохранённого слоя (FR-22017), но только те, которых до сохранения не было:
-   * лежавшее в файле (из репозитория, от сессии, правленное снаружи) человек не менял. Берётся то, что записано из показанного окном,
-   * а не перечитанное с диска. Сбой записи одобрений - false.
+   * лежавшее в файле (из репозитория, от сессии, правленное снаружи) и унаследованное из нижнего слоя человек не менял. Берётся то, что
+   * записано из показанного окном, а не перечитанное с диска. Сбой записи одобрений - false.
    */
   async #approveLayer(layer: FileLayer, before: ReadonlySet<string>, state: ButtonsState, written: ReturnType<typeof splitLayer>): Promise<boolean> {
     if (!this.#deps.approvals) return true;
@@ -647,7 +648,7 @@ export class ButtonsService {
     const { config } = loaded;
     const projectId = loaded.project?.id;
     if (scope === 'workspace' && baseProject !== undefined && baseProject !== projectId) return { error: OTHER_PROJECT };
-    const before = new Set(approvalTexts(state, scope));
+    const before = keptTexts(state, scope);
     if (base !== null && 'commands' in base && norm(config[scope]) !== norm(base.commands)) return { error: CHANGED };
     const wantPrompts = prompts !== undefined ? compactPrompts(prompts) : undefined;
     const current = await this.#deps.prompts.read();
