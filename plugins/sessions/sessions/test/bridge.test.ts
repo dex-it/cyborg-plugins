@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { appendFile } from 'node:fs/promises';
 // Главная часть для видов: `sessions.tabs`, закрытие вкладки, команды путей, ссылок и буфера обмена, история проекта, толчки каналом, заголовок окна.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -71,8 +73,10 @@ test('sessions.tabs: подсказка вкладки получает перв
   // название разговора и постановка - из журнала агента, как у продолженной сессии
   const id = '11111111-1111-1111-1111-111111111111';
   await writeJournal(r, r.repoA, id, 'постановка из журнала');
+  await appendFile(path.join(r.journalDir(r.repoA), `${id}.jsonl`), JSON.stringify({ type: 'ai-title', aiTitle: 'Дерево файлов' }) + '\n');
   await r.hook(proc, { hook_event_name: 'SessionStart', session_id: id });
   await until(async () => (await context())?.first === 'постановка из журнала', 'постановка из журнала');
+  assert.deepEqual(await context(), { title: 'Дерево файлов', first: 'постановка из журнала', last: 'и линт' });
   const onDisk = JSON.stringify(r.kernel.documents);
   assert.ok(!onDisk.includes('и линт') && !onDisk.includes('постановка из журнала'), 'запросы в документ вкладки не попали');
 });

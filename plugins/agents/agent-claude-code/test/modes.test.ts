@@ -1,20 +1,26 @@
 // Режимы файлов сессии (ai-cyborg: src/main/events-store.ts, sessions.test.ts): события и конфиг MCP - только владельцу.
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import { rig } from './kit.ts';
 
 const mode = (file: string): number => statSync(file).mode & 0o777;
 const posix = process.platform !== 'win32';
 
 describe('режимы файлов сессии', { skip: !posix && 'режимов POSIX нет' }, () => {
-  it('новый каталог событий - 0700, новый файл событий - 0600, дозапись хуком режим не расширяет', async () => {
+  // Как в ai-cyborg: при umask 000 закрытые права дают только явные режимы.
+  let umask = 0;
+  before(() => void (umask = process.umask(0)));
+  after(() => void process.umask(umask));
+
+  it('новый каталог и файл событий закрыты при umask 000, права держатся после >>', async () => {
     await using t = await rig();
     assert.equal(mode(path.join(t.data, 'sessions')), 0o700);
     const spec = await t.agent.launch({ sessionId: 's2', cwd: t.cwd });
     const events = spec.env.CYBORG_EVENTS as string;
     assert.equal(mode(events), 0o600);
+    assert.equal(readFileSync(events, 'utf8'), '');
     t.run(spec, '');
     assert.equal(mode(events), 0o600);
   });

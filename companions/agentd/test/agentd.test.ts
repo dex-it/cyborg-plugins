@@ -5,6 +5,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { hostCloneUrl } from '../../../plugins/sessions/remote-sessions/args';
 import { lockHolderAlive } from '../src/agentd/agentd';
 import { uniqueNames } from '../src/agentd/daemon';
 import { SLEEP_IDLE_MS, type Msg, type SpawnMsg } from '../src/agentd/protocol';
@@ -675,11 +676,12 @@ describe('daemon: сон и пробуждение', () => {
 
   it('разбуженная сессия spawn_agent - сессия человека: таймаут задачи и простой в working её не закрывают', async (t) => {
     const r = rig(t, { tickMs: 10 });
-    const { c, conn, sid } = await open(r, { origin: 'tool', limits: { maxPerHost: 4, taskMs: 3 * SLEEP_IDLE_MS, idleMs: 1000 } });
+    const { c, conn, sid } = await open(r, { origin: 'tool', spawnedBy: 5, limits: { maxPerHost: 4, taskMs: 3 * SLEEP_IDLE_MS, idleMs: 1000 } });
     await putToSleep(r, c, sid);
     conn.receive({ type: 'wake', rid: 9, sid, token: 'N'.repeat(43), cols: 100, rows: 30 } as Msg);
     await until(() => r.spawned.length === 2);
     assert.equal(readMeta(r, sid).origin, 'human');
+    assert.equal(readMeta(r, sid).spawnedBy, undefined);
     hook(r, sid, 'UserPromptSubmit');
     await until(() => c.of('events').length >= 2);
     r.clock.now += 4 * SLEEP_IDLE_MS;
@@ -1021,6 +1023,32 @@ describe('daemon: доступы git и Claude', () => {
     assert.equal(r.spawned[1].env.GITLAB_TOKEN, 'glpat-SECRET1');
     assert.equal(r.spawned[1].env.FOO, 'two');
     assert.ok(JSON.parse(fs.readFileSync(mcpFile, 'utf8')).mcpServers.web);
+  });
+
+  it('учётные данные в адресе origin (https://пользователь:токен@хост/…) на хост не уходят: ни в spawn, ни в клон; вкладка называет это заметкой', async (t) => {
+    // Spawn и заметку проверяет service.test.ts плагина; здесь - клон и промпт агента с адресами, какими их отдаёт плагин.
+    const r = rig(t);
+    r.answers['ls-remote'] = { code: 2 };
+    const origins = ['https://oauth2:glpat-SECRET123@gitlab.example.com/o/a.git', 'https://ghp_TOKENONLY@github.com/o/b.git'];
+    const repos = origins.map((url, i) => ({ local: `/loc/${'ab'[i]}`, url: hostCloneUrl(url).url, name: 'ab'[i] as string }));
+    const { sid } = await open(r, { repos }, 'inst-1', false);
+    assert.equal(r.execs.filter((e) => e.args[0] === 'clone').length, 1);
+    assert.ok(r.execs.every((e) => !e.args.join(' ').includes('SECRET123') && !e.args.join(' ').includes('TOKENONLY')), 'секрет из адреса попал в аргументы git на хосте');
+    const launch = fs.readFileSync(path.join(sessDir(r, sid), 'launch.sh'), 'utf8');
+    assert.ok(launch.includes('https://github.com/o/b.git') && !launch.includes('TOKENONLY'), 'промпт агента несёт адрес без секрета');
+  });
+
+  it('spawn и wake: токен хостинга и токен Claude доходят до агента окружением; сменившийся во время сна - новый', async (t) => {
+    const r = rig(t, { tickMs: 10 });
+    const claude = `sk-ant-oat01-${'c'.repeat(30)}`;
+    const git = (token: string) => ({ git: [{ kind: 'gitlab', host: 'h', token }], primary: 'h', claude }) as SpawnMsg['auth'];
+    const { c, conn, sid } = await open(r, { auth: git('glpat-ONE') });
+    assert.equal(r.spawned[0].env.GITLAB_TOKEN, 'glpat-ONE');
+    assert.equal(r.spawned[0].env.CLAUDE_CODE_OAUTH_TOKEN, claude);
+    await putToSleep(r, c, sid);
+    conn.receive({ type: 'wake', rid: 9, sid, token: 'N'.repeat(43), cols: 100, rows: 30, auth: git('glpat-TWO') } as Msg);
+    await until(() => r.spawned.length === 2);
+    assert.equal(r.spawned[1].env.GITLAB_TOKEN, 'glpat-TWO');
   });
 
   it('доступы, не прошедшие проверку, отброшены без отказа запуска', async (t) => {

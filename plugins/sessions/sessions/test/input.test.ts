@@ -39,26 +39,26 @@ test('мусорные аргументы не бросают и до терми
   const { input, calls } = recording();
   const junk: unknown[] = [12345, null, undefined, {}, ['x'], true, NaN, Infinity, '1', -1, 1.5, 1e9, Symbol('s'), 1n];
   for (const bad of junk) {
-    await input.write('s1', typeof bad === 'string' ? 12 : bad); // строка - допустимые данные
-    await input.write(bad, 'x');
-    await input.resize('s1', bad, 24);
-    await input.resize('s1', 80, bad);
-    await input.resize(bad, 80, 24);
-    await input.kill(bad);
+    await assert.doesNotReject(input.write('s1', typeof bad === 'string' ? 12 : bad)); // строка - допустимые данные
+    await assert.doesNotReject(input.write(bad, 'x'));
+    await assert.doesNotReject(input.resize('s1', bad, 24));
+    await assert.doesNotReject(input.resize('s1', 80, bad));
+    await assert.doesNotReject(input.resize(bad, 80, 24));
+    await assert.doesNotReject(input.kill(bad));
   }
-  await input.write('s1', 'x'.repeat(5 * 1024 * 1024));
-  await input.resize('s1', 1e9, 1e9);
-  await input.resize('s1', 0, 0);
-  await input.write('нет-такой', 'нет такой сессии');
+  await assert.doesNotReject(input.write('s1', 'x'.repeat(5 * 1024 * 1024)));
+  await assert.doesNotReject(input.resize('s1', 1e9, 1e9));
+  await assert.doesNotReject(input.resize('s1', 0, 0));
+  await assert.doesNotReject(input.write('нет-такой', 'нет такой сессии'));
   await input.kill('нет-такой');
   assert.deepEqual(calls, []);
 });
 
 test('терминал, бросающий на вызове, не роняет вызывающего', async () => {
   const { input, calls } = recording(true);
-  await input.write('s1', 'x');
-  await input.resize('s1', 80, 24);
-  await input.kill('s1');
+  await assert.doesNotReject(input.write('s1', 'x'));
+  await assert.doesNotReject(input.resize('s1', 80, 24));
+  await assert.doesNotReject(input.kill('s1'));
   assert.equal(calls.length, 3);
 });
 
