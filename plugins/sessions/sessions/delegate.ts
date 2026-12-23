@@ -10,7 +10,7 @@ import type { Launcher, LauncherHooks } from './launcher.ts';
 import { MCP_PATH, mcpHandler, type McpBackend } from './mcp.ts';
 import type { Registry, Tab } from './registry.ts';
 import type { SessionContext } from './tab-info.ts';
-import { SideQuestions } from './side-questions.ts';
+import { isSideId, SideQuestions } from './side-questions.ts';
 import { Tokens } from './tokens.ts';
 import { createSessionTools, OWN_TOOLS, type HandoffRequest, type Limits, type RemoteToolsPort } from './tools.ts';
 
@@ -334,10 +334,12 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       ctx.commands.register('sessions.builtins.list', () => builtins.list());
       ctx.commands.register('sessions.builtins.set', (name, enabled) => builtins.set(name, enabled));
       // Вопрос по выделенному в терминале: ответ даёт мод cyborg-ask этой сессии; нет мода - причина `no-mod`.
-      ctx.commands.register('sessions.side-ask', (sessionId, prompt) => {
-        if (typeof sessionId !== 'string' || typeof prompt !== 'string' || prompt.length > MAX_SIDE_PROMPT) return { ok: false, reason: 'bad-request' };
-        return sideQuestions.ask(sessionId, prompt);
+      ctx.commands.register('sessions.side-ask', (sessionId, prompt, askId) => {
+        if (typeof sessionId !== 'string' || typeof prompt !== 'string' || prompt.length > MAX_SIDE_PROMPT || !isSideId(askId)) return { ok: false, reason: 'bad-request' };
+        return sideQuestions.ask(sessionId, prompt, askId);
       });
+      // Окно вопроса закрыли до ответа: вопрос снимается, мод прерывает форк.
+      ctx.commands.register('sessions.side-cancel', (sessionId, askId) => typeof sessionId === 'string' && isSideId(askId) && sideQuestions.cancel(sessionId, askId));
       // Номера разговоров Claude Code, открытых другой сессией: «История» помечает их как дочерние.
       ctx.commands.register('sessions.children', async () => [...(await children.all())]);
       // Кнопки, которые предложили инструменты поставщиков, и ждёт ли агент реплики; вид спрашивает их при открытии, дальше следит за сообщениями.

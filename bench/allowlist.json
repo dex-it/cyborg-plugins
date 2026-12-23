@@ -1,1 +1,37 @@
-[]
+[
+  {
+    "metric": "старт: проект и дерево, мс",
+    "reason": "изоляция плагинов: свой процесс рендерера у каждой группы видов и отдельный процесс хоста плагинов; замер Linux https://github.com/dex-it/cyborg-plugins/actions/runs/51386958701: 1030 при допуске 399",
+    "decision": "https://dex-it.github.io/cyborg-plugins/development/decisions/#9-бюджеты"
+  },
+  {
+    "metric": "память {mem}: окно без сессий: рендерер, МиБ",
+    "reason": "изоляция плагинов: свой процесс рендерера у каждой группы видов и отдельный процесс хоста плагинов; замер Linux https://github.com/dex-it/cyborg-plugins/actions/runs/51386958701: 184 при допуске 94",
+    "decision": "https://dex-it.github.io/cyborg-plugins/development/decisions/#9-бюджеты"
+  },
+  {
+    "metric": "память {mem}: окно без сессий: все процессы, МиБ",
+    "reason": "изоляция плагинов: свой процесс рендерера у каждой группы видов и отдельный процесс хоста плагинов; замер Linux https://github.com/dex-it/cyborg-plugins/actions/runs/51386958701: 480 при допуске 366",
+    "decision": "https://dex-it.github.io/cyborg-plugins/development/decisions/#9-бюджеты"
+  },
+  {
+    "metric": "поиск файла: окно открыто, мс",
+    "reason": "изоляция плагинов: свой процесс рендерера у каждой группы видов и отдельный процесс хоста плагинов; замер Linux https://github.com/dex-it/cyborg-plugins/actions/runs/51386958701: 69 при допуске 16",
+    "decision": "https://dex-it.github.io/cyborg-plugins/development/decisions/#9-бюджеты"
+  },
+  {
+    "metric": "поиск в файлах: окно открыто, мс",
+    "reason": "изоляция плагинов: свой процесс рендерера у каждой группы видов и отдельный процесс хоста плагинов; замер Linux https://github.com/dex-it/cyborg-plugins/actions/runs/51386958701: 31 при допуске 18",
+    "decision": "https://dex-it.github.io/cyborg-plugins/development/decisions/#9-бюджеты"
+  },
+  {
+    "metric": "«Расширения»: магазины, строки видны, мс",
+    "reason": "изоляция плагинов: свой процесс рендерера у каждой группы видов и отдельный процесс хоста плагинов; замер Linux https://github.com/dex-it/cyborg-plugins/actions/runs/51386958701: 130 при допуске 33",
+    "decision": "https://dex-it.github.io/cyborg-plugins/development/decisions/#9-бюджеты"
+  },
+  {
+    "metric": "«Расширения»: установленные, строки видны, мс",
+    "reason": "изоляция плагинов: свой процесс рендерера у каждой группы видов и отдельный процесс хоста плагинов; замер Linux https://github.com/dex-it/cyborg-plugins/actions/runs/51386958701: 30 при допуске 4,3",
+    "decision": "https://dex-it.github.io/cyborg-plugins/development/decisions/#9-бюджеты"
+  }
+]

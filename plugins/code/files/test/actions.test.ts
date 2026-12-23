@@ -103,6 +103,26 @@ describe('действия дерева в главной части', () => {
     assert.equal(s.created.length, 1);
   });
 
+  it('замечание поставщика доходит до человека после вставки', async () => {
+    using r = repo();
+    const own = buttons(() => ({ agent: { text: '!make', submit: false, note: 'почему без Enter' } }));
+    const pasted: unknown[] = [];
+    const s = plugin('fake-sessions', 'cyborg.sessions', '1.2', {
+      onChange: (listener: (event: unknown) => void) => {
+        setTimeout(() => listener({ sessionId: 's1', title: 'CC', change: { type: 'cwd', cwd: r.dir } }));
+        return { dispose: () => undefined };
+      },
+      uses: async () => true,
+      reveal: async () => undefined,
+      paste: async (...args: unknown[]) => void pasted.push(args),
+    });
+    await using t = await rig({ extra: [own.plugin, s] });
+    await t.setProject([r.dir]);
+    await until('дерево сессии', async () => (await t.view('session:s1')).actions.length > 0 && (await t.view('session:s1')).scope === 'session:s1');
+    assert.equal(await t.run('files.action', { root: r.dir, rel: '.', kind: 'root' }, 'Объясни'), 'почему без Enter');
+    assert.deepEqual(pasted, [['s1', '!make', { submit: false }]]);
+  });
+
   it('строка и пути вне корней дерева отклоняются', async () => {
     using r = repo();
     files(r.dir, { 'a.txt': 'a' });

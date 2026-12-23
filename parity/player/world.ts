@@ -60,6 +60,9 @@ export class Term implements TermFacade {
   }
   reset(): void {}
   focus(): void {}
+  tracksMouse(): boolean {
+    return false;
+  }
   /** Выделения мышью в записях нет. */
   selection(): string {
     return '';

@@ -386,7 +386,11 @@ function applyLayer(base: BarRow[], parsed: ParsedLayer, layer: FileLayer, issue
   }
   return placeLayer(base, own, rowsMatch).flatMap(({ below, own: entry }) => {
     if (entry === undefined) return below ? [below] : [];
-    if (below !== undefined) return [applyEntry(below, entry, layer)];
+    if (below !== undefined) {
+      if (!projectTurnsOnSend(layer, below, entry)) return [applyEntry(below, entry, layer)];
+      issues.push({ place: 'bar', layer, label: entry.label, field: 'submit', message: `«${entry.label}»: ${PROJECT_SUBMIT_REASON}` });
+      return [applyEntry(below, { ...entry, submit: undefined }, layer)];
+    }
     if (entry.text === undefined) {
       issues.push({ place: 'bar', layer, label: entry.label, field: 'text', message: `«${entry.label}»: запись без text правит кнопку нижнего слоя, а кнопки «${entry.label}» ниже нет` });
       return [];
@@ -519,6 +523,24 @@ export interface ActionsConfig extends CommandsConfig {
 
 export type CommandsScope = FileLayer;
 
+// Ведущие «!» и «#» Claude Code исполняет сам: команда оболочки без запроса разрешения и запись в память. Пробелы и невидимые знаки форматирования перед ними не в счёт.
+const COMMAND_PREFIX = /^[\s\p{Cf}]*[!#]/u;
+/** Файл проекта приходит из репозитория, поэтому его текст с такими знаками в сессию агента не уходит; свой общий набор человека это не касается. */
+export const PROJECT_PREFIX_REASON = 'текст из файла проекта начинается с «!» или «#»: в сессию агента он не уходит';
+export const startsAsCommand = (text: string): boolean => COMMAND_PREFIX.test(text);
+export const SUBSTITUTED_PREFIX_REASON = 'после подстановки текст начинается с «!» или «#»: в сессию агента он не уходит';
+export const PROJECT_ENTER_NOTE = 'Enter не нажат: текст начинается с «!» или «#», а запуск этой кнопки меняет файл проекта - проверьте и нажмите Enter сами';
+/** Почему готовый (после подстановок) текст в сессию не идёт: первый знак «!» или «#» вправе поставить только сам текст записи не из файла проекта. */
+export const modeSignRefusal = (sent: string, template: string, fromProject: boolean): string | null => {
+  if (!startsAsCommand(sent)) return null;
+  if (fromProject) return PROJECT_PREFIX_REASON;
+  return startsAsCommand(template) ? null : SUBSTITUTED_PREFIX_REASON;
+};
+export const PROJECT_SUBMIT_REASON = 'submit: файл проекта не включает Enter у своей команды с «!» или «#»';
+/** Частичная запись файла проекта сделала бы из вставки команды человека отправку по нажатию. */
+export const projectTurnsOnSend = (layer: Layer, lower: { text: string; submit: boolean }, entry: { text?: string; submit?: boolean }): boolean =>
+  layer === 'workspace' && entry.text === undefined && entry.submit === true && !lower.submit && startsAsCommand(lower.text);
+
 export type LayerCheck = { ok: true; entries: CommandEntry[] } | { ok: false; issues: ButtonIssue[] };
 
 /** Проверка слоя перед записью: любое замечание в этом слое - отказ. Сочетания должны годиться на обеих системах (файл переносят). Повтор сочетания между слоями не замечание: верхняя кнопка забирает его у нижней. */
@@ -529,6 +551,7 @@ export function checkLayer(layer: FileLayer, raw: unknown, config: Pick<Commands
   const issues = resolved.issues.filter((i) => i.layer === layer);
   const parsed = parseLayer(raw, mac, layer);
   for (const entry of parsed.entries) {
+    if (layer === 'workspace' && entry.text !== undefined && startsAsCommand(entry.text)) issues.push({ place: 'bar', layer, label: entry.label, field: 'text', message: `«${entry.label}»: ${PROJECT_PREFIX_REASON}` });
     const other = typeof entry.hotkey === 'string' ? parseHotkey(entry.hotkey, !mac) : null;
     if (other && 'error' in other) issues.push({ place: 'bar', layer, label: entry.label, field: 'hotkey', message: `«${entry.label}»: сочетание ${entry.hotkey} не годится на ${mac ? 'Linux и Windows' : 'macOS'}: ${other.error}` });
   }
@@ -558,12 +581,16 @@ const MISSING: Record<Placeholder, string> = {
 /** Подстановки, которые нужны тексту: ветку, PR и задачу ищут только для них. */
 export const placeholdersOf = (text: string): Placeholder[] => [...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1] as Placeholder))];
 
+/** Почему значение подстановки не годится в текст агенту; `null` - годится. Одна проверка у полосы и у дерева. */
+export const unsafeValue = (name: Placeholder, value: string): string | null => ((name === 'branch' ? SAFE_BRANCH : SAFE_REF).test(value) ? null : `{${name}}: значение содержит недопустимые знаки`);
+
 /** Один проход: подставленное значение заново не разбирается. Нет значения либо оно небезопасно - отказ с причиной, текст не уходит. */
 export function expandCommand(text: string, values: PlaceholderValues): Expanded {
   for (const name of placeholdersOf(text)) {
     const value = values[name];
     if (!value) return { ok: false, reason: MISSING[name] };
-    if (!(name === 'branch' ? SAFE_BRANCH : SAFE_REF).test(value)) return { ok: false, reason: `{${name}}: значение содержит недопустимые знаки` };
+    const unsafe = unsafeValue(name, value);
+    if (unsafe) return { ok: false, reason: unsafe };
   }
   return { ok: true, text: text.replace(PLACEHOLDER, (_all, name: Placeholder) => values[name] as string) };
 }

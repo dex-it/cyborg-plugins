@@ -3,7 +3,7 @@ import { el } from './dom.ts';
 import { asMenuItem, bindList, rove } from './list-keys.ts';
 
 // Меню строки дерева в виде: стрелки, Home и End (list-keys.ts), Enter и пробел выбирают, Escape и уход фокуса закрывают и возвращают фокус строке.
-// Выключенный пункт виден, называет причину в тексте и не выбирается.
+// Выключенный пункт виден, называет причину в тексте и не выбирается; группы пунктов разделены чертой.
 
 export interface RowMenu {
   readonly element: HTMLElement;
@@ -48,6 +48,12 @@ export function rowMenu(): RowMenu {
       anchor = row;
       menu.replaceChildren(
         ...entries.map((entry) => {
+          if (entry.separator) {
+            // Черта между группами: не пункт, стрелки и фокус её обходят.
+            const line = el('div', { className: 'menu-separator' });
+            line.setAttribute('role', 'separator');
+            return line;
+          }
           const item = asMenuItem(el('div', { className: `menu-item${entry.enabled ? '' : ' disabled'}`, textContent: entry.text }), 'menuitem');
           if (!entry.enabled) item.setAttribute('aria-disabled', 'true');
           if (entry.hint !== undefined) item.title = entry.hint;

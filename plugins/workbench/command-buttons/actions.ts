@@ -42,6 +42,10 @@ export interface ActionRecord {
   description?: string;
   from: 'builtin' | 'global' | 'workspace';
   disabled: boolean;
+  /** Текст пришёл из файла проекта (`from` называет слой, заведший запись, а не слой текста). */
+  projectText?: boolean;
+  /** Своя запись с «!» или «#», которая без слоя проекта тем же нажатием не отправилась бы: Enter ей не нажимается. */
+  holdEnter?: boolean;
 }
 
 /** Строка дерева: rel у корня - '.'. */

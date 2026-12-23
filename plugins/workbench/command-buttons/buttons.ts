@@ -566,6 +566,12 @@ export function approvalTexts(state: ButtonsState, layer: FileLayer): string[] {
   return [...texts];
 }
 
+/** Тексты консольных команд, уже лежавших в файлах: действующие у записей слоя и у нижнего слоя. «Сохранить» слоя их не одобряет, в том числе по частичной записи над общей. */
+export function keptTexts(state: ButtonsState, layer: FileLayer): Set<string> {
+  const below = actionCtx(state, layer).below.flatMap((r) => (r.kind === 'console' && r.text ? [r.text] : []));
+  return new Set([...approvalTexts(state, layer), ...below]);
+}
+
 /** Строки группы «Дерево»: встроенные и записи слоёв; слой текста - верхний слой, где у записи есть полная запись. */
 function treeRows(state: ButtonsState, layer: FileLayer, view: ActionsView, own: ActionEntry[]): ButtonRow[] {
   const global = mergeLayer(state.commands.global, state.actions?.global, 'global', state.mac).entries;

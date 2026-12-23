@@ -20,6 +20,11 @@
         "record"
       ]
     },
+    "claude-extensions.last": {
+      "args": [
+        "record"
+      ]
+    },
     "claude-extensions.probe": {
       "args": [
         "any"

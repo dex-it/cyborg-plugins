@@ -4,6 +4,7 @@ import {
   actionCtx,
   addAction,
   approvalTexts,
+  keptTexts,
   buttonsView,
   addLaunchButton,
   composeBar,
@@ -49,7 +50,10 @@ export const BUILTIN_MARK = 'встроенное';
 export const NOT_APPROVED_MARK = 'не одобрена: спросит при первом запуске или одобрится сохранением';
 /** Команда слоя проекта, пришедшая из репозитория: сохранение слоя её не одобряет. */
 export const NOT_APPROVED_REPO_MARK = 'не одобрена: из файла проекта, спросит при первом запуске';
-const unapprovedMark = (text: string, repoTexts: ReadonlySet<string>): string => (repoTexts.has(text) ? NOT_APPROVED_REPO_MARK : NOT_APPROVED_MARK);
+/** Команда, уже лежавшая в общем файле: сохранение любого слоя без её изменения не одобряет. */
+export const NOT_APPROVED_SAVED_MARK = 'не одобрена: спросит при первом запуске';
+const unapprovedMark = (text: string, repoTexts: ReadonlySet<string>, savedTexts: ReadonlySet<string>): string =>
+  repoTexts.has(text) ? NOT_APPROVED_REPO_MARK : savedTexts.has(text) ? NOT_APPROVED_SAVED_MARK : NOT_APPROVED_MARK;
 export const APPROVALS_NOT_SAVED = 'Кнопки сохранены, а одобрение команд не записано: пометка «не одобрена» осталась, первый запуск спросит согласия';
 export const BAR_FIX_FIRST = 'Сначала поправьте или удалите негодные записи полосы: иначе они пропадут из файла';
 export const KIND_LABELS: Record<'agent' | 'console', string> = { agent: 'Текст агенту', console: 'Консольная команда' };
@@ -117,21 +121,21 @@ export function sourceText(row: ButtonRow, field: RowField): string {
 }
 
 /** Пометки строки фичи 22: встроенный пункт, вид и режим, жест, занятый жест, неодобренная команда. approved null - признак одобрения не известен (канала нет). */
-export function actionMarks(row: ButtonRow, approved: ReadonlyMap<string, boolean> | null, mac: boolean, repoTexts: ReadonlySet<string> = new Set()): string[] {
+export function actionMarks(row: ButtonRow, approved: ReadonlyMap<string, boolean> | null, mac: boolean, repoTexts: ReadonlySet<string> = new Set(), savedTexts: ReadonlySet<string> = new Set()): string[] {
   const a = row.action;
   if (!a) return [];
   return [
     a.kind === 'builtin' ? BUILTIN_MARK : '',
     a.kind === 'console' ? `консольная, ${MODE_LABELS[a.mode ?? 'terminal'].toLowerCase()}` : '',
     a.gesture ? (a.gestureLostTo ? `${gestureLabel(a.gesture, mac)} - ${gestureLostText(a.gestureLostTo)}` : gestureLabel(a.gesture, mac)) : '',
-    approved !== null && isConsoleRow(row) && row.text && approved.get(row.text) !== true ? unapprovedMark(row.text, repoTexts) : '',
+    approved !== null && isConsoleRow(row) && row.text && approved.get(row.text) !== true ? unapprovedMark(row.text, repoTexts, savedTexts) : '',
   ].filter(Boolean);
 }
 
-/** Неодобренные тексты, которые одобрит «Сохранить» слоя: действующие тексты консольных записей слоя, включая выключенные и частичные над общими (цель п.7.24). */
-export function unapprovedToSave(state: ButtonsState, layer: FileLayer, approved: ReadonlyMap<string, boolean>, repoTexts: ReadonlySet<string> = new Set()): string[] {
+/** Неодобренные тексты, которые одобрит «Сохранить» слоя: действующие тексты консольных записей слоя, включая выключенные, кроме лежавших в файлах (`kept`, см. `keptTexts`). */
+export function unapprovedToSave(state: ButtonsState, layer: FileLayer, approved: ReadonlyMap<string, boolean>, kept: ReadonlySet<string> = new Set()): string[] {
   if (!state.actions) return [];
-  return approvalTexts(state, layer).filter((t) => approved.get(t) !== true && !(layer === 'workspace' && repoTexts.has(t)));
+  return approvalTexts(state, layer).filter((t) => approved.get(t) !== true && !kept.has(t));
 }
 
 export const approveCountText = (count: number): string => (count > 0 ? `Сохранение одобрит неодобренных команд: ${count}` : '');
@@ -278,8 +282,10 @@ export function initButtonsDialog(deps: ButtonsDialogDeps): ButtonsDialog {
   let declined = '';
   /** Всё, что окно прочитало с диска в последний раз: файлы обоих слоёв, prompts.json и текущий проект. */
   let seenDisk = '';
-  /** Тексты консольных записей слоя проекта, как он прочитан с диска: сохранение их не одобряет (FR-22017). */
-  let repoTexts: ReadonlySet<string> = new Set();
+  /** `keptTexts` каждого слоя по прочитанному с диска: сохранение слоя их не одобряет (FR-22017). */
+  let kept: Record<FileLayer, ReadonlySet<string>> = { global: new Set(), workspace: new Set() };
+  /** Пометки неодобренных: текст только из файла проекта - «из репозитория», лежащий в общем файле - «спросит при первом запуске». */
+  const repoMarked = (): ReadonlySet<string> => new Set(layer === 'workspace' ? [...kept.workspace].filter((t) => !kept.global.has(t)) : []);
 
   const draftText = (): string => JSON.stringify([state.commands[layer] ?? null, state.actions?.[layer] ?? null, layer === 'global' ? (state.prompts ?? null) : null]);
   const actionsMode = (): boolean => state.actions !== undefined;
@@ -314,7 +320,10 @@ export function initButtonsDialog(deps: ButtonsDialogDeps): ButtonsDialog {
     else delete state.actions;
     loadProblem = [disk.config.globalProblem, disk.config.globalActionsProblem, disk.config.workspaceProblem, disk.config.workspaceActionsProblem, disk.prompts.problem].filter(Boolean).join('\n');
     if (!state.hasWorkspace && layer === 'workspace') layer = 'global';
-    repoTexts = new Set(state.actions && state.hasWorkspace ? approvalTexts(state, 'workspace') : []);
+    kept = {
+      global: state.actions ? keptTexts(state, 'global') : new Set(),
+      workspace: state.actions && state.hasWorkspace ? keptTexts(state, 'workspace') : new Set(),
+    };
     base = baseOf(disk, layer);
     seenDisk = JSON.stringify(disk);
     initial = draftText();
@@ -409,7 +418,7 @@ export function initButtonsDialog(deps: ButtonsDialogDeps): ButtonsDialog {
     const treeRows = current.groups.find((g) => g.place === 'tree')?.rows ?? [];
     const loose = actionsMode() ? actx().issues.filter((i) => i.place === 'tree' && !(i.label !== undefined && treeRows.some((r) => sameLabel(r.label, i.label as string)))).map((i) => i.message) : [];
     const problems = [...(loadProblem ? [loadProblem] : []), ...current.issues, ...loose];
-    const count = approved && actionsMode() ? unapprovedToSave(state, layer, approved, repoTexts).length : 0;
+    const count = approved && actionsMode() ? unapprovedToSave(state, layer, approved, kept[layer]).length : 0;
     countEl.textContent = approveCountText(count);
     countEl.hidden = count === 0;
     problemsEl.textContent = problems.length ? `Замечания:\n${problems.join('\n')}` : '';
@@ -439,7 +448,7 @@ export function initButtonsDialog(deps: ButtonsDialogDeps): ButtonsDialog {
     const fromGlobal = row.kind === 'launch' && row.builtinId !== undefined && row.from.text === 'global';
     return [
       row.action?.kind === 'builtin' ? '' : LAYER_NAMES[row.origin],
-      ...actionMarks(row, approved, deps.mac, layer === 'workspace' ? repoTexts : undefined),
+      ...actionMarks(row, approved, deps.mac, repoMarked(), kept.global),
       row.hotkey ? row.hotkey : '',
       row.changed && row.origin !== layer && row.rawIndex === undefined ? `изменена ${here}` : fromGlobal && layer !== 'global' ? 'изменена в общих' : '',
       row.disabled ? (row.disabledIn ? `выключена ${row.disabledIn === layer ? here : 'в общих'}` : 'выключена') : '',
@@ -737,7 +746,7 @@ export function initButtonsDialog(deps: ButtonsDialogDeps): ButtonsDialog {
     }
     if (fields.includes('hotkey')) formEl.append(field('Сочетание', textInput(row.hotkey ?? '', false, (value) => patch({ hotkey: value.trim() || (row.hotkey ? null : undefined) })), row.hotkeyLostTo ? el('span', 'buttons-from', hotkeyLostText(row, view().groups.flatMap((g) => g.rows), deps.mac)) : undefined, ...fieldIssue(row, 'hotkey')));
     if (fields.includes('description')) formEl.append(field('Описание', textInput(row.description ?? '', false, (value) => patch({ description: value.trim() || undefined })), ...fieldIssue(row, 'description')));
-    if (isConsoleRow(row) && approved && row.text && approved.get(row.text) !== true) formEl.append(el('p', 'hint buttons-unapproved', unapprovedMark(row.text, layer === 'workspace' ? repoTexts : new Set())));
+    if (isConsoleRow(row) && approved && row.text && approved.get(row.text) !== true) formEl.append(el('p', 'hint buttons-unapproved', unapprovedMark(row.text, repoMarked(), kept.global)));
     const actions = el('div', 'buttons-actions');
     const act = (text: string, run: () => void): void => {
       const button = el('button', '', text) as HTMLButtonElement;

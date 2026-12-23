@@ -29,6 +29,8 @@ export interface FakeGitlab {
   readonly total: Map<string, number>;
   /** 401 несёт в теле эхо присланного токена (так отвечают некоторые прокси). */
   echo: boolean;
+  /** Сколько знаков сервер ставит перед эхом токена. */
+  echoPad: number;
   close(): Promise<void>;
 }
 
@@ -36,7 +38,7 @@ export async function fakeGitlab(): Promise<FakeGitlab> {
   const seen: Seen[] = [];
   const accept = new Map<string, string>();
   const total = new Map<string, number>();
-  const state = { echo: false };
+  const state = { echo: false, echoPad: 0 };
   const server = http.createServer((request, response) => {
     const host = request.headers.host ?? '';
     const token = typeof request.headers['private-token'] === 'string' ? request.headers['private-token'] : undefined;
@@ -45,7 +47,7 @@ export async function fakeGitlab(): Promise<FakeGitlab> {
     const json = (status: number, body: unknown, headers: Record<string, string> = {}) => response.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body));
     const route = /^\/api\/v4\/projects\/([^/?]+)\/(issues|merge_requests)\?(.*)$/.exec(url);
     if (!route) return void json(404, { message: '404 Not Found' });
-    if (token === undefined || accept.get(host) !== token) return void json(401, { message: state.echo ? `401 Unauthorized: token ${token ?? ''}` : '401 Unauthorized' });
+    if (token === undefined || accept.get(host) !== token) return void json(401, { message: state.echo ? `401 Unauthorized: token ${'.'.repeat(state.echoPad)}${token ?? ''}` : '401 Unauthorized' });
     const project = decodeURIComponent(route[1] ?? '');
     const kind = route[2] ?? '';
     if (project === 'moved/away') return void response.writeHead(302, { location: 'http://elsewhere.example/steal' }).end();
@@ -72,6 +74,12 @@ export async function fakeGitlab(): Promise<FakeGitlab> {
     },
     set echo(value: boolean) {
       state.echo = value;
+    },
+    get echoPad() {
+      return state.echoPad;
+    },
+    set echoPad(value: number) {
+      state.echoPad = value;
     },
     close: () => new Promise<void>((resolve) => {
       server.closeAllConnections();

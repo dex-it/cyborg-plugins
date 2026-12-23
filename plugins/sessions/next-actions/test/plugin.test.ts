@@ -51,7 +51,11 @@ describe('плагин next-actions', () => {
     await using c = await consumer();
     const session = { sessionId: 's1' };
     const answer = await c.tool.call(SUGGEST_TOOL, { actions: [{ label: 'Тест', text: 'напиши тест', submit: true }, { label: 'Оболочка', text: '!ls' }] }, session);
-    assert.deepEqual(answer, { text: 'кнопок показано: 1', actions: [{ label: 'Тест', text: 'напиши тест', submit: true }] });
+    assert.deepEqual(answer, { text: '✦ Дальше: «Тест»', actions: [{ label: 'Тест', text: 'напиши тест', submit: true }] });
+    // Строка для терминала: принятые подписи без разметки и управляющих символов.
+    const two = await c.tool.call(SUGGEST_TOOL, { actions: [{ label: 'a*b_c', text: 'a' }, { label: 'Ревью', text: 'b' }] }, session);
+    assert.equal(two.text, '✦ Дальше: «a*b_c», «Ревью»');
+    assert.doesNotMatch(two.text, /[\u0000-\u001f\u007f-\u009f]/);
     assert.deepEqual(await c.tool.call(SUGGEST_TOOL, { actions: [] }, session), { text: 'кнопок нет: ни одна запись не прошла проверку', actions: [] });
     for (const input of [undefined, null, 5, [], {}, { actions: 'строка' }]) assert.equal((await c.tool.call(SUGGEST_TOOL, input, session)).isError, true, JSON.stringify(input));
     assert.equal((await c.tool.call('другой', { actions: [] }, session)).isError, true);

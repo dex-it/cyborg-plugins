@@ -8,7 +8,7 @@
     "cyborg.prompts": "1.0",
     "cyborg.agent-tool": "1.0",
     "cyborg.launch-buttons": "1.0",
-    "cyborg.tree-actions": { "version": "1.0", "guard": { "reasons": { "fs.read": "0.root" }, "run": { "fs.read": "0.root" } } }
+    "cyborg.tree-actions": { "version": "1.0", "guard": { "reasons": { "fs.read": "0.root" }, "run": { "fs.read": "0.root", "fs.write": "0.root" } } }
   },
   "requires": { "cyborg.sessions": "^1.4" },
   "optional": { "cyborg.git": "^1.1", "cyborg.projects": "^1.1", "cyborg.terminal": "^1" },

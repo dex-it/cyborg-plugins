@@ -268,6 +268,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
   }
 
   // ---------- вопрос по выделенному ----------
+  const SIDE_NOT_COPIED = 'Claude Code не передал выделенное, а в буфере обмена прежний текст - его не отправляю. Выделите заново и нажмите Shift.';
   /** Выделение в терминале и отдельное нажатие Shift: окно с ответом форка сессии по этому фрагменту. Слушатели в capture - раньше xterm. */
   function bindSideQuestion(pane: Pane): void {
     const { host, tap, appSelection } = pane;
@@ -280,7 +281,17 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       const own = selected() || appSelection.copiedText(now);
       // Программа выделяла сама и копию прислала мимо OSC 52: она в системном буфере.
       if (own) openSide(pane, own);
-      else void run('sessions.paste-text').then((text) => typeof text === 'string' && openSide(pane, text), () => undefined);
+      else
+        void run('sessions.paste-text').then(
+          (text) => {
+            if (typeof text !== 'string') return;
+            if (appSelection.fresh(text)) return openSide(pane, text);
+            // Тот же текст выделен повторно - буфер не сменился, но он и есть фрагмент открытой переписки.
+            const dialog = sideDialog(pane);
+            if (dialog && !dialog.resume(text)) dialog.notice(SIDE_NOT_COPIED);
+          },
+          () => undefined,
+        );
     };
     host.addEventListener('keydown', onKey, true);
     host.addEventListener('keyup', onKey, true);
@@ -288,7 +299,13 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       'mousedown',
       (event) => {
         tap.pointer();
-        appSelection.pointerDown((event as MouseEvent).clientX, (event as MouseEvent).clientY);
+        const down = appSelection.pointerDown((event as MouseEvent).clientX, (event as MouseEvent).clientY);
+        // Выделять сама программа может, только когда ведёт мышь; иначе выделяет xterm и буфер не нужен.
+        if (!pane.term?.tracksMouse()) return;
+        void run('sessions.paste-text').then(
+          (text) => appSelection.baseline(down, typeof text === 'string' ? text : null),
+          () => appSelection.baseline(down, null),
+        );
       },
       true,
     );
@@ -296,12 +313,27 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
   }
 
   function openSide(pane: Pane, fragment: string): void {
-    if (disposed || !fragment.trim() || panes.get(pane.doc) !== pane) return;
-    pane.side ??= new SideDialog(pane.body, {
-      ask: async (prompt) => {
+    if (fragment.trim()) sideDialog(pane)?.start(fragment);
+  }
+
+  function sideDialog(pane: Pane): SideDialog | undefined {
+    if (disposed || panes.get(pane.doc) !== pane) return undefined;
+    return (pane.side ??= newSideDialog(pane));
+  }
+
+  function newSideDialog(pane: Pane): SideDialog {
+    // Снимается вопрос той сессии, которой задан: сессия вкладки могла смениться.
+    const asked = new Map<string, string>();
+    return new SideDialog(pane.body, {
+      ask: async (prompt, askId) => {
         const sessionId = pane.info.sessionId;
         if (sessionId === null) return { ok: false, reason: 'session-ended' };
-        return (await run('sessions.side-ask', sessionId, prompt)) as SideAnswer;
+        asked.set(askId, sessionId);
+        return (await run('sessions.side-ask', sessionId, prompt, askId)) as SideAnswer;
+      },
+      cancel: (askId) => {
+        const sessionId = asked.get(askId);
+        if (sessionId !== undefined) void run('sessions.side-cancel', sessionId, askId).catch(() => undefined);
       },
       render: deps.renderAnswer,
       link: (href) => {
@@ -312,7 +344,6 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       saveBox: (box) => memory.setSideBox(box),
       focusTerminal: () => pane.term?.focus(),
     });
-    pane.side.start(fragment);
   }
 
   async function closeTab(pane: Pane): Promise<void> {

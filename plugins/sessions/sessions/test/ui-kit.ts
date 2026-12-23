@@ -50,6 +50,11 @@ export class FakeTerm implements TermFacade {
   selection(): string {
     return this.selected;
   }
+  /** Программа ведёт мышь (как Claude Code). */
+  mouseTracked = true;
+  tracksMouse(): boolean {
+    return this.mouseTracked;
+  }
   fit(): void {
     this.fits++;
     this.hooks.resize(this.cols, this.rows);

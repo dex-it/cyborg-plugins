@@ -10,7 +10,7 @@ import { mcpOf } from './mcp-kit.ts';
 import { mounted, type Mounted } from './ui-kit.ts';
 
 interface Mod {
-  post(route: 'next' | 'answer', body: unknown, token?: string): Promise<{ status: number; json(): Promise<unknown> }>;
+  post(route: 'next' | 'answer' | 'alive', body: unknown, token?: string): Promise<{ status: number; json(): Promise<unknown> }>;
 }
 
 async function modOf(proc: Proc): Promise<Mod> {
@@ -88,19 +88,102 @@ describe('вопрос по выделенному в терминале', () =>
 
   it('без мода окно говорит об этом; выделение самой программы берётся из её копии (OSC 52) или из буфера', async () => {
     let clip = '';
-    await using r = await rig({ os: { clipboard: { readText: () => clip, writeText: (text: string) => void (clip = text) } } });
+    let reads = 0;
+    await using r = await rig({ os: { clipboard: { readText: () => (reads++, clip), writeText: (text: string) => void (clip = text) } } });
     await mounted(r, async (m) => {
       const s = await opened(r, m);
       m.ui.terms[0]?.hooks.programCopied?.('выделил Claude');
       s.shift();
       await until(() => textOf(m.root, 'side-answer').some((t) => t.includes('cyborg-ask')), 'причина названа');
       assert.deepEqual(textOf(m.root, 'side-fragment'), ['выделил Claude']);
-      // протяжка мышью без выделения в xterm и без OSC 52: текст берётся из системного буфера
-      await r.run('sessions.copy', 'из буфера');
+      // протяжка мышью без выделения в xterm и без OSC 52: текст берётся из системного буфера, который сменился после начала протяжки
+      const drag = async (copied?: string): Promise<void> => {
+        const before = reads;
+        s.host.fire('mousedown', { clientX: 0, clientY: 0 });
+        await until(() => reads > before, 'буфер на начало протяжки прочитан');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (copied !== undefined) await r.run('sessions.copy', copied);
+        s.host.fire('mouseup', { clientX: 80, clientY: 0 });
+        s.shift();
+      };
+      await r.run('sessions.copy', 'пароль из менеджера');
+      await drag();
+      await until(() => textOf(m.root, 'side-notice').length === 1, 'окно говорит, почему не спрашивает');
+      assert.match(textOf(m.root, 'side-notice')[0] ?? '', /прежний текст - его не отправляю/);
+      assert.deepEqual(textOf(m.root, 'side-fragment'), ['выделил Claude'], 'чужой прежний текст в окно не попал');
+      await drag('из буфера');
+      await until(() => textOf(m.root, 'side-fragment').includes('из буфера'), 'фрагмент из буфера');
+      assert.deepEqual(textOf(m.root, 'side-fragment'), ['выделил Claude', 'из буфера'], 'прежняя переписка осталась выше');
+      // тот же текст выделен повторно: буфер не сменился, но это фрагмент открытой переписки - ни заметки, ни новой переписки
+      const asked = textOf(m.root, 'side-question').length;
+      await drag();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(textOf(m.root, 'side-notice').length, 1);
+      assert.equal(textOf(m.root, 'side-fragment').length, 2);
+      assert.ok(textOf(m.root, 'side-question').length <= asked + 1, 'без ответа вопрос задаётся в ту же переписку');
+      // программа мышь не ведёт - выделяет терминал, буфер на нажатии не читается
+      (m.ui.terms[0] as { mouseTracked: boolean }).mouseTracked = false;
+      const before = reads;
       s.host.fire('mousedown', { clientX: 0, clientY: 0 });
-      s.host.fire('mouseup', { clientX: 80, clientY: 0 });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(reads, before);
+    });
+  });
+
+  it('тот же фрагмент возвращает к переписке, другой заводит новую; вопрос во время ответа ждёт в очереди и уносит его', async () => {
+    await using r = await rig();
+    await mounted(r, async (m) => {
+      const s = await opened(r, m);
+      const mod = await modOf(r.last());
+      const select = (text: string): void => {
+        (m.ui.terms[0] as { selected: string }).selected = text;
+        s.shift();
+      };
+      const polled = mod.post('next', {});
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      select('первый');
+      const first = (await (await polled).json()) as { id: string; prompt: string };
+      const input = m.root.byClass('side-input')[0] as FakeElement;
+      input.value = 'а почему?';
+      input.fire('keydown', { key: 'Enter', shiftKey: false });
+      assert.equal(textOf(m.root, 'side-answer')[1], 'Ждёт ответа на прошлый вопрос…');
+      select('первый');
+      assert.equal(textOf(m.root, 'side-question').length, 2, 'тот же фрагмент новых вопросов не добавляет');
+      await mod.post('answer', { id: first.id, isAnswered: true, text: 'потому' });
+      const follow = (await (await mod.post('next', {})).json()) as { id: string; prompt: string };
+      assert.match(follow.prompt, /Ответ: потому/);
+      assert.ok(follow.prompt.endsWith('Вопрос: а почему?'));
+      await mod.post('answer', { id: follow.id, isAnswered: true, text: 'вот' });
+      await until(() => textOf(m.root, 'side-answer')[1] === 'вот', 'второй ответ');
+      const next = mod.post('next', {});
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      select('второй');
+      const other = (await (await next).json()) as { id: string; prompt: string };
+      assert.deepEqual(textOf(m.root, 'side-fragment'), ['первый', 'второй']);
+      assert.doesNotMatch(other.prompt, /Прошлые вопросы/, 'другому фрагменту история прежнего не передаётся');
+      assert.deepEqual(textOf(m.root, 'side-who'), ['Claude', 'Claude', 'Claude']);
+    });
+  });
+
+  it('закрытие окна снимает вопросы без ответа: из очереди сразу, форку мода alive отвечает 410', async () => {
+    await using r = await rig();
+    await mounted(r, async (m) => {
+      const s = await opened(r, m);
+      const mod = await modOf(r.last());
+      const polled = mod.post('next', {});
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      (m.ui.terms[0] as { selected: string }).selected = 'x';
       s.shift();
-      await until(() => textOf(m.root, 'side-fragment')[0] === 'из буфера', 'фрагмент из буфера');
+      const ask = (await (await polled).json()) as { id: string };
+      assert.equal((await mod.post('alive', { id: ask.id })).status, 204);
+      const input = m.root.byClass('side-input')[0] as FakeElement;
+      input.value = 'в очереди';
+      input.fire('keydown', { key: 'Enter', shiftKey: false });
+      (s.dialog() as FakeElement).fire('keydown', { key: 'Escape' });
+      assert.deepEqual(textOf(m.root, 'side-answer'), ['Снят: окно закрыли до ответа.', 'Снят: окно закрыли до ответа.']);
+      for (let i = 0; i < 100 && (await mod.post('alive', { id: ask.id })).status !== 410; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal((await mod.post('alive', { id: ask.id })).status, 410);
+      assert.equal((await mod.post('answer', { id: ask.id, isAnswered: true, text: 'поздний' })).status, 404);
     });
   });
 
