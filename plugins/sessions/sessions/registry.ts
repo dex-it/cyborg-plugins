@@ -16,6 +16,8 @@ export interface Tab {
   readonly dirs: readonly string[];
   /** id проекта `cyborg.projects`: соседей, хосты и каталоги дочерних задаёт он, а не каталоги запуска. Нет - вкладка из документа прежней версии. */
   readonly project?: string;
+  /** Продолженный разговор, с которым открыта вкладка; у удалённой - идентификатор сессии на хосте. */
+  readonly resumeId?: string;
   /** Терминал, пока процесс идёт. */
   handle: PtyHandle | undefined;
 }
