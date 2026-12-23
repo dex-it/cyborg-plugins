@@ -182,14 +182,11 @@ async function attach(sid: string, instance: string, size?: { cols: number; rows
       case 'reset':
         process.stdout.write('\x1bc' + String(msg.modes ?? ''));
         return;
+      // `ended` (итог закрытия по лимиту или сбоя запуска) терминал не подтверждает: `ack` стёр бы его на хосте раньше, чем его заберёт плагин (он и подтверждает).
       case 'exit':
         exitCode = Number(msg.code) || 0;
         process.stdout.write(`\r\n[сессия на хосте завершена, код ${String(exitCode)}${typeof msg.reason === 'string' && msg.reason ? `: ${msg.reason}` : ''}]\r\n`);
         socket.end();
-        return;
-      case 'ended':
-        // Итог, выставленный демоном (закрытие по лимиту, сбой запуска): ack снимает его с диска.
-        send({ type: 'ack', sid });
         return;
       case 'slept':
         process.stdout.write('\r\n[сессия на хосте спит: откройте её из «Истории»]\r\n');
