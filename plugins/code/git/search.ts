@@ -3,6 +3,7 @@ import type { GitChangedLine, GitChanges, GitGrepHit, GitGrepReply, GitGrepReque
 import { DIFF_ARGS, GREP_PLAIN_ARGS, GREP_REPO_ARGS, UNTRACKED_ARGS } from './args.ts';
 import { filterOverrides, type FilterHost } from './filters.ts';
 import { gitRoot, type Run } from './queries.ts';
+import { partialCloneKey, partialCloneRefusal } from './risk.ts';
 
 // Поиск по содержимому и по изменениям (`src/main/git-search.ts` ai-cyborg): только читающие команды git, пределы по времени, объёму и числу результатов.
 // Сравнение запроса со строкой изменений и подсветка - дело `search`: здесь только то, что требует права `process` на git.
@@ -61,9 +62,21 @@ export function parseGrep(out: string, truncated: boolean): GitGrepHit[] {
 
 const empty = (extra: Partial<GitGrepReply> = {}): GitGrepReply => ({ hits: [], truncated: false, ...extra });
 
+/** Почему поиск в репозитории не запускается: partial clone или конфиг не проверить; `null` - запускать можно. */
+async function readProblem(run: Run, root: string): Promise<string | null> {
+  try {
+    const key = await partialCloneKey(run, root);
+    return key === null ? null : partialCloneRefusal(key);
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
 /** Поиск по содержимому файлов корня: отслеживаемые и новые без игнорируемых, вне git - каталог целиком. */
 export async function gitGrep(run: Run, root: string, request: GitGrepRequest, signal: AbortSignal | undefined): Promise<GitGrepReply> {
   const inGit = (await gitRoot(run, root)) !== null;
+  const refusal = inGit ? await readProblem(run, root) : null;
+  if (refusal !== null) return empty({ error: refusal });
   const args = [
     ...(inGit ? GREP_REPO_ARGS : GREP_PLAIN_ARGS),
     ...(request.caseSensitive ? [] : ['-i']),
@@ -134,6 +147,8 @@ export function parseDiff(out: string): GitChangedLine[] {
 export async function gitChanges(run: Run, host: FilterHost, root: string, signal: AbortSignal | undefined): Promise<GitChanges> {
   const none = (error: string): GitChanges => ({ lines: [], untracked: [], truncated: false, error });
   if ((await gitRoot(run, root)) === null) return none('Не git-репозиторий');
+  const refusal = await readProblem(run, root);
+  if (refusal !== null) return none(refusal);
   // git diff, как и status, гоняет clean-фильтры из конфига репозитория: ключи перекрываются (ADR-0005), внешний diff и textconv выключены.
   let overrides: Record<string, string> | null;
   try {

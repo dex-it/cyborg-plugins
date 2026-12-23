@@ -3,7 +3,7 @@
   "id": "sessions",
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
-  "provides": { "cyborg.sessions": "1.4" },
+  "provides": { "cyborg.sessions": { "version": "1.4", "bundledOnly": ["create", "send", "paste", "setLabels", "adoptRemote"] } },
   "requires": { "cyborg.projects": "^1" },
   "optional": { "cyborg.env": "^1" },
   "consumes": { "cyborg.agent": "^1", "cyborg.session-prompt": "^1", "cyborg.agent-tool": "^1", "cyborg.session-bar": "^1" },

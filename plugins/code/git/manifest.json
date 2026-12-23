@@ -12,7 +12,7 @@
         "status": { "fs.read": 0 },
         "headContent": { "fs.read": 0 },
         "branches": { "fs.read": 0 },
-        "switch": { "fs.read": 0 },
+        "switch": { "fs.read": 0, "fs.write": 0 },
         "remotes": { "fs.read": 0 },
         "files": { "fs.read": 0 },
         "grep": { "fs.read": 0 },
@@ -85,7 +85,7 @@
       },
       {
         "program": "git",
-        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "config", "--show-scope", "--null", "--name-only", "--get-regexp", "^(filter\\.|extensions\\.partialclone$|remote\\..*\\.promisor$)"],
+        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "config", "--show-scope", "--null", "--name-only", "--get-regexp", "^(filter\\.|extensions\\.partialclone$|remote\\..*\\.(promisor|partialclonefilter)$)"],
         "env": ["LC_ALL"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       },
@@ -106,7 +106,7 @@
       },
       {
         "program": "git",
-        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false", "diff", "HEAD", "-U0", "--no-ext-diff", "--no-textconv", "--no-color", "--no-prefix", "--no-renames", "--ignore-submodules=all"],
+        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false", "diff", "HEAD", "-U0", "--no-ext-diff", "--no-textconv", "--no-color", "--no-prefix", "--no-renames", "--ignore-submodules=all", "--relative"],
         "env": ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_*", "GIT_CONFIG_VALUE_*", "LC_ALL"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       },

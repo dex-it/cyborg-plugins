@@ -6,7 +6,7 @@
     "cyborg": "^1"
   },
   "provides": {
-    "cyborg.env": "1.0"
+    "cyborg.env": { "version": "1.0", "bundledOnly": ["snapshot"] }
   },
   "commands": {
     "managed-env.open": {},

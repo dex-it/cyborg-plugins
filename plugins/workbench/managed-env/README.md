@@ -20,7 +20,7 @@ needs: [ядро с ctx.os.envLayer]
 
 Отдаёт `cyborg.env` 1 (тип - в [`@cyborg-plugins/contracts`](https://github.com/dex-it/cyborg-plugins/tree/master/contracts)): `snapshot()` - что поставить и что снять, `stamp`/`stale` - отметка окружения сессии свёртками, без значений, `onChange`. Нужен потребителям, которым слой ядра не помогает: сессии на SSH-хосте и отметке «окружение устарело».
 
-`snapshot()` отдаёт значения: любой плагин, объявивший `cyborg.env`, может их прочитать.
+`snapshot()` отдаёт значения, поэтому открыт только плагинам поставки (`bundledOnly`): стороннему плагину ядро отвечает `PermissionDenied`; `stamp`, `stale` и `onChange` значений не несут и открыты всем.
 
 Команды `managed-env.*` вызывает только окно плагина; другим плагинам они не видны.
 

@@ -76,13 +76,14 @@ async function session(r: Rig, existing?: { sessionId: string; proc: Proc }): Pr
 const actionsOf = async (s: Session) => (await s.r.run('sessions.actions', s.sessionId)) as { actions: unknown[]; ready: boolean };
 
 describe('кнопки от модели: появление и снятие (FR-12007, FR-12008)', () => {
-  it('инструмент и инструкция есть у сессии; фрагмент кнопок стоит по id плагина раньше изоляции (D-00, п. 3), фрагмент изоляции не потерян', async () => {
+  it('инструмент и инструкция есть у сессии; фрагмент изоляции стоит раньше фрагмента кнопок (порядок ai-cyborg, FR-9001)', async () => {
     await using r = await withButtons();
     const s = await session(r);
     assert.ok((await s.mcp.tools()).some((t) => t.name === 'suggest_actions'));
     const prompt = s.proc.args[s.proc.args.indexOf('--append-system-prompt') + 1] ?? '';
-    assert.match(prompt, /^Если после ответа человеку понятны 1-2 следующих шага/);
-    assert.ok(prompt.indexOf('suggest_actions') < prompt.indexOf('В этих репозиториях параллельно работают другие сессии'));
+    assert.match(prompt, /^В этих репозиториях параллельно работают другие сессии/);
+    const buttons = prompt.indexOf('Если после ответа человеку понятны 1-2 следующих шага');
+    assert.ok(buttons > 0 && buttons < prompt.indexOf('suggest_actions'));
     r.clean();
   });
 
