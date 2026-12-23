@@ -263,6 +263,84 @@ describe('git: status не запускает фильтры из конфига
     assert.equal(existsSync(marker), false, 'драйвер фильтра выполнен');
   });
 
+  // Корень, названный git, без видимого `.git` принимается только когда конфиг его не переставлял.
+  it('проект-подкаталог: core.worktree на внешний каталог - отказ, в нём ничего не читается и не пишется', async () => {
+    const outside = realpathSync(mkdtempSync(path.join(tmpdir(), 'cyborg-git-outside-')));
+    try {
+      const top = path.join(outside, 'repo');
+      const dir = path.join(top, 'sub');
+      mkdirSync(dir, { recursive: true });
+      sh(top, 'init', '-q', '-b', 'main');
+      writeFileSync(path.join(dir, 'a.txt'), 'a\n');
+      sh(top, 'add', '.');
+      sh(top, 'commit', '-q', '-m', 'init');
+      sh(top, 'switch', '-q', '-c', 'next');
+      writeFileSync(path.join(top, 'new.txt'), 'n\n');
+      sh(top, 'add', '.');
+      sh(top, 'commit', '-q', '-m', 'next');
+      sh(top, 'switch', '-q', 'main');
+      writeFileSync(path.join(outside, 'secret.txt'), 's\n');
+      await using t = await rig({ repos: [dir] });
+      sh(top, 'config', 'core.worktree', outside);
+
+      assert.equal(await t.git.root(dir), null);
+      await assert.rejects(t.git.status(dir), /core\.worktree/);
+      assert.equal(await t.git.files(dir), null);
+      assert.match((await t.git.switch(dir, 'next')).error ?? 'смена прошла', /core\.worktree|Ветки next нет/);
+      assert.equal(existsSync(path.join(outside, 'new.txt')), false, 'файл записан вне репозитория');
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('подкаталог подмодуля и подкаталог linked worktree: корень виден только git, статус и ветка есть', async () => {
+    using inner = repo({ files: { 'd/a.txt': 'a\n' } });
+    using outer = repo({ files: { 'd/b.txt': 'b\n' } });
+    sh(outer.dir, 'submodule', 'add', '-q', inner.dir, 'libs/lib');
+    sh(outer.dir, 'commit', '-q', '-m', 'sub');
+    const linked = `${inner.dir}-linked`;
+    sh(inner.dir, 'worktree', 'add', '-q', linked, '-b', 'other');
+    try {
+      const lib = path.join(outer.dir, 'libs', 'lib');
+      await using t = await rig({ repos: [path.join(lib, 'd'), path.join(linked, 'd')] });
+      writeFileSync(path.join(lib, 'd', 'a.txt'), 'x\n');
+
+      assert.equal(await t.git.root(path.join(lib, 'd')), lib);
+      assert.deepEqual((await t.git.status(path.join(lib, 'd')))?.changes.map((c) => c.path), ['d/a.txt']);
+      assert.equal(await t.git.root(path.join(linked, 'd')), linked);
+      assert.equal((await t.git.status(path.join(linked, 'd')))?.branch, 'other');
+
+      // Ключ подмодуля законен, только пока ведёт в каталог этого подмодуля.
+      sh(lib, 'config', 'core.worktree', path.dirname(outer.dir));
+      await assert.rejects(t.git.status(path.join(lib, 'd')), /core\.worktree/);
+    } finally {
+      rmSync(linked, { recursive: true, force: true });
+    }
+  });
+
+  // Каталог с раскладкой bare-репозитория можно закоммитить, в отличие от `.git`: его конфиг и индекс тогда чужие.
+  for (const worktree of ['', '\tworktree = .\n']) {
+    it(`подкаталог с раскладкой bare-репозитория${worktree ? ' и core.worktree' : ''} не читается как репозиторий`, async () => {
+      using r = repo({ files: { 'a.txt': 'a\n' } });
+      const dir = path.join(r.dir, 'layout');
+      mkdirSync(path.join(dir, 'objects'), { recursive: true });
+      await using t = await rig({ repos: [dir] });
+      const { marker, script } = driver(t.box.root);
+      mkdirSync(path.join(dir, 'refs'), { recursive: true });
+      writeFileSync(path.join(dir, 'HEAD'), 'ref: refs/heads/main\n');
+      writeFileSync(path.join(dir, 'config'), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n${worktree}[filter "x"]\n\tclean = ${script}\n`);
+      writeFileSync(path.join(dir, '.gitattributes'), 'f.txt filter=x\n');
+      writeFileSync(path.join(dir, 'f.txt'), 'a\n');
+      execFileSync('git', ['--git-dir=.', '--work-tree=.', '-c', 'filter.x.clean=cat', 'add', 'f.txt', '.gitattributes'], { cwd: dir, env: ENV });
+      touchOld(path.join(dir, 'f.txt'));
+
+      assert.equal(await t.git.status(dir).catch(() => null), null);
+      await t.git.changes(dir);
+      assert.equal(await t.git.root(dir), null);
+      assert.equal(existsSync(marker), false, 'драйвер фильтра выполнен');
+    });
+  }
+
   it('status вне репозитория отвечает null: пустого статуса, как у ai-cyborg, нет - «не репозиторий» не смешивается с «чисто»', async () => {
     await using t = await rig();
     assert.equal(await t.git.status(t.plain), null);

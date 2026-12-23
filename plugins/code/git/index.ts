@@ -51,7 +51,7 @@ const plugin: PluginModule = {
       async populated(dir) {
         // Вне области чтения не видно, заполнен ли подмодуль, а пропустить заполненный - дать его фильтру запуститься.
         const absent = (error: unknown) => {
-          if ((error as { code?: unknown }).code === 'PermissionDenied') throw new Error('вложенный репозиторий вне области чтения: перекрыть его фильтры нельзя');
+          if ((error as { code?: unknown }).code === 'PermissionDenied') throw new Error('вложенный репозиторий вне области чтения, перекрыть его фильтры нельзя: добавьте в проект корень репозитория');
           return undefined;
         };
         const [self, dotGit] = await Promise.all([fs.stat(dir).catch(absent), fs.stat(`${dir}/.git`).catch(absent)]);

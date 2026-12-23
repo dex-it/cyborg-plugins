@@ -5,8 +5,10 @@
  * Начало аргументов любого запуска: конфиг репозитория из каталога человека недоверенный (SAFE_CONFIG ai-cyborg).
  * `core.fsmonitor=false` - команда из `.git/config` не запускается, `core.hooksPath=/dev/null` - хуки тоже, `--no-optional-locks` - чтение не пишет в индекс
  * и не будит наше же слежение за `.git`. `log.showSignature=false` - `gpg.program` из конфига не запускается командой, печатающей коммит.
+ * `safe.bareRepository=explicit` - каталог с раскладкой bare-репозитория (его, в отличие от `.git`, можно закоммитить) репозиторием не считается: с явным рабочим деревом
+ * git исполнил бы фильтры из его конфига.
  */
-export const SAFE_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'log.showSignature=false'] as const;
+export const SAFE_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'log.showSignature=false', '-c', 'safe.bareRepository=explicit'] as const;
 
 /**
  * Окружение любого запуска: git не открывает ни один транспорт и не докачивает объекты, что бы ни говорил конфиг репозитория. Плагин только читает и меняет ветку, сеть ему не нужна.
@@ -31,10 +33,14 @@ export const STATUS_ARGS = ['status', '--porcelain=v1', '-z', '--branch', '--unt
 /** Добавка к `STATUS_ARGS` при повторе после отказа: распознавание переименований читает содержимое объектов, а в partial clone его может не быть. */
 export const STATUS_PLAIN_FLAG = '--no-renames';
 export const FILTER_CONFIG_ARGS = [...CONFIG, OVERRIDE_KEY] as const;
+/** Задан ли `core.worktree` в конфиге репозитория. */
+export const WORKTREE_CONFIG_ARGS = [...CONFIG, String.raw`^core\.worktree$`] as const;
 /** Весь индекс с путями от корня рабочего дерева, откуда бы ни запускали: `status` из подкаталога смотрит на весь репозиторий. */
 export const LS_STAGE_ARGS = ['ls-files', '--stage', '-z', '--full-name', '--', ':/'] as const;
 export const FILES_ARGS = ['ls-files', '-z', '--cached', '--others', '--exclude-standard'] as const;
 export const ROOT_ARGS = ['rev-parse', '--show-toplevel'] as const;
+/** Каталог репозитория: по нему видно, что `core.worktree` - законный ключ подмодуля. */
+export const GIT_DIR_ARGS = ['rev-parse', '--absolute-git-dir'] as const;
 export const BRANCH_ARGS = ['rev-parse', '--abbrev-ref', 'HEAD'] as const;
 /** Размер объекта: `cat-file -s <HEAD:./путь>`. */
 export const SIZE_ARGS = ['cat-file', '-s'] as const;
