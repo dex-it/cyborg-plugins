@@ -37,6 +37,7 @@
     },
     "claude-extensions.size": {
       "args": [
+        "number",
         "number"
       ]
     },
@@ -117,12 +118,14 @@
   "permissions": {
     "fs.read": [
       "workspace",
+      "workspace.worktrees",
       "~/.claude",
       "~/.claude.json",
       "/Library/Application Support/ClaudeCode",
       "/etc/claude-code",
       "plugin-data"
     ],
+    "fs.read.protected": true,
     "process": [
       {
         "program": "$SHELL",

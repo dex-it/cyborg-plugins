@@ -2,7 +2,7 @@ import type { Disposable, UiContext } from '@cyborg-harness/contracts';
 import { filterTree, flatten, hubTree, installedTree, marketplaceTree, mcpTree, requestedDirs, slice, viewNote, type ExtData, type ExtNode, type ExtTab, type ExtView, type NodeAction } from '../extensions-model.ts';
 import { basename } from '../paths.ts';
 import { compileMatcher, queryProblem, type Matcher } from '../pattern.ts';
-import { DEFAULT_HEIGHT, MAX_HEIGHT, MIN_HEIGHT, TABS, type OpenData } from '../protocol.ts';
+import { DEFAULT_HEIGHT, DEFAULT_WIDTH, MAX_HEIGHT, MAX_WIDTH, MIN_HEIGHT, MIN_WIDTH, TABS, type OpenData } from '../protocol.ts';
 import { marketplaceSourceProblem, type ActionReply, type ActionScope, type BuiltinPlugin, type ExtensionsAction, type ExtensionsReply, type Hub, type HubContent, type HubOp, type ProbeEntry, type ProbeReply, type UsageCount, type UsageReply } from '../shared.ts';
 import { ago } from './ago.ts';
 import { el } from './dom.ts';
@@ -164,9 +164,9 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   const addHub = button('ext-add-hub', 'Добавить хаб…');
   const close = button('ext-close', 'Закрыть');
   footer.append(refresh, probeButton, addMarket, addHub, el('span', { className: 'spacer' }), close);
-  const grip = el('div', { id: 'ext-grip', title: 'Потяните или нажимайте стрелки вверх и вниз, чтобы изменить высоту; двойной щелчок или Home - высота по умолчанию' });
+  const grip = el('div', { id: 'ext-grip', title: 'Потяните или нажимайте стрелки, чтобы изменить размер окна; двойной щелчок или Home - размер по умолчанию' });
   grip.setAttribute('role', 'button');
-  grip.setAttribute('aria-label', 'Высота окна: стрелки вверх и вниз меняют, Home - высота по умолчанию');
+  grip.setAttribute('aria-label', 'Размер окна: стрелки меняют, Home - размер по умолчанию');
   grip.tabIndex = 0;
   page.append(tabs, bar, note, status, tree, form, footer, grip);
   root.append(sheet, page);
@@ -531,20 +531,25 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     void reload();
   }
 
-  // ---------- высота окна ----------
+  // ---------- размер окна ----------
 
   const heightNow = (): number => (typeof window === 'object' && window.innerHeight ? window.innerHeight : height);
   let height = data?.height ?? DEFAULT_HEIGHT;
+  let width = data?.width ?? DEFAULT_WIDTH;
+  /** Окно не шире 90% окна приложения: запомненная ширина может быть больше видимой, тогда правка начинается с видимой. */
+  const widthNow = (): number => (typeof window === 'object' && window.innerWidth && width - window.innerWidth > 40 ? window.innerWidth : width);
+  const clamp = (value: number, min: number, max: number): number => Math.round(Math.max(min, Math.min(value, max)));
 
-  function resize(next: number): void {
-    height = Math.round(Math.max(MIN_HEIGHT, Math.min(next, MAX_HEIGHT)));
-    void ctx.modal?.resize({ height }).catch(() => undefined);
+  function resize(nextWidth: number, nextHeight: number): void {
+    width = clamp(nextWidth, MIN_WIDTH, MAX_WIDTH);
+    height = clamp(nextHeight, MIN_HEIGHT, MAX_HEIGHT);
+    void ctx.modal?.resize({ height, width }).catch(() => undefined);
   }
 
-  const keep = (): void => void ctx.commands.run('claude-extensions.size', height).catch(() => undefined);
+  const keep = (): void => void ctx.commands.run('claude-extensions.size', height, width).catch(() => undefined);
 
   const reset = (): void => {
-    resize(DEFAULT_HEIGHT);
+    resize(DEFAULT_WIDTH, DEFAULT_HEIGHT);
     keep();
   };
 
@@ -552,20 +557,21 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     if (event.button !== 0) return;
     event.preventDefault();
     grip.setPointerCapture?.(event.pointerId);
-    const from = heightNow();
+    const from = { width: widthNow(), height: heightNow() };
     // Окно растёт под курсором, поэтому сдвиг считается по экрану, а не по координатам фрейма.
-    const start = event.screenY;
+    const start = { x: event.screenX, y: event.screenY };
     let moved = false;
     const move = (e: PointerEvent): void => {
-      if (e.screenY === start) return;
+      if (e.screenX === start.x && e.screenY === start.y) return;
       moved = true;
-      resize(from + e.screenY - start);
+      // Окно стоит по центру: правый край идёт за курсором, только если ширина растёт вдвое быстрее.
+      resize(from.width + 2 * (e.screenX - start.x), from.height + e.screenY - start.y);
     };
     const up = (): void => {
       grip.removeEventListener('pointermove', move);
       grip.removeEventListener('pointerup', up);
       grip.removeEventListener('pointercancel', up);
-      // Щелчок без сдвига не закрепляет высоту.
+      // Щелчок без сдвига не закрепляет размер.
       if (moved) keep();
     };
     grip.addEventListener('pointermove', move);
@@ -580,10 +586,10 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       return;
     }
     const step = event.shiftKey ? KEY_STEP * 4 : KEY_STEP;
-    const delta = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+    const delta = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
     if (!delta) return;
     event.preventDefault();
-    resize(heightNow() + delta);
+    resize(widthNow() + 2 * (delta[0] ?? 0), heightNow() + (delta[1] ?? 0));
     keep();
   });
 
