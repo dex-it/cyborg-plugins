@@ -16,6 +16,7 @@ description: "Как приложение на бандле ai-cyborg сравн
 ```bash
 gh workflow run bench.yml                  # таблица
 gh workflow run bench.yml -f strict=true   # расхождение с допуском - отказ
+gh workflow run bench.yml -f harness=<ветка> -f harness_before=master   # ядро из ветки и ядро «до» на одной машине
 ```
 
 То же вручную, на свободной машине:
