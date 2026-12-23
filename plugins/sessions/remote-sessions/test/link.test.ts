@@ -149,7 +149,7 @@ describe('Host: обрыв связи, переподключение, ввод 
     w.fake.channels[0]?.cut();
     w.fake.fail({ code: 255, stderr: 'dev1: Permission denied' });
     await assert.rejects(w.host.ensure(), /ssh-agent/);
-    assert.ok(w.clock.queue.some((t) => t.alive && RECONNECT_MS.includes(t.ms)), 'повтор остался назначен');
+    assert.equal(w.clock.queue.filter((t) => t.alive && RECONNECT_MS.includes(t.ms)).length, 1, 'повтор остался назначен');
     w.fake.fail(null);
     const timer = w.clock.queue.filter((t) => t.alive && RECONNECT_MS.includes(t.ms)).at(-1);
     w.clock.fire(timer?.ms ?? 0);

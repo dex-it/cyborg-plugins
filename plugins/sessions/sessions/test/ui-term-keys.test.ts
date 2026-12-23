@@ -25,6 +25,7 @@ describe('keyAction', () => {
     assert.deepEqual(keyAction(key({ code: 'KeyC', ctrlKey: true }), false), { pass: true });
     assert.deepEqual(keyAction(key({ code: 'KeyV', ctrlKey: true, shiftKey: true, metaKey: true }), false), { pass: true });
     assert.deepEqual(keyAction(key({ code: 'KeyC', ctrlKey: true, shiftKey: true, altKey: true }), false), { pass: true });
+    assert.deepEqual(keyAction(key({ code: 'KeyX', ctrlKey: true, shiftKey: true }), false), { pass: true }, 'другая клавиша');
   });
 
   it('на macOS Cmd+C и Cmd+V выполняют пункты меню окна: вид клавиши не трогает', () => {

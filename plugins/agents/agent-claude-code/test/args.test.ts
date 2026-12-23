@@ -79,6 +79,17 @@ describe('запуск как в Cyborg: оболочка входа, --settings
     assert.ok(!path.basename(spec.env.CYBORG_EVENTS ?? '').includes(String(process.pid)), 'pid в имени файла не нужен');
   });
 
+  it('без MCP запускает claude без --mcp-config', async () => {
+    await using r = await rig();
+    const spec = await r.agent.launch({ sessionId: 'n1', cwd: '/w', promptFragments: ['изоляция', 'кнопки'] });
+    const args = bare(spec.args);
+    assert.equal(args[1]?.split('\n').at(-1), 'exec claude --settings "$CYBORG_SETTINGS" "$@"');
+    assert.ok(!args.some((a) => a.startsWith('--mcp-config')));
+    assert.equal(args[args.indexOf('--append-system-prompt') + 1], 'изоляция\n\nкнопки', 'фрагменты как даны, повод к делегированию агент не добавляет');
+    assert.equal('CYBORG_MCP' in spec.env, false);
+    assert.equal('CYBORG_PLUGIN' in spec.env, false);
+  });
+
   it('скрипт запуска закреплён в правиле launch манифеста: --settings из данных плагина и аргументы только через "$@"', () => {
     const [rule] = manifest.permissions.launch as { program: string; args: string[]; env: string[] }[];
     assert.deepEqual(rule?.args, ['-lc', LAUNCH_SCRIPT, 'cyborg']);

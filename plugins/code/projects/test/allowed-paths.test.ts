@@ -4,10 +4,17 @@
 // а чистая функция `isInside` - как была. Обработчики `createPathHandlers` (list, files, read, root, branch, status, headContent, search, write) уходят в `files`, `git` и `search`.
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { symlink } from 'node:fs/promises';
+import path from 'node:path';
 import { describe, it } from 'node:test';
+import type { PluginContext, Remote } from '@cyborg-harness/contracts';
+import type { InlinePlugin } from '@cyborg-harness/testing';
+import type { GitV12 } from '@cyborg-plugins/contracts';
 import { isInside, isPlainPath } from '../model.ts';
-import { rig, type Rig } from './kit.ts';
+import { home as PLUGIN_DIR, rig, type Rig } from './kit.ts';
+
+const GIT_DIR = path.resolve(PLUGIN_DIR, '..', 'git');
 
 const code = async (promise: Promise<unknown>): Promise<string | undefined> => {
   try {
@@ -45,6 +52,25 @@ describe('isPlainPath (не строка, пустая, относительна
 });
 
 describe('корни проектов на шлюзе ядра', () => {
+  it('репозиторий, его содержимое и вложенный несуществующий путь (удалённый файл) разрешены', async () => {
+    await using t = await rig();
+    await t.kernel.waitForJournal({ kind: 'activated', pluginId: 'projects' });
+    const repo = await t.dir('repo');
+    await save(t, repo);
+    assert.deepEqual(await t.kernel.run('reader.list', repo), ['.cyborg', 'key.txt'], 'сам репозиторий');
+    assert.equal(await code(read(t, `${repo}/src/a.ts`)), 'NotFound', 'путь разрешён: отказа по правам нет, файла просто нет');
+  });
+
+  it('assert: отказ - исключение с причиной, разрешённый путь проходит', async () => {
+    await using t = await rig();
+    await t.kernel.waitForJournal({ kind: 'activated', pluginId: 'projects' });
+    const repo = await t.dir('repo');
+    await save(t, repo);
+    await assert.rejects(read(t, '/etc'), { code: 'PermissionDenied' });
+    await assert.rejects(t.kernel.run('reader.read', undefined), /string|строк|аргумент/i);
+    await assert.doesNotReject(t.kernel.run('reader.list', repo));
+  });
+
   it('репозиторий, его содержимое доступны остальным плагинам; сосед с общим префиксом, родитель и корень файловой системы - отказ', async () => {
     await using t = await rig();
     await t.kernel.waitForJournal({ kind: 'activated', pluginId: 'projects' });
@@ -125,6 +151,42 @@ describe('выбор каталога в диалоге (grant)', () => {
     assert.equal(await code(read(t, `${t.box.path('home')}/key.txt`)), 'PermissionDenied');
     t.dialog.push(['picked']);
     assert.equal(await t.kernel.run('projects.pick-dir'), null);
+  });
+
+  it('grant: выданный каталог разрешён, относительный не выдаётся', async () => {
+    await using t = await rig();
+    await t.kernel.waitForJournal({ kind: 'activated', pluginId: 'projects' });
+    const picked = await t.dir('picked');
+    await t.dir('picked/sub');
+    t.dialog.push(['picked']);
+    await t.kernel.run('projects.pick-dir');
+    assert.equal(await code(read(t, `${picked}/key.txt`)), 'PermissionDenied', 'относительный путь ничего не выдал');
+    t.dialog.push([picked]);
+    await t.kernel.run('projects.pick-dir');
+    assert.equal(await read(t, `${picked}/sub/key.txt`), 'ключ picked/sub');
+  });
+
+  it('корень каталога, не принадлежащего сессии, не выдаётся: родитель выбранного каталога остаётся закрытым', async () => {
+    let gitOfNeighbor: Remote<GitV12> | undefined;
+    const consumer: InlinePlugin = {
+      manifest: { id: 'consumer', version: '1.0.0', engines: { cyborg: '^1' }, requires: { 'cyborg.git': '^1' }, permissions: { 'fs.read': ['workspace'] } },
+      module: {
+        activate(ctx: PluginContext) {
+          gitOfNeighbor = ctx.contracts.get('cyborg.git', 1) as Remote<GitV12> | undefined;
+          return undefined;
+        },
+      },
+    };
+    await using t = await rig({ extra: [GIT_DIR, consumer] });
+    await t.kernel.waitForJournal({ kind: 'activated', pluginId: 'projects' });
+    await t.kernel.waitForJournal({ kind: 'activated', pluginId: 'consumer' });
+    const home = await t.dir('home');
+    execFileSync('git', ['init', '-q'], { cwd: home });
+    const picked = await t.dir('home/proj');
+    t.dialog.push([picked]);
+    assert.equal(await t.kernel.run('projects.pick-dir'), picked);
+    assert.equal(await gitOfNeighbor!.root(picked), home);
+    await assert.rejects(gitOfNeighbor!.status(home), { code: 'PermissionDenied' });
   });
 
   it('выбранный каталог не пропадает после сохранения других проектов в этом запуске', async () => {

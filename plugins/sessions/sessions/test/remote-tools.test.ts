@@ -8,6 +8,7 @@ import { describe, it } from 'node:test';
 import type { PtyHandle } from '@cyborg-harness/contracts';
 import { ChildSessions } from '../child-sessions.ts';
 import { Delegation } from '../delegation.ts';
+import { mcpHandler } from '../mcp.ts';
 import { Registry, type Tab } from '../registry.ts';
 import { Tokens } from '../tokens.ts';
 import { createSessionTools, describePeers, type PeerInfo, type RemoteToolsPort, sessionTools, validateCloseAgent, validateReport, validateSpawn } from '../tools.ts';
@@ -203,22 +204,46 @@ describe('токены удалённых сессий: Tokens.adopt', () => {
   });
 });
 
+describe('токены удалённых сессий: вход сервера', () => {
+  it('issue выдаёт токен без конфига, accept принимает известный; disconnect отзывает оба', async () => {
+    const tokens = new Tokens();
+    const callers: Record<string, number> = { s5: 5, s6: 6 };
+    const handler = mcpHandler({ callerOf: (token) => callers[tokens.sessionOf(token) ?? ''], backend: { tools: () => [], call: async () => '' }, version: 'v' });
+    const post = async (token: string): Promise<number> =>
+      (await handler({ method: 'POST', path: '/mcp', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).status;
+    const issued = tokens.issue('s5');
+    assert.match(issued, /^[\w-]{43}$/);
+    // Известный токен (его держит демон на хосте) принимается только по форме выданного: `known-token` ai-cyborg здесь отвергается.
+    const known = 'k'.repeat(43);
+    tokens.issue('s6');
+    assert.equal(tokens.adopt('s6', known), true);
+    assert.equal(await post(issued), 200);
+    assert.equal(await post(known), 200);
+    tokens.revoke('s5');
+    tokens.revoke('s6');
+    assert.equal(await post(issued), 401);
+    assert.equal(await post(known), 401);
+  });
+});
+
 describe('итог удалённой сессии (Delegation.reportLocal)', () => {
   function rig() {
     const registry = new Registry(() => undefined);
     const stored = new Map<string, string>();
     const children = new ChildSessions('/c.json', { readText: async (f) => stored.get(f) ?? Promise.reject(new Error('нет')), writeText: async (f, t) => void stored.set(f, t) });
     const notes: string[] = [];
-    const delegation = new Delegation({ registry, children, log: () => undefined, announce: () => undefined, closeTab: async () => undefined, notify: (t, b) => void notes.push(`${t}|${b}`), revoke: () => undefined, quietMs: 0 });
+    const closed: string[] = [];
+    const killed: string[] = [];
+    const delegation = new Delegation({ registry, children, log: () => undefined, announce: () => undefined, closeTab: async (tab) => void closed.push(tab.sessionId), notify: (t, b) => void notes.push(`${t}|${b}`), revoke: () => undefined, quietMs: 0 });
     const writes: string[] = [];
     const open = (sessionId: string, title: string, lineage = {}): Tab => {
-      const handle = { id: 1, pid: 1, write: async (d: string) => void writes.push(d), resize: async () => undefined, kill: async () => undefined, onExit: () => ({ dispose() {} }), share: async () => 't' } as unknown as PtyHandle;
+      const handle = { id: 1, pid: 1, write: async (d: string) => void writes.push(d), resize: async () => undefined, kill: async () => void killed.push(sessionId), onExit: () => ({ dispose() {} }), share: async () => 't' } as unknown as PtyHandle;
       const tab: Tab = { sessionId, doc: `d-${sessionId}`, title, agent: 'remote-sessions', dirs: ['/a'], handle };
       registry.add(tab);
       delegation.attach(tab, lineage);
       return tab;
     };
-    return { delegation, notes, open, writes, registry };
+    return { delegation, notes, open, writes, registry, closed, killed };
   }
 
   it('удалённая без открывшей: итог - уведомление рабочего стола с хостом; повтор за круг - отказ', () => {
@@ -229,6 +254,29 @@ describe('итог удалённой сессии (Delegation.reportLocal)', ()
     assert.match(r.delegation.reportLocal(1, { status: 'ok', summary: 'готово' }), /Итог принят/);
     assert.deepEqual(r.notes, ['CC1 · dev1|ok: готово']);
     assert.throws(() => r.delegation.reportLocal(1, { status: 'ok', summary: 'ещё' }), /уже отправлен/);
+  });
+
+  it('итог вкладки человека - уведомление, сессия не останавливается', async () => {
+    const r = rig();
+    r.open('s1', 'Claude Code 1');
+    r.delegation.setRemote('s1', { host: 'dev1', sid: 'a'.repeat(8) });
+    r.delegation.reportLocal(1, { status: 'blocked', summary: 'нужен человек' });
+    const [title, body] = (r.notes[0] ?? '').split('|');
+    assert.equal(title, 'CC1 · dev1');
+    assert.match(body ?? '', /^blocked: нужен человек/);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(r.killed, []);
+    assert.deepEqual(r.closed, []);
+  });
+
+  it('итог вкладки spawn_agent, когда вызвавшей сессии уже нет, - уведомление рабочего стола', () => {
+    const r = rig();
+    r.open('s2', 'Claude Code 1', { parent: 'ушедшая' });
+    r.delegation.setRemote('s2', { host: 'dev1', sid: 'b'.repeat(8) });
+    r.delegation.reportLocal(1, { status: 'ok', summary: 'готово' });
+    const [title, body] = (r.notes[0] ?? '').split('|');
+    assert.equal(title, 'CC1 · dev1');
+    assert.match(body ?? '', /^ok: готово/);
   });
 
   it('локальная без открывшей по-прежнему не сдаёт итог', () => {

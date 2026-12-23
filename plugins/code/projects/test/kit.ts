@@ -11,12 +11,13 @@ export const home = path.resolve(import.meta.dirname, '..');
 
 const manifest = (id: string, extra: Record<string, unknown>): Record<string, unknown> => ({ id, version: '1.0.0', engines: { cyborg: '^1' }, ...extra });
 
-/** Плагин с правом читать область workspace: `reader.read <путь>` отдаёт текст файла или бросает отказ ядра. */
+/** Плагин с правом читать область workspace: `reader.read <путь>` отдаёт текст файла, `reader.list <каталог>` - имена в нём, или бросает отказ ядра. */
 export const reader: InlinePlugin = {
-  manifest: manifest('reader', { commands: { 'reader.read': { args: ['string'] } }, permissions: { 'fs.read': ['workspace'] } }),
+  manifest: manifest('reader', { commands: { 'reader.read': { args: ['string'] }, 'reader.list': { args: ['string'] } }, permissions: { 'fs.read': ['workspace'] } }),
   module: {
     activate(ctx: PluginContext) {
       ctx.commands.register('reader.read', (file) => ctx.os.fs.readText(String(file)));
+      ctx.commands.register('reader.list', async (dir) => (await ctx.os.fs.list(String(dir))).map((e) => e.name));
       return undefined;
     },
   },
@@ -79,7 +80,7 @@ export interface RigOptions {
   /** Разделы слоя пользователя: каталоги из него ядро принимает корнями без выбора в диалоге (так человек подтвердил их раньше). */
   readonly userConfig?: Record<string, Record<string, unknown>>;
   readonly state?: Record<string, Record<string, unknown>>;
-  readonly extra?: readonly InlinePlugin[];
+  readonly extra?: readonly (string | InlinePlugin)[];
   readonly box?: Sandbox;
 }
 
@@ -95,7 +96,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig & AsyncDisposab
     state: state.store,
     os: { dialog: { open: async () => dialog.shift() ?? [] } },
     // `buttons` - место `command-buttons`: `writeProjectFile` открыт только поставке.
-    load: { reservedPrefixes: ['cyborg.'], bundled: ['projects', 'trackers', 'buttons'] },
+    load: { reservedPrefixes: ['cyborg.'], bundled: ['projects', 'trackers', 'buttons', 'git'] },
   });
   const dir = (name: string): Promise<string> => makeDir(box, name);
   return {

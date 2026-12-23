@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { TrackerSettings } from '../refs.ts';
-import { OFF, SourceSettings, authLines, type SettingsStore } from '../settings.ts';
+import { OFF, SourceSettings, authLines, readByProject, type SettingsStore } from '../settings.ts';
 import { repo, rig, until, type Rig } from './kit.ts';
 
 /** Раздел config слоя воркспейса: в файле воркспейса он лежит под `settings.trackers` (так же, как `settings.projects` у `projects`). */
@@ -73,6 +73,33 @@ describe('FR-1019 / FR-1010: SourceSettings.save (прежний saveProjectsSta
   });
 });
 
+describe('запись раздела byProject (прежние TrackerSettingsStore и ProjectStore)', () => {
+  /** Действующие источники проекта p1 при таком содержимом раздела: раздел читается тем же разбором, что у плагина. */
+  const stored = (raw: unknown) => new SourceSettings({ read: () => readByProject(raw), write: async () => {} }, () => {}).of('p1');
+
+  it('первый запуск и битый файл - обе галочки выключены', async () => {
+    assert.deepEqual(await stored(undefined), { github: false, gitlab: false });
+    assert.deepEqual(await stored('{oops'), { github: false, gitlab: false });
+  });
+  it('нестрогие значения в файле не включают источник', async () => {
+    assert.deepEqual(await stored({ p1: { github: 'true', gitlab: 1 } }), { github: false, gitlab: false });
+  });
+  it('состояние переживает «перезапуск» с флагами источников у каждого проекта', async () => {
+    using r = repo();
+    const projects = [{ id: '1', repos: [r.dir], trackers: { github: true, gitlab: false } }, { id: '2', repos: [r.dir], trackers: { github: false, gitlab: true } }];
+    await using first = await rig({ projects });
+    assert.deepEqual(byProject(first), { '1': projects[0]?.trackers, '2': projects[1]?.trackers });
+    await using second = await rig({ saved: projects });
+    const flags: unknown[] = [];
+    for (const id of ['1', '2']) {
+      const form = (await second.run('projects.form', id)) as { sections: { provider: string; values: { github: boolean; gitlab: boolean } }[] };
+      const values = form.sections.find((s) => s.provider === 'trackers')?.values;
+      flags.push({ github: values?.github, gitlab: values?.gitlab });
+    }
+    assert.deepEqual(flags, projects.map((p) => p.trackers));
+  });
+});
+
 describe('FR-1009: строки состояния входа в секции', () => {
   const status = (over: Record<string, unknown>) => ({ github: { state: 'logged-out' }, gitlab: { state: 'logged-out' }, ...over }) as never;
   it('GitHub: одна строка; вход, команда входа, отсутствие gh, сбой проверки', () => {
@@ -81,13 +108,16 @@ describe('FR-1009: строки состояния входа в секции', 
     assert.match(authLines('github', false, status({}))[0] ?? '', /^выключен/);
     assert.match(authLines('github', true, status({}))[0] ?? '', /gh auth login/);
     assert.match(authLines('github', true, status({ github: { state: 'missing' } }))[0] ?? '', /gh не установлен/);
+    assert.ok(!/auth login/.test(authLines('github', true, status({ github: { state: 'missing' } }))[0] ?? ''));
     assert.match(authLines('github', true, status({ github: { state: 'error', message: 'нет сети' } }))[0] ?? '', /Проверка не удалась: нет сети/);
+    assert.ok(!/auth login/.test(authLines('github', true, status({ github: { state: 'error', message: 'нет сети' } }))[0] ?? ''));
   });
   it('GitLab: строка на хост, хосты без входа - шум; если входа нет нигде - одна строка с командой', () => {
     assert.match(authLines('gitlab', true, status({}))[0] ?? '', /glab auth login$/);
     const hosts = authLines('gitlab', true, status({ gitlab: { state: 'hosts', hosts: [{ host: 'gitlab.com', auth: { state: 'logged-out' } }, { host: 'h2', auth: { state: 'logged-in', user: 'u' } }] } }));
     assert.deepEqual(hosts, ['h2: включён · вход выполнен: u']);
     const none = authLines('gitlab', true, status({ gitlab: { state: 'hosts', hosts: [{ host: 'gitlab.com', auth: { state: 'logged-out' } }] } }));
+    assert.equal(none.length, 1);
     assert.match(none[0] ?? '', /glab auth login$/);
   });
 });

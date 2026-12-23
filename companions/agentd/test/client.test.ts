@@ -123,6 +123,7 @@ describe('client.js attach: терминал сессии', () => {
     proc.exit(0);
     assert.equal(await cl.exit, 0, cl.out.err);
     assert.match(cl.out.text, /\[сессия на хосте завершена, код 0\]/);
+    assert.equal(cl.out.text.split('до подключения').length, 2, 'вывод из кольца показан один раз');
     assert.ok(r.execs.some((e) => e.file === 'stty' && e.args.join(' ') === '-F /dev/pts/9 rows 30 cols 100'), 'размер терминала клиента дошёл до pty сессии на хосте');
   });
 

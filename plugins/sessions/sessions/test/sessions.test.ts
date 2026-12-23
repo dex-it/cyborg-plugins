@@ -58,6 +58,7 @@ test('сессия открывается, принимает ввод и раз
   await until('exit', () => r.events.some((e) => e.change.type === 'exit'));
   assert.deepEqual(r.events.at(-1), { sessionId: opened.sessionId, title, change: { type: 'exit', code: 0 } });
   await until('файл событий убран на выходе', async () => !(await exists(file)));
+  assert.equal(await exists(file), false);
   assert.deepEqual(await r.run('sessions.running'), [], 'вышедшая сессия не числится идущей');
   r.clean();
 });
@@ -91,15 +92,28 @@ test('сессия не получает окружение приложения
   assert.ok(names.includes('CYBORG_MCP_TOKEN'));
 });
 
+test('без MCP и плагина не наследует их у родительской сессии Cyborg', async () => {
+  await using r = await rig({ env: { CYBORG_MCP: '/parent/mcp.json', CYBORG_PLUGIN: '/parent/plugin' } });
+  await r.sessions.create({ cwd: r.repoA });
+  const env = r.last().options.env;
+  assert.equal('CYBORG_MCP' in env, false);
+  assert.equal('CYBORG_PLUGIN' in env, false);
+});
+
 test('считаются только работающие сессии', async () => {
   await using r = await rig();
+  assert.equal(((await r.run('sessions.running')) as unknown[]).length, 0);
   const a = await r.sessions.create({ cwd: r.repoA });
   await r.sessions.create({ cwd: r.repoB });
   assert.equal(((await r.run('sessions.running')) as unknown[]).length, 2);
   await r.run('sessions.kill', a.sessionId);
   r.kernel.pty.procs[0]?.exit(0);
   await until('одна сессия', async () => ((await r.run('sessions.running')) as unknown[]).length === 1);
+  assert.equal(((await r.run('sessions.running')) as unknown[]).length, 1);
   assert.equal(r.kernel.pty.procs[0]?.killed, 'SIGHUP');
+  r.kernel.pty.procs[1]?.exit(0);
+  await until('ни одной', async () => ((await r.run('sessions.running')) as unknown[]).length === 0);
+  assert.equal(((await r.run('sessions.running')) as unknown[]).length, 0);
 });
 
 test('каталоги работающих сессий: рабочий и дополнительные заняты, текущий каталог после перехода в worktree - нет; вышедшая сессия их не держит', async () => {
