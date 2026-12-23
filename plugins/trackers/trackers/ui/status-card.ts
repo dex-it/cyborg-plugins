@@ -1,7 +1,7 @@
 import type { Disposable, UiContext } from '@cyborg-harness/contracts';
 import type { Card, IssueDetailView, IssueRow, JiraSection, MrRow, MrSection } from '../status-card.ts';
 import { reloadLabel } from '../status-card.ts';
-import type { DetailsAnswer, ToCardView } from '../status-activate.ts';
+import type { CardState, DetailsAnswer, ToCardView } from '../status-activate.ts';
 import { cy, el, messageOf } from './status-dom.ts';
 import { NO_LAUNCH, ownButtons, readLaunch } from './launch.ts';
 
@@ -200,10 +200,12 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     content.scrollTop = scroll;
   }
 
+  let pushed = false;
   const subscription = ctx.channel.onMessage((message) => {
     const m = message as ToCardView | { type: 'launch' } | undefined;
     if (m?.type === 'launch') return loadLaunch();
     if (m?.type !== 'card') return;
+    pushed = true;
     card = m.card;
     render();
   });
@@ -218,6 +220,13 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   document.addEventListener('click', onOutside);
   render();
   loadLaunch();
+  // Выборка могла кончиться между открытием окна и подпиской - то сообщение никто не получил, поэтому состояние спрашивается заново.
+  void run('trackers.status.card').then((state) => {
+    const current = (state as CardState | undefined)?.card;
+    if (disposed || pushed || !current) return;
+    card = current;
+    render();
+  }, fail);
   box.focus({ preventScroll: true });
   return {
     dispose() {
