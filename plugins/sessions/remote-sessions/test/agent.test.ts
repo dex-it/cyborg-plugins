@@ -4,10 +4,12 @@ import { describe, it } from 'node:test';
 import type { AgentEvent } from '@cyborg-harness/contracts';
 import { makeAgent, type AgentDeps } from '../agent.ts';
 import { translate, waitingReason, wholeLines } from '../events.ts';
-import type { Host } from '../host.ts';
+import { Host } from '../host.ts';
 import type { RemoteService } from '../service.ts';
 import type { Ssh, SshResult } from '../ssh.ts';
 import type { AgentWithDelete } from '@cyborg-plugins/contracts';
+import { bundle } from './kit.ts';
+import { fakeSsh } from './link-kit.ts';
 
 const SID = '11111111-1111-1111-1111-111111111111';
 const line = (record: object): string => `${JSON.stringify(record)}\n`;
@@ -184,6 +186,20 @@ describe('launch спящей сессии', () => {
     const live: unknown[] = [];
     await agentWith(f.ssh, { service: { wakeSession: () => (live.push(1), Promise.resolve({})) } }).launch({ sessionId: 'tab2', cwd: '/l', resumeId: SID });
     assert.deepEqual(live, [], 'работающая сессия не будится');
+  });
+
+  it('канал держится от проверки сессии до конца пробуждения: просьба другой операции закрыть его ждёт', async () => {
+    const b = await bundle();
+    const fake = fakeSsh(b.version, { reply: (m) => (m.type === 'list' ? { type: 'list', sessions: [{ sid: SID, asleep: true, dirs: ['/r/a'], cwd: '/h/a' }] } : m.type === 'wake' ? { type: 'woken' } : undefined) });
+    const host = new Host({ host: 'dev1', ssh: fake.ssh as unknown as Ssh, bundle: b, instance: 'i-1', wanted: () => false });
+    const woke: string[] = [];
+    const wakeSession = async (h: Host): Promise<void> => {
+      h.closeIfIdle();
+      woke.push((await h.request({ type: 'wake' })).type);
+    };
+    await agentWith(fakeFile().ssh, { service: { wakeSession }, host }).launch({ sessionId: 'tab', cwd: '/l', resumeId: SID });
+    assert.deepEqual(woke, ['woken']);
+    assert.equal(host.state, 'offline', 'после пробуждения отложенная просьба исполнена');
   });
 
   it('хост сессии - тот, что назвала служба: терминал идёт на него, сессия без хоста (служба вернула null) - запуск без цели', async () => {
