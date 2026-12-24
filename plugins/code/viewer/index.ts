@@ -193,8 +193,9 @@ const plugin: PluginModule = {
       await ctx.os.shell.openPath(path);
     });
 
-    // Запуск файла (фича 18): оба канала принимают только путь (FR-18009), остальное решает плагин. Команды закрыты другим плагинам: запускает человек из вида;
-    // пункт «Запустить в терминале» дерева идёт контрактом `cyborg.terminal` (`runFile`): по контракту вопрос задаётся перед каждым запуском, без запомненных одобрений.
+    // Запуск файла (фича 18): оба канала принимают только путь (FR-18009), остальное решает плагин. Команды закрыты другим плагинам: запускает человек из вида.
+    // По контракту `cyborg.terminal` `runFile` спрашивает перед каждым запуском, без запомненных одобрений; пункт «Запустить в терминале» дерева идёт `runFileTrusted`
+    // (только поставка) - тем же путём и с тем же хранилищем одобрений, что кнопка.
     const host = ctx.os.process === undefined ? undefined : hostOf(ctx);
     const runner = host === undefined ? undefined : createRunner(host);
     if (host !== undefined) void sweepTemp(ctx).catch((error: unknown) => ctx.log(`временные файлы запуска: ${messageOf(error)}`, 'warn'));
@@ -229,7 +230,13 @@ const plugin: PluginModule = {
       return reply;
     };
     ctx.commands.register('viewer.run', (file) => runFile(file));
-    if (host !== undefined) ctx.contracts.provide('cyborg.terminal', '1.0', { ...createTerminal(host), runnable, runFile: async (file: string) => void (await runFile(file, true)) });
+    if (host !== undefined)
+      ctx.contracts.provide('cyborg.terminal', '1.1', {
+        ...createTerminal(host),
+        runnable,
+        runFile: async (file: string) => void (await runFile(file, true)),
+        runFileTrusted: async (file: string) => void (await runFile(file)),
+      });
 
     // Проверка текста окна редактора: владелец схемы - вызвавший, проверяет плагин (вид схему не разбирает).
     ctx.commands.register('viewer.validate', (text, schema) => checkJson(String(text), isRecord(schema) ? schema : null));

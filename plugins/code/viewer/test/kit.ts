@@ -89,6 +89,8 @@ export interface RigOptions {
   readonly noGit?: boolean;
   readonly os?: StartKernelOptions['os'];
   readonly extra?: readonly (string | InlinePlugin)[];
+  /** Плагины поставки среди `extra`: им открыты члены `bundledOnly`. */
+  readonly bundled?: readonly string[];
 }
 
 export interface Rig extends AsyncDisposable {
@@ -121,7 +123,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     plugins: [PLUGIN_DIR, PROJECTS_DIR, ...(options.noGit ? [] : [GIT_DIR]), reader.plugin, blind.plugin, ...(options.extra ?? [])],
     os: { env: { PATH: box.env.PATH ?? '', HOME: box.root }, ...options.os },
     load: {
-      bundled: ['viewer', 'projects', 'git'],
+      bundled: ['viewer', 'projects', 'git', ...(options.bundled ?? [])],
       onLog: (pluginId, message) => void (pluginId === 'viewer' && logs.push(message)),
       onViewMessage: (pluginId, view, message) => {
         if (pluginId !== 'viewer' || view !== 'main') return;

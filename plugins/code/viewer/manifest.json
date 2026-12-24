@@ -8,9 +8,12 @@
   "provides": {
     "cyborg.editor": "1.0",
     "cyborg.terminal": {
-      "version": "1.0",
+      "version": "1.1",
       "guard": {
         "run": {
+          "fs.read": "0.cwd"
+        },
+        "runTrusted": {
           "fs.read": "0.cwd"
         },
         "runnable": {
@@ -18,8 +21,15 @@
         },
         "runFile": {
           "fs.read": 0
+        },
+        "runFileTrusted": {
+          "fs.read": 0
         }
-      }
+      },
+      "bundledOnly": [
+        "runTrusted",
+        "runFileTrusted"
+      ]
     }
   },
   "optional": {
@@ -186,96 +196,12 @@
         ]
       },
       {
-        "program": "x-terminal-emulator",
-        "args": [],
-        "env": [
-          "DISPLAY",
-          "WAYLAND_DISPLAY",
-          "XAUTHORITY",
-          "XDG_RUNTIME_DIR",
-          "DBUS_SESSION_BUS_ADDRESS"
-        ]
-      },
-      {
-        "program": "gnome-terminal",
-        "args": [],
-        "env": [
-          "DISPLAY",
-          "WAYLAND_DISPLAY",
-          "XAUTHORITY",
-          "XDG_RUNTIME_DIR",
-          "DBUS_SESSION_BUS_ADDRESS"
-        ]
-      },
-      {
-        "program": "konsole",
-        "args": [],
-        "env": [
-          "DISPLAY",
-          "WAYLAND_DISPLAY",
-          "XAUTHORITY",
-          "XDG_RUNTIME_DIR",
-          "DBUS_SESSION_BUS_ADDRESS"
-        ]
-      },
-      {
-        "program": "xfce4-terminal",
-        "args": [],
-        "env": [
-          "DISPLAY",
-          "WAYLAND_DISPLAY",
-          "XAUTHORITY",
-          "XDG_RUNTIME_DIR",
-          "DBUS_SESSION_BUS_ADDRESS"
-        ]
-      },
-      {
-        "program": "kitty",
-        "args": [],
-        "env": [
-          "DISPLAY",
-          "WAYLAND_DISPLAY",
-          "XAUTHORITY",
-          "XDG_RUNTIME_DIR",
-          "DBUS_SESSION_BUS_ADDRESS"
-        ]
-      },
-      {
-        "program": "alacritty",
-        "args": [],
-        "env": [
-          "DISPLAY",
-          "WAYLAND_DISPLAY",
-          "XAUTHORITY",
-          "XDG_RUNTIME_DIR",
-          "DBUS_SESSION_BUS_ADDRESS"
-        ]
-      },
-      {
-        "program": "wezterm",
-        "args": [],
-        "env": [
-          "DISPLAY",
-          "WAYLAND_DISPLAY",
-          "XAUTHORITY",
-          "XDG_RUNTIME_DIR",
-          "DBUS_SESSION_BUS_ADDRESS"
-        ]
-      },
-      {
-        "program": "foot",
-        "args": [],
-        "env": [
-          "DISPLAY",
-          "WAYLAND_DISPLAY",
-          "XAUTHORITY",
-          "XDG_RUNTIME_DIR",
-          "DBUS_SESSION_BUS_ADDRESS"
-        ]
-      },
-      {
-        "program": "xterm",
-        "args": [],
+        "program": "sh",
+        "args": [
+          "-c",
+          "case $1 in x-terminal-emulator|gnome-terminal|konsole|xfce4-terminal|kitty|alacritty|wezterm|foot|xterm) ;; *) echo \"Эмулятор не из перечня: $1\" >&2; exit 64 ;; esac\ne=$(mktemp) || exit 1\nexec 3>\"$e\" 4<\"$e\"\nrm -f -- \"$e\"\nsetsid \"$@\" </dev/null >/dev/null 2>&3 3>&- 4<&-\nc=$?\n[ \"$c\" -eq 0 ] || head -n 5 <&4 >&2\nexit \"$c\"",
+          "cyborg-term"
+        ],
         "env": [
           "DISPLAY",
           "WAYLAND_DISPLAY",

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { checkPlugin } from '@cyborg-harness/core/plugin-check';
 import { CHANNELS } from '../index.ts';
-import { DISPLAY_VARS, EXEC_SCRIPT, EXEC_TAG, HASH_SCRIPT, HASH_TAG, TEMP_SCRIPT, TEMP_TAG, WHICH_SCRIPT, WHICH_TAG } from '../run-host.ts';
+import { DISPLAY_VARS, EXEC_SCRIPT, EXEC_TAG, HASH_SCRIPT, HASH_TAG, LAUNCH_SCRIPT, LAUNCH_TAG, TEMP_SCRIPT, TEMP_TAG, WHICH_SCRIPT, WHICH_TAG } from '../run-host.ts';
 import { MAC_SCRIPT, RUN_SCRIPT, TERMINALS } from '../run-text.ts';
 import type { TabInfo } from '../protocol.ts';
 import { PLUGIN_DIR, pause, repo, rig, until } from './kit.ts';
@@ -35,7 +35,7 @@ describe('плагин viewer: состав', () => {
     assert.equal(manifest.permissions['pty'], undefined);
   });
 
-  it('право process - ровно эти программы с закреплёнными аргументами: osascript с постоянным скриптом окна, четыре скрипта sh и девять эмуляторов; тексты равны константам кода', () => {
+  it('право process - ровно эти программы с закреплёнными аргументами: osascript с постоянным скриптом окна и пять скриптов sh, эмуляторы - только через свой скрипт; тексты равны константам кода', () => {
     const rules = manifest.permissions['process'] as { program: string; args: string[]; env?: string[] }[];
     assert.deepEqual(rules[0], { program: 'osascript', args: [...MAC_SCRIPT.flatMap((l) => ['-e', l]), '/bin/sh'] });
     assert.deepEqual(rules.slice(1, 5), [
@@ -44,8 +44,8 @@ describe('плагин viewer: состав', () => {
       { program: 'sh', args: ['-c', HASH_SCRIPT, HASH_TAG] },
       { program: 'sh', args: ['-c', TEMP_SCRIPT, TEMP_TAG] },
     ]);
-    assert.deepEqual(rules.slice(5), TERMINALS.map((t) => ({ program: t, args: [], env: [...DISPLAY_VARS] })));
-    assert.equal(rules.length, 5 + TERMINALS.length);
+    assert.deepEqual(rules.slice(5), [{ program: 'sh', args: ['-c', LAUNCH_SCRIPT, LAUNCH_TAG], env: [...DISPLAY_VARS] }]);
+    for (const name of TERMINALS) assert.ok(LAUNCH_SCRIPT.includes(name), name);
     assert.deepEqual(manifest.permissions['env'], ['SHELL', 'TERMINAL', ...DISPLAY_VARS], 'читаются только оболочка, выбранный эмулятор и переменные показа');
   });
 
@@ -56,8 +56,15 @@ describe('плагин viewer: состав', () => {
     }
   });
 
-  it('отдаёт cyborg.editor 1.0 и cyborg.terminal 1.0 с проверкой права читать у вызывающего; git берёт необязательно (без него вид без сравнения), управляемое окружение - тоже; соседей не требует', () => {
-    assert.deepEqual(manifest.provides, { 'cyborg.editor': '1.0', 'cyborg.terminal': { version: '1.0', guard: { run: { 'fs.read': '0.cwd' }, runnable: { 'fs.read': 0 }, runFile: { 'fs.read': 0 } } } });
+  it('отдаёт cyborg.editor 1.0 и cyborg.terminal 1.1 с проверкой права читать у вызывающего, запуск без вопроса - только поставке; git берёт необязательно (без него вид без сравнения), управляемое окружение - тоже; соседей не требует', () => {
+    assert.deepEqual(manifest.provides, {
+      'cyborg.editor': '1.0',
+      'cyborg.terminal': {
+        version: '1.1',
+        guard: { run: { 'fs.read': '0.cwd' }, runTrusted: { 'fs.read': '0.cwd' }, runnable: { 'fs.read': 0 }, runFile: { 'fs.read': 0 }, runFileTrusted: { 'fs.read': 0 } },
+        bundledOnly: ['runTrusted', 'runFileTrusted'],
+      },
+    });
     assert.deepEqual(manifest.optional, { 'cyborg.git': '^1', 'cyborg.sessions': '^1', 'cyborg.env': '^1' }, 'сессии - необязательно: клоны удалённой вкладки (FR-17006)');
     assert.equal(manifest.requires, undefined);
   });
