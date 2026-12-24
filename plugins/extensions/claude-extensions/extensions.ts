@@ -27,6 +27,7 @@ import {
   describeSource,
   mapLimit,
   mcpServersOf,
+  parseJson,
   readCatalog,
   readClaudeJson,
   readComponents,
@@ -120,7 +121,7 @@ export function parseJsonOutput(text: string): unknown {
   } catch {
     const at = text.search(/^[[{]/m);
     if (at < 0) throw new Error('вывод не JSON');
-    return JSON.parse(text.slice(at));
+    return parseJson(text.slice(at), 'вывод не JSON');
   }
 }
 
