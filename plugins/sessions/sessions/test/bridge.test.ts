@@ -1,8 +1,10 @@
 // Главная часть для видов: `sessions.tabs`, закрытие вкладки, команды путей, ссылок и буфера обмена, история проекта, толчки каналом, заголовок окна.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Agent } from '@cyborg-harness/contracts';
+import type { InlinePlugin } from '@cyborg-harness/testing';
 import { until } from './dom.ts';
-import { rig, settle, writeJournal, UUID_A } from './kit.ts';
+import { rig, settle, writeJournal, UUID_A, UUID_B } from './kit.ts';
 import type { TabInfo } from '../tab-info.ts';
 
 interface Row {
@@ -108,6 +110,37 @@ test('sessions.history.delete: репозиторий вне проекта, н�
   await assert.rejects(r.run('sessions.history.delete', 'нет', r.repoA, [UUID_A], 'agent-claude-code'), /Проект не найден/);
   assert.equal(((await r.run('sessions.history.list', 'p1')) as Row[]).length, 1, 'ничего не стёрто');
   assert.deepEqual(await r.run('sessions.history.delete', 'p1', r.repoA, [UUID_A], 'agent-claude-code'), { deleted: [UUID_A], failed: [] });
+});
+
+test('агент без членов deleteHistory и namedHistory: удаление идёт его командой history.delete, пропавшая избранная не ломает список', async () => {
+  const deleted: unknown[][] = [];
+  const other: InlinePlugin = {
+    manifest: {
+      id: 'zz-agent',
+      version: '1.0.0',
+      engines: { cyborg: '^1' },
+      provides: { 'cyborg.agent': '1.2' },
+      commands: { 'zz-agent.history.delete': { args: ['string', 'array'], callers: 'plugins' } },
+    },
+    module: {
+      activate(ctx) {
+        ctx.contracts.provide('cyborg.agent', '1.2', {
+          facts: async () => ({ id: 'other', title: 'Чужой', found: false, capabilities: { resume: true, history: true, events: false } }),
+          history: async (cwd: string) => [{ id: UUID_B, cwd, title: 'чужая', updated: 1 }],
+        } as unknown as Agent);
+        ctx.commands.register('zz-agent.history.delete', (cwd, ids) => {
+          deleted.push([cwd, ids]);
+          return { deleted: ids as string[], failed: [] };
+        });
+        return undefined;
+      },
+    },
+  };
+  await using r = await rig({ extra: [other] });
+  await r.run('sessions.history.favorite', 'p1', UUID_A, true);
+  assert.ok(((await r.run('sessions.history.list', 'p1')) as Row[]).some((e) => e.agent === 'zz-agent' && e.id === UUID_B));
+  assert.deepEqual(await r.run('sessions.history.delete', 'p1', r.repoA, [UUID_B], 'zz-agent'), { deleted: [UUID_B], failed: [] });
+  assert.deepEqual(deleted, [[r.repoA, [UUID_B]]]);
 });
 
 test('sessions.open-path и open-url: форма проверяется до ядра, без права в среде - понятный отказ; sessions.copy ограничен по размеру', async () => {

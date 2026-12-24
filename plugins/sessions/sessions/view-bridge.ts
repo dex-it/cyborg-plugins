@@ -1,5 +1,5 @@
-import type { HistoryEntry, PluginContext, SessionChange } from '@cyborg-harness/contracts';
-import type { SessionsV12 } from '@cyborg-plugins/contracts';
+import type { HistoryEntry, PluginContext, Remote, SessionChange } from '@cyborg-harness/contracts';
+import type { AgentExtended, HistoryDeletion, SessionsV12 } from '@cyborg-plugins/contracts';
 import { validateSessionId } from './args.ts';
 import { registerBar } from './bar.ts';
 import type { Launcher } from './launcher.ts';
@@ -252,7 +252,7 @@ function registerViewCommands(ctx: PluginContext, launcher: Launcher, hooks: Hoo
     return clipboard.readText();
   });
 
-  // Сессии проекта (history:list, history:delete): проект называет вид по id, репозитории - из `cyborg.projects`; список - `cyborg.agent.history`, удаление - команда агента.
+  // Сессии проекта (history:list, history:delete): проект называет вид по id, репозитории - из `cyborg.projects`; список - `cyborg.agent.history`, удаление - `deleteHistory` агента, без него - его команда.
   const reposOf = async (projectId: unknown): Promise<readonly string[]> => {
     if (typeof projectId !== 'string') throw new Error('Некорректные аргументы');
     const projects = ctx.contracts.get('cyborg.projects', 1);
@@ -288,12 +288,12 @@ function registerViewCommands(ctx: PluginContext, launcher: Launcher, hooks: Hoo
           add(repo, entry);
         }
       }
-      // Избранная старше лимита агента в `history` не попала: агент отдаёт названные записи своей командой. Агент без такой команды отвечает отказом - добавить нечего.
+      // Избранная старше лимита агента в `history` не попала: агент отдаёт названные записи членом `namedHistory`. Нет члена - добавить нечего.
       const older = [...marked].filter((id) => !rows.has(`${provider.pluginId}\0${id}`));
       if (older.length === 0) continue;
+      const impl = provider.impl as Remote<AgentExtended>;
       for (const repo of repos) {
-        const named = await ctx.commands.run(`${provider.pluginId}.history.named`, repo, older).catch(() => []);
-        for (const entry of named as HistoryEntry[]) add(repo, entry);
+        for (const entry of (await impl.namedHistory?.(repo, older).catch(() => [])) ?? []) add(repo, entry);
       }
     }
     // FR-8001: предел - на весь проект, а не на репозиторий (агент отдаёт до 50 на каждый каталог); избранные в него не входят и не выпадают.
@@ -310,7 +310,8 @@ function registerViewCommands(ctx: PluginContext, launcher: Launcher, hooks: Hoo
     if (typeof repo !== 'string' || !repos.includes(repo) || !Array.isArray(ids) || !ids.every((id) => validateSessionId(id) !== null)) throw new Error('Некорректное удаление сессии');
     const owner = launcher.agents().find((p) => p.pluginId === agent);
     if (!owner) throw new Error(`агента ${String(agent)} нет`);
-    const result = (await ctx.commands.run(`${owner.pluginId}.history.delete`, repo, ids)) as { readonly deleted: readonly string[] };
+    const impl = owner.impl as Remote<AgentExtended>;
+    const result = typeof impl.deleteHistory === 'function' ? await impl.deleteHistory(repo, ids) : ((await ctx.commands.run(`${owner.pluginId}.history.delete`, repo, ids)) as HistoryDeletion);
     // Отметка удалённой сессии снимается: журнала больше нет.
     for (const id of result.deleted) await favorites.set(String(projectId), id, false);
     return result;

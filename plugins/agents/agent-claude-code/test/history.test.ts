@@ -139,7 +139,6 @@ describe('cyborg.agent: history(cwd) через ядро', () => {
       { id: id(1), cwd, title: 'почини тесты', updated: 1_000_000 },
     ];
     assert.deepEqual(await r.agent.history(cwd), expected);
-    assert.deepEqual(await r.kernel.run('agent-claude-code.history.list', cwd), expected, 'тот же список командой для вида «Сессии»');
     assert.deepEqual(await r.agent.history('/nowhere'), []);
   });
 

@@ -1,6 +1,7 @@
 import type { GitStatus, PluginContext, PluginModule, Remote, Subscription, TreeMark } from '@cyborg-harness/contracts';
 import type { GitV12, SessionsV12 } from '@cyborg-plugins/contracts';
-import { SAFE_ARGS, STATUS_ARGS } from './args.ts';
+import { SAFE_ARGS, SAFE_ENV, STATUS_ARGS, STATUS_PLAIN_FLAG } from './args.ts';
+import { createWorkTree } from './worktree.ts';
 import { gitChanges, gitGrep, requestProblem } from './search.ts';
 import { createFollower } from './follow.ts';
 import { filterOverrides, NOT_A_REPOSITORY, type FilterHost } from './filters.ts';
@@ -31,20 +32,32 @@ const plugin: PluginModule = {
     if (!proc) throw new Error('нет ctx.os.process: в манифесте git нет права process');
     const { fs } = ctx.os;
 
-    const run: Run = (args, cwd, options = {}) =>
+    const spawnGit: Run = (args, cwd, options = {}) =>
       proc.run('git', [...SAFE_ARGS, ...args], {
         cwd,
         timeoutMs: options.timeoutMs ?? READ_TIMEOUT_MS,
         ...(options.maxOutputBytes !== undefined && { maxOutputBytes: options.maxOutputBytes }),
-        ...(options.env && { env: options.env }),
+        env: { ...options.env, ...SAFE_ENV },
         ...(options.signal && { signal: options.signal }),
       });
+    const trees = createWorkTree(spawnGit, fs);
+    /** Всякий запуск - с явным рабочим деревом: `core.worktree` конфига репозитория увёл бы чтение и смену ветки в чужой каталог. */
+    const run: Run = async (args, cwd, options = {}) => {
+      const tree = await trees.workTree(cwd);
+      return spawnGit(args, cwd, tree === undefined ? options : { ...options, env: { ...options.env, GIT_WORK_TREE: tree } });
+    };
     const host: FilterHost = {
       git: (args, cwd, env) => run(args, cwd, env && { env }),
       async populated(dir) {
-        const [self, dotGit] = await Promise.all([fs.stat(dir).catch(() => undefined), fs.stat(`${dir}/.git`).catch(() => undefined)]);
+        // Вне области чтения не видно, заполнен ли подмодуль, а пропустить заполненный - дать его фильтру запуститься.
+        const absent = (error: unknown) => {
+          if ((error as { code?: unknown }).code === 'PermissionDenied') throw new Error('вложенный репозиторий вне области чтения, перекрыть его фильтры нельзя: добавьте в проект корень репозитория');
+          return undefined;
+        };
+        const [self, dotGit] = await Promise.all([fs.stat(dir).catch(absent), fs.stat(`${dir}/.git`).catch(absent)]);
         return self?.kind === 'dir' && dotGit !== undefined;
       },
+      ...trees,
     };
     const follower = createFollower(fs, (message, level) => ctx.log(message, level));
 
@@ -53,7 +66,10 @@ const plugin: PluginModule = {
     async function spawn(repo: string): Promise<GitStatus | null> {
       const env = await filterOverrides(host, repo);
       if (env === null) return null;
-      const result = await run(STATUS_ARGS, repo, { env, maxOutputBytes: BIG_OUTPUT });
+      const options = { env, maxOutputBytes: BIG_OUTPUT };
+      let result = await run(STATUS_ARGS, repo, options);
+      // Без переименований файл виден как удалённый и добавленный, зато отметки есть; в обычном репозитории повтора не бывает.
+      if (result.code === 128 && !NOT_A_REPOSITORY.test(result.stderr)) result = await run([...STATUS_ARGS, STATUS_PLAIN_FLAG], repo, options);
       if (result.code !== 0) {
         if (NOT_A_REPOSITORY.test(result.stderr)) return null;
         throw new Error(`git status: код ${String(result.code ?? result.signal)}: ${result.stderr.trim().slice(0, 200)}`);
@@ -120,7 +136,7 @@ const plugin: PluginModule = {
         } catch (error) {
           return { error: error instanceof Error ? error.message : String(error) };
         }
-        return gitSwitch(run, root, branch);
+        return gitSwitch(run, host, root, branch);
       },
       grep(root, request, signal) {
         const problem = requestProblem(request);

@@ -4,7 +4,7 @@
 // с `--declarations-package @cyborg-plugins/contracts` не пускает отсюда значения в код плагина.
 // Типы временные: по мере появления в ядре переезжают в его пакет, а этот пакет исчезает (README рядом).
 
-import type { Git, ProjectSettings, Projects, Sessions, Subscription } from '@cyborg-harness/contracts';
+import type { Agent, Git, HistoryEntry, ProjectSettings, Projects, Sessions, Subscription } from '@cyborg-harness/contracts';
 
 declare module '@cyborg-harness/contracts' {
   interface Contracts {
@@ -44,6 +44,33 @@ export type ProjectsV11 = Projects & Required<Pick<Projects, 'mainRepo' | 'marke
 
 /** `cyborg.project-settings` 1.1: поставщик с общими для команды значениями в файле проекта. */
 export type ProjectSettingsV11 = ProjectSettings & Required<Pick<ProjectSettings, 'fileFields'>>;
+
+// ---------- cyborg.agent ----------
+
+/**
+ * `cyborg.agent` с членами, которых нет в ядре. Это члены контракта, а не команды `<агент>.*`: команду нельзя закрыть от сторонних плагинов, член - можно (`bundledOnly`).
+ * Все необязательные: без `deleteHistory` удаление идёт командой `<агент>.history.delete`, без остальных сведений или переключателя у агента нет.
+ */
+export interface AgentExtended extends Agent {
+  deleteHistory?(cwd: string, ids: readonly string[]): Promise<HistoryDeletion>;
+  /** Записи только названных сессий каталога, сколько бы свежих их ни обогнало: `history` ограничена последними. */
+  namedHistory?(cwd: string, ids: readonly string[]): Promise<readonly HistoryEntry[]>;
+  /** Название разговора и первый набранный запрос одной сессии; журнала нет - `null`. */
+  historyFacts?(cwd: string, id: string): Promise<HistoryFacts | null>;
+  /** Включить или выключить встроенный мод агента для новых сессий; отвечает списком модов, неизвестное имя - отказ. */
+  setBuiltin?(name: string, enabled: boolean): Promise<unknown>;
+}
+
+export interface HistoryFacts {
+  readonly title?: string;
+  readonly task?: string;
+}
+
+/** Что удалено и что нет - с причиной. */
+export interface HistoryDeletion {
+  readonly deleted: readonly string[];
+  readonly failed: readonly { readonly id: string; readonly reason: string }[];
+}
 
 // ---------- cyborg.project-badge ----------
 
@@ -249,6 +276,11 @@ export interface SessionsV13 extends SessionsV12 {
    * Привязка живёт, пока жива сессия: выход процесса и закрытие вкладки отзывают токен.
    */
   adoptRemote(sessionId: string, remote: RemoteSessionBinding): Promise<void>;
+  /**
+   * Включить или выключить встроенный плагин Claude Code сессий для новых сессий; отвечает их списком, неизвестное имя - отказ.
+   * Член контракта, а не команда: команду нельзя закрыть от сторонних плагинов (`bundledOnly`).
+   */
+  setBuiltin?(name: string, enabled: boolean): Promise<unknown>;
 }
 
 // ---------- cyborg.git 1.1 ----------

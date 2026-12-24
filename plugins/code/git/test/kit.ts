@@ -130,7 +130,7 @@ export interface GitCall {
  * Обёртка над git в PATH: каталог и строка аргументов каждого запуска - в журнал; запуск с аргументом из `fail.txt` (по строке на аргумент) завершается кодом 2;
  * дальше - следующий после неё git из PATH (настоящий).
  */
-function wrapGit(dir: string): { bin: string; calls(): GitCall[]; failOn(...args: string[]): void } {
+function wrapGit(dir: string, oldGit = false): { bin: string; calls(): GitCall[]; failOn(...args: string[]): void } {
   const bin = path.join(dir, 'wrap-bin');
   const log = path.join(dir, 'git-runs.log');
   const fail = path.join(bin, 'fail.txt');
@@ -140,7 +140,7 @@ function wrapGit(dir: string): { bin: string; calls(): GitCall[]; failOn(...args
   writeFileSync(
     path.join(bin, 'git'),
     `#!/bin/sh
-printf '%s\t%s\n' "$PWD" "$*" >> '${log}'
+${oldGit ? 'unset GIT_NO_LAZY_FETCH\n' : ''}printf '%s\t%s\n' "$PWD" "$*" >> '${log}'
 self=$(cd "$(dirname "$0")" && pwd)
 while IFS= read -r pat; do
   [ -z "$pat" ] && continue
@@ -202,6 +202,8 @@ function countedWatch(): { watches: Watches; watch: NonNullable<OsEnvironment['w
 export interface RigOptions {
   /** Репозитории проекта (область `workspace`). */
   readonly repos?: readonly string[];
+  /** Обёртка убирает `GIT_NO_LAZY_FETCH`: git старше 2.45 эту переменную не знает. */
+  readonly oldGit?: boolean;
   /** Задержка `rev-parse --show-toplevel` в секундах: медленный git из фикстур. */
   readonly slowGit?: number;
   /** Подставной поставщик сессий; не передан - сессий в приложении нет совсем. */
@@ -265,7 +267,7 @@ function gitPath(box: Toolbox, wrapBin: string, options: RigOptions): string[] {
 
 export async function rig(options: RigOptions = {}): Promise<Rig> {
   const box = toolbox(options.slowGit === undefined ? {} : { slowGit: options.slowGit });
-  const wrapped = wrapGit(box.root);
+  const wrapped = wrapGit(box.root, options.oldGit);
   const plain = realpathSync(box.root);
   const projects = fakeProjects([...(options.repos ?? []), plain], options.extraRoots, !options.noProjects);
   const logs: string[] = [];

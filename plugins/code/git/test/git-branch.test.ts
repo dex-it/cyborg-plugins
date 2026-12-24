@@ -86,7 +86,7 @@ describe('git: ветки и смена ветки', () => {
     const before = sh(path.join(outer.dir, 'sub'), 'rev-parse', 'HEAD');
     assert.deepEqual(await t.git.switch(outer.dir, 'other'), {});
     assert.equal(sh(path.join(outer.dir, 'sub'), 'rev-parse', 'HEAD'), before);
-    assert.ok(t.runs().some((c) => c.includes('-c submodule.recurse=false switch -- other')));
+    assert.ok(t.runs().some((c) => c.includes('-c submodule.recurse=false switch -q -- other')));
   });
 
   it('ветка, начинающаяся с «-», и несуществующая отклоняются до запуска switch: имя не уходит в git опцией', async () => {

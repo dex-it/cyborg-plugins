@@ -13,6 +13,9 @@ import { repo, rig } from './kit.ts';
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 const sh = (cwd: string, ...args: string[]): string => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: ENV, stdio: ['ignore', 'pipe', 'pipe'] });
 
+/** Несколько строк: правку с переименованием git узнаёт только по содержимому прежнего файла. */
+const BASE = 'needle\ntwo\nthree\nfour\nfive\n';
+
 /** Клон без содержимого файлов; `marker` появляется, когда git запустил транспорт из конфига репозитория. */
 function partialClone(): { dir: string; marker: string; [Symbol.dispose](): void } {
   const base = realpathSync(mkdtempSync(path.join(tmpdir(), 'cyborg-partial-')));
@@ -21,7 +24,7 @@ function partialClone(): { dir: string; marker: string; [Symbol.dispose](): void
   const marker = path.join(base, 'ran');
   sh(base, 'init', '-q', '-b', 'main', 'origin');
   mkdirSync(path.join(origin, 'sub'));
-  writeFileSync(path.join(origin, 'sub', 'a.txt'), 'needle\n');
+  writeFileSync(path.join(origin, 'sub', 'a.txt'), BASE);
   sh(origin, 'add', '.');
   sh(origin, 'commit', '-qm', 'init');
   sh(origin, 'branch', 'feature');
@@ -87,4 +90,43 @@ describe('git.changes: корень-подкаталог', () => {
     assert.deepEqual(reply.untracked, ['inside-new.txt']);
     assert.ok(reply.lines.some((l) => l.sign === '+' && l.text === 'внутри, правка'));
   });
+});
+
+/** Переименование с правкой в индексе, без чтения прежнего содержимого: его в клоне нет. */
+function stageRename(dir: string): void {
+  const text = BASE.replace('five', 'FIVE');
+  writeFileSync(path.join(dir, 'sub', 'b.txt'), text);
+  sh(dir, 'update-index', '--add', 'sub/b.txt');
+  sh(dir, 'update-index', '--force-remove', 'sub/a.txt');
+  rmSync(path.join(dir, 'sub', 'a.txt'));
+}
+
+describe('git: status в partial clone', () => {
+  for (const oldGit of [false, true]) {
+    const name = oldGit ? 'git без GIT_NO_LAZY_FETCH' : 'как есть';
+
+    it(`переименование с правкой: отметки есть, докачки нет (${name})`, async () => {
+      using r = partialClone();
+      stageRename(r.dir);
+      // Конфиг репозитория не открывает транспорт заново.
+      sh(r.dir, 'config', 'protocol.allow', 'always');
+      sh(r.dir, 'config', 'protocol.file.allow', 'always');
+      await using t = await rig({ repos: [r.dir], oldGit });
+      const status = await t.git.status(r.dir);
+      assert.deepEqual(status?.changes.map((c) => `${c.index}${c.worktree} ${c.path}`).toSorted(), ['A  sub/b.txt', 'D  sub/a.txt']);
+      assert.equal((await t.tree.marks(r.dir)).length, 2);
+      assert.ok(!existsSync(r.marker), 'команда из конфига репозитория запускалась');
+    });
+
+    it(`переводы строк по конфигу репозитория: докачки нет (${name})`, async () => {
+      using r = partialClone();
+      sh(r.dir, 'config', 'core.autocrlf', 'true');
+      writeFileSync(path.join(r.dir, 'sub', 'a.txt'), 'needle\r\nиначе\r\n');
+      await using t = await rig({ repos: [r.dir], oldGit });
+      // Старый git без прежнего содержимого статус не считает: отказ, а не докачка.
+      const status = await t.git.status(r.dir).catch(() => undefined);
+      if (!oldGit) assert.deepEqual(status?.changes.map((c) => `${c.index}${c.worktree} ${c.path}`), [' M sub/a.txt']);
+      assert.ok(!existsSync(r.marker), 'команда из конфига репозитория запускалась');
+    });
+  }
 });

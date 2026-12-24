@@ -114,7 +114,8 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     state: state.store,
     plugins: [PLUGIN_DIR, PROJECTS_DIR, GIT_DIR, ...(options.extra ?? [])],
     os: { env: { PATH: [...(options.pathFirst === undefined ? [] : [options.pathFirst]), box.env.PATH ?? ''].join(path.delimiter), HOME: box.root, ...options.env }, ...options.os },
-    load: { bundled: ['trackers', 'projects', 'git'], onLog: (pluginId, message) => void (pluginId === 'trackers' && logs.push(message)),
+    // Настоящие `sessions` и агент, если тест их берёт, - тоже плагины поставки: им открыты члены `bundledOnly`.
+    load: { bundled: ['trackers', 'projects', 'git', 'sessions', 'agent-claude-code'], onLog: (pluginId, message) => void (pluginId === 'trackers' && logs.push(message)),
       onViewReveal: (pluginId, view) => {
         if (options.revealFails) throw new Error('окно закрыто');
         shown.push(`reveal:${pluginId}/${view}`);
