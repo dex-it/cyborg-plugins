@@ -1,5 +1,6 @@
 import type { AgentEvent, AgentToolsEndpoint, PluginContext, Remote } from '@cyborg-harness/contracts';
 import type { AgentExtended, RemoteSessionBinding } from '@cyborg-plugins/contracts';
+import { remoteHosts } from './remote-hosts.ts';
 import { collectTools, readActions, type ToolSource } from './agent-tools.ts';
 import { cleanMessage } from './args.ts';
 import { installAssets } from './assets.generated.ts';
@@ -134,7 +135,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     },
   });
 
-  // Удалённая часть - команды плагина remote-sessions (callers: plugins). Нет плагина или проекта - хостов нет, spawn_agent и close_agent не отдаются.
+  // Удалённая часть - контракт cyborg.remote-sessions плагина remote-sessions. Нет плагина или проекта - хостов нет, spawn_agent и close_agent не отдаются.
   /** Проект вызывающей: id, с которым открыта её вкладка; вкладка из документа прежней версии - по набору каталогов запуска. */
   const projectOf = async (number: number): Promise<{ id: string; repos: readonly string[] } | undefined> => {
     const projects = ctx.contracts.get('cyborg.projects', 1);
@@ -147,11 +148,11 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     async prepare(caller, host, limits?: Limits) {
       const project = (await projectOf(caller))?.id;
       if (project === undefined) throw new Error('проект сессии не найден');
-      await ctx.commands.run('remote-sessions.prepare', project, host, limits ?? {});
+      await remoteHosts(ctx).prepare(project, host, limits ?? {});
     },
     async report(number) {
       const found = delegation.remoteByNumber(number);
-      if (found) await ctx.commands.run('remote-sessions.report', found.remote.sid);
+      if (found) await remoteHosts(ctx).report(found.remote.sid);
     },
     async close(number, keep, caller) {
       const found = delegation.remoteByNumber(number);
@@ -160,7 +161,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       delegation.remoteClosing(found.remote.sid, caller === undefined ? undefined : delegation.sessionOf(caller));
       let text: string;
       try {
-        text = String(await ctx.commands.run('remote-sessions.close', found.remote.sid, keep));
+        text = String(await remoteHosts(ctx).close(found.remote.sid, keep));
       } catch (error) {
         // Хост не ответил: вкладка остаётся, и крестик снова закрывает сессию на хосте.
         closedRemotely.delete(found.sessionId);
@@ -195,7 +196,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
         // spawn_agent: клоны и демон на хосте готовит remote-sessions, вкладка подхватывает созданную сессию по её идентификатору (resumeId).
         if (project === undefined) throw new Error('проект сессии не найден');
         const { host, branch, keep, limits } = entry.remote;
-        const created = (await ctx.commands.run('remote-sessions.create-task', project.id, { host, repo: request.repo, branch, prompt: entry.prompt, keep, spawnedBy: request.from, ...(limits && { limits }), ...entry.choice })) as { resumeId: string };
+        const created = await remoteHosts(ctx).createTask(project.id, { host, repo: request.repo, branch, prompt: entry.prompt, keep, spawnedBy: request.from, ...(limits && { limits }), ...entry.choice });
         opened = await launcher.open({ cwd: request.repo, addDirs, agent: REMOTE_AGENT, resumeId: created.resumeId }, { parent, ...(project && { project: project.id }) });
       } else opened = await launcher.open({ cwd: request.repo, addDirs, prompt: entry.prompt, ...entry.choice }, { parent, ...(project && { project: project.id }) });
       const number = delegation.numberOf(opened.sessionId);
@@ -217,8 +218,8 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       peers: (id) => delegation.peers(id),
       refreshLinks: async () => {
         if (!delegation.hasRemotes()) return;
-        // Связь ведёт remote-sessions (опрос хоста): нет плагина или команды - признака нет, как у локальных вкладок.
-        const offline = await ctx.commands.run('remote-sessions.links');
+        // Связь ведёт remote-sessions (опрос хоста): нет плагина - признака нет, как у локальных вкладок.
+        const offline = await remoteHosts(ctx).links();
         delegation.setOffline(Array.isArray(offline) ? offline.filter((sid): sid is string => typeof sid === 'string') : []);
       },
       say: (id, text) => delegation.say(id, text),
@@ -231,7 +232,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       hostsOf: async (caller) => {
         const project = (await projectOf(caller))?.id;
         if (project === undefined) return [];
-        const hosts = await ctx.commands.run('remote-sessions.hosts', project);
+        const hosts = await remoteHosts(ctx).hosts(project);
         return Array.isArray(hosts) ? hosts.filter((h): h is string => typeof h === 'string') : [];
       },
     },
@@ -328,7 +329,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     closed: (sessionId) => {
       const remote = delegation.remoteOf(sessionId);
       if (!remote || closedRemotely.delete(sessionId)) return;
-      void Promise.resolve(ctx.commands.run('remote-sessions.close', remote.sid, false)).catch((error: unknown) => ctx.log(`удалённая сессия ${remote.sid.slice(0, 8)} на ${remote.host} не закрыта: ${String(error)}`, 'warn'));
+      void (async () => remoteHosts(ctx).close(remote.sid, false))().catch((error: unknown) => ctx.log(`удалённая сессия ${remote.sid.slice(0, 8)} на ${remote.host} не закрыта: ${String(error)}`, 'warn'));
     },
   };
 
@@ -368,10 +369,10 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       // Окно вопроса закрыли до ответа: вопрос снимается, мод прерывает форк.
       ctx.commands.register('sessions.side-cancel', (sessionId, askId) => typeof sessionId === 'string' && isSideId(askId) && sideQuestions.cancel(sessionId, askId));
       // Итог удалённой сессии: remote-sessions подтверждает его хосту, только когда эта команда выполнилась. Вызывающий называет лишь сессию: тексты уходят
-      // в ввод и в уведомление, поэтому берутся у remote-sessions - команды с этим префиксом ядро даёт зарегистрировать только ему.
+      // в ввод и в уведомление, поэтому берутся у remote-sessions - контракт `cyborg.*` ядро даёт отдавать только плагинам поставки.
       ctx.commands.register('sessions.remote-outcome', async (sid) => {
         if (typeof sid !== 'string' || !SID.test(sid)) throw new Error('итог удалённой сессии: sid не годится');
-        const outcome = await ctx.commands.run('remote-sessions.outcome', sid);
+        const outcome = await remoteHosts(ctx).outcome(sid);
         if (!outcome) throw new Error('итог удалённой сессии: у remote-sessions его нет');
         await delegation.remoteOutcome(sid, readOutcome(outcome));
       });

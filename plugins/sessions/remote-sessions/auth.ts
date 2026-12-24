@@ -2,6 +2,9 @@
 // уходят демону в stdin ssh (не в аргументы) и живут только в памяти демона и окружении процессов сессии.
 import type { GitCred } from './protocol.ts';
 
+/** Переменные, чей токен gh и glab отдают за любой хост: при сборе доступов они снимаются, токен получает только хост, для которого он выдан. */
+export const HOST_AGNOSTIC_TOKEN_ENV = ['GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GITLAB_TOKEN', 'GITLAB_ACCESS_TOKEN', 'OAUTH_TOKEN'] as const;
+
 /** gh и glab: `ctx.os.process.run` с правилами манифеста (`auth token`, `config get token`), код выхода и вывод. */
 export type CliRunner = (cmd: 'gh' | 'glab', args: string[]) => Promise<{ code: number | null; stdout: string }>;
 
@@ -39,7 +42,7 @@ const tokenOf = async (run: CliRunner, cmd: 'gh' | 'glab', args: string[]): Prom
   return TOKEN.test(token) ? token : '';
 };
 
-/** Хост, которого не бывает: glab отвечает за него тем же, чем за любой хост без записи. */
+/** Хост, которого не бывает: gh и glab отвечают за него тем же, чем за любой хост без записи. */
 const NO_SUCH_HOST = 'cyborg-no-such-host.invalid';
 
 /** Токены хостингов origin проекта у gh и glab оператора, по запросу на каждый запуск; хост без токена пропускается - его клон идёт ключами хоста. */
@@ -47,6 +50,7 @@ export async function collectGitAuth(urls: string[], run: CliRunner): Promise<Gi
   const hosts = [...new Set(urls.map((u) => parseRemote(u)?.host).filter((h): h is string => !!h))];
   const creds: GitCred[] = [];
   let fallback: Promise<string> | undefined;
+  let ghFallback: Promise<string> | undefined;
   for (const host of hosts) {
     if (host === 'github.com') {
       const token = await tokenOf(run, 'gh', ['auth', 'token', '--hostname', host]);
@@ -64,7 +68,11 @@ export async function collectGitAuth(urls: string[], run: CliRunner): Promise<Gi
       creds.push({ kind: 'gitlab', host, token: gitlab });
       continue;
     }
-    const enterprise = await tokenOf(run, 'gh', ['auth', 'token', '--hostname', host]);
+    let enterprise = await tokenOf(run, 'gh', ['auth', 'token', '--hostname', host]);
+    if (enterprise) {
+      ghFallback ??= tokenOf(run, 'gh', ['auth', 'token', '--hostname', NO_SUCH_HOST]);
+      if (enterprise === (await ghFallback)) enterprise = '';
+    }
     if (enterprise) creds.push({ kind: 'github', host, token: enterprise });
   }
   return creds;

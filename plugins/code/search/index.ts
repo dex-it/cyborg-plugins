@@ -1,5 +1,5 @@
 import type { PluginContext, PluginModule, Remote, Sessions } from '@cyborg-harness/contracts';
-import type { GitV12 } from '@cyborg-plugins/contracts';
+import type { GitV12, RemoteSessionsControl } from '@cyborg-plugins/contracts';
 import { validateSearchRequest } from './args.ts';
 import { walkFiles, MAX_LIST_FILES } from './files.ts';
 import { locate, matchLines } from './lines.ts';
@@ -40,9 +40,14 @@ const plugin: PluginModule = {
     let opening = false;
 
     const git = (): Remote<GitV12> | undefined => ctx.contracts.get('cyborg.git', 1) as Remote<GitV12> | undefined;
+    const hosts = (): Remote<RemoteSessionsControl> => {
+      const found = ctx.contracts.all('cyborg.remote-sessions', 1)[0]?.impl;
+      if (!found) throw new Error('нет плагина remote-sessions');
+      return found;
+    };
 
     /**
-     * Активная вкладка удалённая (`cyborg.sessions` 1.4: `active`, `list`, `SessionInfo.remote`, FR-17006): корни окна - её клоны на хосте, поиск идёт командами `remote-sessions.*`
+     * Активная вкладка удалённая (`cyborg.sessions` 1.4: `active`, `list`, `SessionInfo.remote`, FR-17006): корни окна - её клоны на хосте, поиск идёт через `cyborg.remote-sessions`
      * (пути хоста шлюзу и `cyborg.git` закрыты). Иначе - прежние корни проекта.
      */
     async function remoteRoots(): Promise<{
@@ -82,7 +87,7 @@ const plugin: PluginModule = {
       const g = git();
       let files: string[] | null = null;
       if (resumeId !== undefined) {
-        const far = await ctx.commands.run('remote-sessions.fs', resumeId, 'files', root);
+        const far = await hosts().fs(resumeId, 'files', root);
         files = Array.isArray(far) ? far.filter((f): f is string => typeof f === 'string') : [];
       } else if (typeof g?.files === 'function') files = await g.files(root).catch(() => null);
       if (files === null) {
@@ -116,7 +121,7 @@ const plugin: PluginModule = {
     async function searchRemote(resumeId: string, mode: 'text' | 'changes', request: SearchRequest, signal: AbortSignal): Promise<SearchReply> {
       if (mode === 'text') stats.grep++;
       else stats.changes++;
-      const reply = (await ctx.commands.run('remote-sessions.search', resumeId, mode, { root: request.root, query: request.query, options: request.options })) as SearchReply & {
+      const reply = (await hosts().search(resumeId, mode, { root: request.root, query: request.query, options: request.options })) as SearchReply & {
         cancelled?: true;
       };
       if (signal.aborted) return emptyReply;

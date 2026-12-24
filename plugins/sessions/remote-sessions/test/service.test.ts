@@ -212,6 +212,31 @@ describe('remote:create: что уходит демону', () => {
   });
 });
 
+describe('«Сессии проекта»: срок удаления пачки', () => {
+  it('пачка укладывается в срок вызова: неубранное названо, следующие уборки не начинаются', async () => {
+    let expire = (): void => {};
+    let started = (): void => {};
+    const first = new Promise<void>((resolve) => (started = resolve));
+    const closes: unknown[] = [];
+    const dev1 = stubHost('dev1', (msg) => {
+      if (msg.type === 'list') return { type: 'list', sessions: [item(SID_A, { asleep: true }), item(SID_B, { asleep: true })] };
+      closes.push(msg.sid);
+      started();
+      return new Promise<Msg>(() => undefined);
+    });
+    const svc = service({ dev1 }, { timers: { set: (fn) => ((expire = fn), 0), clear: () => undefined } }, new Map([[SID_A, 'dev1'], [SID_B, 'dev1']]));
+    const done = svc.deleteHistory('/r/a', [SID_A, SID_B]);
+    await first;
+    expire();
+    const result = await done;
+    assert.deepEqual(result.deleted, []);
+    assert.deepEqual(result.failed.map((f) => f.id), [SID_A, SID_B]);
+    assert.match(result.failed[0]!.reason, /ещё убирает/);
+    assert.match(result.failed[1]!.reason, /повторите/);
+    assert.deepEqual(closes, [SID_A]);
+  });
+});
+
 describe('remote:discover и history:remote', () => {
   const dev1 = stubHost('dev1', () => ({
     type: 'list',

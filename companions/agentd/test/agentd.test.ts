@@ -43,7 +43,7 @@ async function open(r: Rig, over: Partial<SpawnMsg> = {}, instance = 'inst-1', a
   conn.receive(msg);
   await until(() => r.spawned.length > before || c.of('exit').length > 0 || c.of('error').length > 0);
   if (agentClones && r.spawned.length > before) {
-    for (const [i, repo] of msg.repos.entries()) if (i !== msg.selected) fs.mkdirSync(path.join(r.home, '.cyborg', 'work', msg.sid, repo.name), { recursive: true });
+    for (const [i, repo] of msg.repos.entries()) if (i !== msg.selected) spawnSync('git', ['init', '-q', path.join(r.home, '.cyborg', 'work', msg.sid, repo.name)]);
   }
   return { c, conn, sid: msg.sid };
 }
@@ -387,7 +387,7 @@ describe('daemon: report и close', () => {
     const r = rig(t);
     const { c, conn, sid } = await open(r);
     const stray = path.join(r.home, '.cyborg', 'work', sid, 'b-copy');
-    fs.mkdirSync(stray);
+    spawnSync('git', ['init', '-q', stray]);
     r.answers['rev-list'] = { stdout: '1\n' };
     conn.receive({ type: 'close', rid: 7, sid, keep: false } as Msg);
     await until(() => c.of('close').length === 1);
@@ -459,6 +459,98 @@ describe('daemon: уборка клона на настоящем git', () => {
     await until(() => c.of('close').length === 1, 10_000);
     return c.of('close')[0] as unknown as { removed: string[]; kept: { path: string; reason: string }[] };
   };
+
+  it('проверка клона не запускает фильтры и хуки из его конфига', async (t) => {
+    const { c, conn, sid, clone, r } = await started(t);
+    fs.writeFileSync(path.join(clone, 'f.txt'), 'x\n');
+    git(clone, 'add', 'f.txt');
+    git(clone, 'commit', '-q', '-m', 'файл');
+    git(clone, 'push', '-q', 'origin', 'HEAD');
+    const marker = path.join(r.home, 'ran');
+    fs.writeFileSync(path.join(clone, '.git', 'info', 'attributes'), '* filter=x\n');
+    git(clone, 'config', 'filter.x.clean', `echo filter >> '${marker}'; cat`);
+    git(clone, 'config', 'hook.y.command', `echo hook >> '${marker}' #`);
+    git(clone, 'config', 'hook.y.event', 'post-index-change');
+    // Свежие stat-данные: status перечитывает файл и переписывает индекс.
+    fs.utimesSync(path.join(clone, 'f.txt'), new Date(1000), new Date(1000));
+    const done = await closeAndSee(c, conn, sid);
+    assert.deepEqual(done.removed, [clone]);
+    assert.equal(fs.existsSync(marker), false, fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : '');
+  });
+
+  it('проверка клона не запускает gpg.program по подписанному stash', async (t) => {
+    const { c, conn, sid, clone, r } = await started(t);
+    const marker = path.join(r.home, 'ran');
+    const gpg = path.join(r.home, 'gpg.sh');
+    fs.writeFileSync(gpg, `#!/bin/sh\necho gpg >> '${marker}'\nexit 1\n`, { mode: 0o755 });
+    const [tree, parent] = [git(clone, 'rev-parse', 'HEAD^{tree}').trim(), git(clone, 'rev-parse', 'HEAD').trim()];
+    const signed = path.join(r.home, 'commit');
+    fs.writeFileSync(signed, `tree ${tree}\nparent ${parent}\nauthor t <t@t> 1 +0000\ncommitter t <t@t> 1 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n\nWIP\n`);
+    git(clone, 'update-ref', '--create-reflog', '-m', 'WIP', 'refs/stash', git(clone, 'hash-object', '-t', 'commit', '-w', signed).trim());
+    git(clone, 'config', 'log.showSignature', 'true');
+    git(clone, 'config', 'gpg.program', gpg);
+    const done = await closeAndSee(c, conn, sid);
+    assert.deepEqual(done.kept, [{ path: clone, reason: 'stash' }]);
+    assert.equal(fs.existsSync(marker), false, 'gpg.program из конфига клона запускался');
+  });
+
+  it('проверка клона с уведённым core.worktree смотрит сам клон и не запускает фильтры за уведённым деревом', async (t) => {
+    const { c, conn, sid, clone, r } = await started(t);
+    const marker = path.join(r.home, 'ran');
+    const other = path.join(r.home, 'other');
+    const sub = path.join(other, 'sub');
+    fs.mkdirSync(other);
+    git(r.home, 'init', '-q', '-b', 'main', sub);
+    fs.writeFileSync(path.join(sub, 'f.txt'), 'x\n');
+    git(sub, 'add', 'f.txt');
+    git(sub, 'commit', '-q', '-m', 'файл');
+    git(clone, 'update-index', '--add', '--cacheinfo', `160000,${git(sub, 'rev-parse', 'HEAD').trim()},sub`);
+    git(clone, 'commit', '-q', '-m', 'подмодуль');
+    git(clone, 'push', '-q', 'origin', 'HEAD');
+    fs.mkdirSync(path.join(clone, 'sub'));
+    fs.writeFileSync(path.join(sub, '.git', 'info', 'attributes'), '* filter=x\n');
+    git(sub, 'config', 'filter.x.clean', `echo ran >> '${marker}'; cat`);
+    fs.utimesSync(path.join(sub, 'f.txt'), new Date(1000), new Date(1000));
+    git(clone, 'config', 'core.worktree', other);
+    const done = await closeAndSee(c, conn, sid);
+    assert.equal(fs.existsSync(marker), false, 'фильтр из конфига репозитория запускался');
+    assert.deepEqual(done.removed, [clone]);
+  });
+
+  for (const old of [false, true]) {
+    it(`дерево без .git из списка worktree не открывается как репозиторий, клон остаётся (${old ? 'git без safe.bareRepository' : 'как есть'})`, async (t) => {
+      const { c, conn, sid, clone, r } = await started(t);
+      const marker = path.join(r.home, 'ran');
+      const tree = path.join(r.home, 'tree');
+      git(r.home, 'init', '-q', '--bare', tree);
+      fs.writeFileSync(path.join(tree, 'f.txt'), 'x\n');
+      git(tree, '--git-dir', tree, '--work-tree', tree, 'add', 'f.txt');
+      git(tree, 'config', 'core.bare', 'false');
+      git(tree, 'config', 'core.worktree', tree);
+      fs.mkdirSync(path.join(tree, 'info'), { recursive: true });
+      fs.writeFileSync(path.join(tree, 'info', 'attributes'), '* filter=x\n');
+      git(tree, 'config', 'filter.x.clean', `echo ran >> '${marker}'; cat`);
+      fs.utimesSync(path.join(tree, 'f.txt'), new Date(1000), new Date(1000));
+      // Запись о worktree без самого `.git` в дереве: `worktree list` называет это дерево.
+      const entry = path.join(clone, '.git', 'worktrees', 'z');
+      fs.mkdirSync(entry, { recursive: true });
+      fs.writeFileSync(path.join(entry, 'gitdir'), `${path.join(tree, '.git')}\n`);
+      fs.writeFileSync(path.join(entry, 'HEAD'), 'ref: refs/heads/main\n');
+      fs.writeFileSync(path.join(entry, 'commondir'), '../..\n');
+      if (old) {
+        const bin = path.join(r.home, 'old-git');
+        const real = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+        fs.mkdirSync(bin);
+        fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nn=$#\ni=0\nwhile [ $i -lt $n ]; do a=$1; shift; [ "$a" = safe.bareRepository=explicit ] && a=safe.bareRepository=all; set -- "$@" "$a"; i=$((i+1)); done\nexec '${real}' "$@"\n`, { mode: 0o755 });
+        const kept = process.env.PATH;
+        process.env.PATH = `${bin}${path.delimiter}${kept}`;
+        t.after(() => void (process.env.PATH = kept));
+      }
+      const done = await closeAndSee(c, conn, sid);
+      assert.equal(fs.existsSync(marker), false, 'фильтр из конфига репозитория запускался');
+      assert.deepEqual(done.kept, [{ path: clone, reason: 'клон не проверен: git завершился с ошибкой или не ответил' }]);
+    });
+  }
 
   it('чистый клон на ветке из origin убирается', async (t) => {
     const { c, conn, sid, clone } = await started(t);
@@ -841,7 +933,7 @@ describe('daemon: перезапуск', () => {
         tickMs: 10,
         exec: async (file, args, opts) => {
           if (args[0] === 'clone') {
-            fs.mkdirSync(args[args.length - 1], { recursive: true });
+            spawnSync('git', ['init', '-q', args[args.length - 1]]);
             if (args[args.length - 1].endsWith(`${path.sep}b`)) await gate;
           }
           return { code: 0, stdout: '', stderr: '' };

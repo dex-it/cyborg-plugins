@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -70,7 +71,8 @@ export function rig(t: { after: (fn: () => void) => void }, extra: Partial<Daemo
     exec: async (file, args, opts) => {
       r.execs.push({ file, args, cwd: opts?.cwd, env: opts?.env });
       const line = `${file} ${args.join(' ')}`;
-      if (args[0] === 'clone') fs.mkdirSync(args[args.length - 1], { recursive: true });
+      // Клон - настоящий пустой репозиторий: проверка перед уборкой смотрит на `.git` и читает конфиг настоящим git.
+      if (args[0] === 'clone') spawnSync('git', ['init', '-q', args[args.length - 1]]);
       const held = Object.keys(r.hold).find((k) => line.includes(k));
       if (held) {
         r.inflight.peak = Math.max(r.inflight.peak, ++r.inflight.now);

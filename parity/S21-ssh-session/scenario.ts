@@ -64,8 +64,10 @@ const scenario: Scenario = {
     const restore = await until('вкладка предлагает восстановить', () => all(view.root, 'cy-button').find((b) => textOf(b) === 'Восстановить'));
     const broken = { 'сессия на хосте жива': alive(), 'пометка вкладки': textOf(restore.previousElementSibling) };
 
+    // Прежний вывод есть и на экране оборванной вкладки: ждать надо новый терминал, иначе ввод уйдёт в старый, пока вид его не заменил, и пропадёт.
+    const cut = screen();
     click(restore);
-    await until('прежний вывод после восстановления', () => ssh() !== terminal && screen()?.text.includes('got: [до обрыва]'), 40_000);
+    await until('прежний вывод после восстановления', () => ssh() !== terminal && screen() !== cut && screen()?.text.includes('got: [до обрыва]'), 40_000);
     screen()?.hooks.input('после обрыва\r');
     await until('эхо после восстановления', () => screen()?.text.includes('got: [после обрыва]'));
     const restored = { 'сессий на хосте': ids().length, вкладок: all(view.root, '#strip .tab').length };

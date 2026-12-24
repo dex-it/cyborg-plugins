@@ -17,6 +17,7 @@ declare module '@cyborg-harness/contracts' {
     'cyborg.launch-buttons': { 1: LaunchButtons };
     'cyborg.env': { 1: ManagedEnvironment };
     'cyborg.prelaunch': { 1: ProjectPrelaunch };
+    'cyborg.remote-sessions': { 1: RemoteSessionsControl };
   }
 }
 
@@ -545,4 +546,34 @@ export interface ProjectPrelaunch {
   ready(projectId: string): Promise<void>;
   /** Команда для запуска в `cwd`; пусто - запуск без неё; место не подтверждено - исключение. */
   command(projectId: string, cwd: string): Promise<string>;
+}
+
+// ---------- cyborg.remote-sessions ----------
+
+/**
+ * `cyborg.remote-sessions` 1, кратность one, поставщик `remote-sessions`: действия с удалёнными сессиями на SSH-хостах для плагинов поставки.
+ * Команды того же плагина чужим плагинам не открыты. Все члены поставщик помечает `bundledOnly`: они действуют на удалённой машине или читают с неё.
+ * Потребитель объявляет контракт в `consumes` и берёт поставщика из `all`: поставщика может не быть.
+ */
+export interface RemoteSessionsControl {
+  /** Хосты проекта (алиасы из `~/.ssh/config`). */
+  hosts(projectId: string): Promise<string[]>;
+  /** Идентификаторы сессий, чей хост в последний раз не ответил. */
+  links(): Promise<string[]>;
+  /** Хост в порядке и под пределом числа сессий; `limits` - пределы из аргументов `spawn_agent`. */
+  prepare(projectId: string, host: string, limits: object): Promise<void>;
+  /** Новая сессия с заданием (`spawn_agent`): хост, репозиторий, ветка, задание; вкладку открывает вызывающий по `resumeId`. */
+  createTask(projectId: string, request: Readonly<Record<string, unknown>>): Promise<{ readonly resumeId: string }>;
+  /** Итог круга отмечен на хосте. */
+  report(resumeId: string): Promise<void>;
+  /** Завершить сессию и убрать клоны; `keep` - оставить. Ответ - что сделано, словами. */
+  close(resumeId: string, keep: boolean): Promise<string>;
+  /** Усыпить живую сессию человека. */
+  sleep(resumeId: string): Promise<void>;
+  /** Итог сессии без смотрящего терминала, пока remote-sessions предлагает его `sessions`; в другое время пусто. */
+  outcome(sid: string): Promise<unknown>;
+  /** Чтение клонов сессии на хосте (`list`, `read`, `head`, `files`, `root`, `branch`, `status`); границу клонов держит демон. */
+  fs(resumeId: string, op: string, path: string): Promise<unknown>;
+  /** Поиск по содержимому (`text`) или изменениям (`changes`) клона; ответ разбирает потребитель. */
+  search(resumeId: string, mode: 'text' | 'changes', request: object): Promise<unknown>;
 }

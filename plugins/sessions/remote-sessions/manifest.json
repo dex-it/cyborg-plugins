@@ -6,8 +6,15 @@
     "cyborg": "^1"
   },
   "provides": {
-    "cyborg.agent": "1.2",
-    "cyborg.project-settings": "1.0"
+    "cyborg.agent": {
+      "version": "1.2",
+      "bundledOnly": ["launch", "watch", "history", "ended", "acceptsInput", "onInput", "deleteHistory", "namedHistory", "historyFacts", "setBuiltin"]
+    },
+    "cyborg.project-settings": { "version": "1.0", "bundledOnly": ["save"] },
+    "cyborg.remote-sessions": {
+      "version": "1.0",
+      "bundledOnly": ["hosts", "links", "prepare", "createTask", "report", "close", "sleep", "outcome", "fs", "search"]
+    }
   },
   "optional": {
     "cyborg.projects": "^1",
@@ -19,42 +26,30 @@
       "args": [
         "string",
         "record"
-      ],
-      "callers": "plugins"
+      ]
     },
     "remote-sessions.create-task": {
       "args": [
         "string",
         "record"
-      ],
-      "callers": "plugins"
+      ]
     },
     "remote-sessions.discover": {
       "args": [
         "string"
-      ],
-      "callers": "plugins"
+      ]
     },
     "remote-sessions.history": {
       "args": [
         "string"
-      ],
-      "callers": "plugins"
-    },
-    "remote-sessions.history.delete": {
-      "args": [
-        "string",
-        "array"
-      ],
-      "callers": "plugins"
+      ]
     },
     "remote-sessions.wake": {
       "args": [
         "string",
         "string",
         "string"
-      ],
-      "callers": "plugins"
+      ]
     },
     "remote-sessions.remove-asleep": {
       "args": [
@@ -81,36 +76,31 @@
       "args": [
         "string",
         "boolean?"
-      ],
-      "callers": "plugins"
+      ]
     },
     "remote-sessions.sleep": {
       "args": [
         "string"
-      ],
-      "callers": "plugins"
+      ]
     },
     "remote-sessions.outcome": {
       "args": [
         "string"
-      ],
-      "callers": "plugins"
+      ]
     },
     "remote-sessions.fs": {
       "args": [
         "string",
         "string",
         "string"
-      ],
-      "callers": "plugins"
+      ]
     },
     "remote-sessions.search": {
       "args": [
         "string",
         "string",
         "record"
-      ],
-      "callers": "plugins"
+      ]
     },
     "remote-sessions.claude-token.status": {},
     "remote-sessions.claude-token.set": {
@@ -122,22 +112,19 @@
     "remote-sessions.hosts": {
       "args": [
         "string"
-      ],
-      "callers": "plugins"
+      ]
     },
     "remote-sessions.prepare": {
       "args": [
         "string",
         "string",
         "record"
-      ],
-      "callers": "plugins"
+      ]
     },
     "remote-sessions.report": {
       "args": [
         "string"
-      ],
-      "callers": "plugins"
+      ]
     },
     "remote-sessions.launch": {
       "args": [
@@ -145,9 +132,7 @@
         "record"
       ]
     },
-    "remote-sessions.links": {
-      "callers": "plugins"
-    },
+    "remote-sessions.links": {},
     "remote-sessions.open-hosts": {},
     "remote-sessions.open-launch": {},
     "remote-sessions.open-mirror": {},
@@ -203,6 +188,13 @@
           "auth",
           "token",
           "--hostname"
+        ],
+        "env": [
+          "GH_ENTERPRISE_TOKEN",
+          "GITHUB_ENTERPRISE_TOKEN",
+          "GITLAB_TOKEN",
+          "GITLAB_ACCESS_TOKEN",
+          "OAUTH_TOKEN"
         ]
       },
       {
@@ -212,6 +204,13 @@
           "get",
           "token",
           "--host"
+        ],
+        "env": [
+          "GH_ENTERPRISE_TOKEN",
+          "GITHUB_ENTERPRISE_TOKEN",
+          "GITLAB_TOKEN",
+          "GITLAB_ACCESS_TOKEN",
+          "OAUTH_TOKEN"
         ]
       }
     ],

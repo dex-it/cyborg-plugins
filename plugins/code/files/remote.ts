@@ -1,7 +1,8 @@
 import type { Disposable, OsFs, PluginContext, Remote, SessionInfo, Sessions, TreeMark, TreeMarkKind } from '@cyborg-harness/contracts';
+import type {} from '@cyborg-plugins/contracts';
 
 // Удалённые клоны (FR-17006, M-05d): вкладка удалённой сессии и каталоги её клонов приходят от `cyborg.sessions` 1.4 (`list`, `active`, `SessionInfo.remote`), а читает их команда
-// `remote-sessions.fs` (только чтение, границу клонов держит демон на хосте). Пути хоста плагин не разбирает: корни берутся из `remote.roots` как есть.
+// `cyborg.remote-sessions.fs` (только чтение, границу клонов держит демон на хосте). Пути хоста плагин не разбирает: корни берутся из `remote.roots` как есть.
 
 /** Удалённая вкладка: идентификатор сессии у `sessions`, подпись, сессия на хосте и каталоги клонов (первый - рабочий). */
 export interface RemoteTab {
@@ -54,7 +55,11 @@ export function createRemote(ctx: PluginContext): RemoteSide {
     for (const tab of tabs) for (const root of tab.roots) if (underRoot(root, path)) return { resumeId: tab.resumeId, root };
     return undefined;
   };
-  const call = (resumeId: string, op: string, path: string): Promise<unknown> => ctx.commands.run('remote-sessions.fs', resumeId, op, path);
+  const call = async (resumeId: string, op: string, path: string): Promise<unknown> => {
+    const hosts = ctx.contracts.all('cyborg.remote-sessions', 1)[0]?.impl;
+    if (!hosts) throw new Error('нет плагина remote-sessions');
+    return hosts.fs(resumeId, op, path);
+  };
   const notFound = (path: string): Error => Object.assign(new Error(`нет пути ${path}`), { code: 'NotFound' });
 
   async function listOf(hit: RemoteHit, dir: string): Promise<{ name: string; isDir: boolean }[]> {

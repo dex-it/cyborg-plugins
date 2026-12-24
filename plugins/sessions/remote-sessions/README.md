@@ -16,7 +16,7 @@ needs: [ssh, git, claude]
 - проверка хоста (Linux, `node` 18+, `git`, `claude`, `script`, вход Claude либо токен) и установка демона по `ssh host sh -s` с проверкой `sha256`;
 - создание сессии: клоны репозиториев проекта, ветка, `claude` в `script` под демоном; терминал открывает потребитель контракта `cyborg.agent` (плагин `sessions`);
 - подхват после обрыва по `resumeId` с прежним выводом из кольца демона, сон и пробуждение, «История» спящих сессий проекта;
-- чтение клонов на хосте без правки (список, содержимое, ветка, статус, поиск) - команды `remote-sessions.fs` и `remote-sessions.search`;
+- чтение клонов на хосте без правки (список, содержимое, ветка, статус, поиск) - `fs` и `search` контракта `cyborg.remote-sessions`;
 - окна: «Хосты» (пункт «Хосты…», доступен всегда) с вкладками «Место» (таблица сессий хоста, удаление отмеченных; грязный клон только вторым подтверждением; предупреждение, когда на хосте меньше 5 ГиБ или 10 % свободно) и «Вход Claude» (токен `claude setup-token`), и «Новая сессия на хосте» (хост, репозиторий, ветка: клоны на хосте и вкладка терминала); пункты меню «Воркспейс»;
 - автоподхват: при запуске живые сессии проектов, оставленные на хостах и не занятые другим окном, возвращаются вкладками; `list_sessions` помечает вкладку удалённой сессии, чей хост не отвечает опросу, как `link: offline`;
 - зеркало настройки Claude (по умолчанию выключено): окно «Настройка Claude на хостах» показывает, что уйдёт на хост, и включает отправку (FR-17017, см. «Зеркало настройки Claude»);
@@ -47,7 +47,9 @@ needs: [ssh, git, claude]
 
 ## Контракты и команды
 
-Плагин отдаёт `cyborg.agent` 1.2 (`capabilities`: `resume`, `history`, `events`, `input`) и `cyborg.project-settings` 1.0 (секция `ssh`, поле `hosts`); `cyborg.projects`, `cyborg.sessions` 1.3 (`adoptRemote`) и `cyborg.env` (управляемое окружение, плагин `managed-env`) берёт, если они есть (`optional`).
+Плагин отдаёт `cyborg.agent` 1.2 (`capabilities`: `resume`, `history`, `events`, `input`; кроме `facts`, члены открыты только плагинам поставки), `cyborg.remote-sessions` 1.0 (ниже) и `cyborg.project-settings` 1.0 (секция `ssh`, поле `hosts`; запись `save` - только плагинам поставки); `cyborg.projects`, `cyborg.sessions` 1.3 (`adoptRemote`) и `cyborg.env` (управляемое окружение, плагин `managed-env`) берёт, если они есть (`optional`).
+
+**Кто вызывает.** Действия на хостах и чтение с них чужим плагинам закрыты. Плагины поставки (`sessions`, `files`, `viewer`, `search`, `command-buttons`) берут их из `cyborg.remote-sessions` 1.0 (`consumes`): `hosts`, `links`, `prepare`, `createTask`, `report`, `close`, `sleep`, `outcome`, `fs`, `search` - все `bundledOnly`. Спящие сессии из «Сессий проекта» убирает член `deleteHistory` агента `cyborg.agent`, отдельной команды для этого нет. Команды плагина остаются человеку и своим видам, другим плагинам они не открыты (`callers` не объявлен).
 
 | Член `cyborg.agent` | Что делает |
 |---|---|
@@ -57,30 +59,31 @@ needs: [ssh, git, claude]
 | `acceptsInput`, `onInput` | Ввод - только между ходами (в том числе в паузе до фоновой задачи), без вопроса и открытого вызова инструмента и после 2 секунд тишины хуков: события идут по `ssh` с задержкой. Считается по строкам, которые читает `watch`; без подписки на события, без связи и у подхваченной сессии до первого хука - `false` |
 | `ended` | Код 127 - `notFound`; обрыв `ssh` (255) сбоем агента не считается: сессия на хосте жива |
 | `history` | Спящие и живые (не занятые другим окном) сессии проекта каталога на его хостах: `sessions` продолжает сессию только из `history`, подхват живой - тоже продолжение; живые помечены «работает:». Недоступный хост не держит ответ дольше 8 секунд. Команда `history:remote` отдаёт только спящих, как в ai-cyborg |
+| `deleteHistory` | «Сессии проекта»: спящая сессия убирается с хоста без `keep`, живая и чужая остаются с причиной; ответ `{ deleted, failed }` приходит не позже 9 минут, неубранное к сроку названо в `failed` |
 
 Каналы владельца ai-cyborg -> команды плагина:
 
 | Канал | Команда | Кому открыта |
 |---|---|---|
-| `remote:create` | `remote-sessions.create <проект> {host, repo, branch}` | плагинам |
-| (spawn_agent) | `remote-sessions.create-task <проект> {host, repo, branch, prompt, keep?, limits?, spawnedBy?, model?, effort?}` | плагинам |
-| (spawn_agent, хосты проекта) | `remote-sessions.hosts <проект>`, `remote-sessions.prepare <проект> <хост> <limits>` (хост в порядке и под пределом числа сессий) | плагинам |
-| (report_done) | `remote-sessions.report <resumeId>` - итог круга отмечен на хосте | плагинам |
-| `remote:discover` | `remote-sessions.discover <проект>` | плагинам |
-| `history:remote` | `remote-sessions.history <проект>` | плагинам |
-| `remote:wake` | `remote-sessions.wake <проект> <хост> <sid>` | плагинам |
+| `remote:create` | `remote-sessions.create <проект> {host, repo, branch}` | человеку |
+| (spawn_agent) | `remote-sessions.create-task <проект> {host, repo, branch, prompt, keep?, limits?, spawnedBy?, model?, effort?}` | человеку; поставке - `createTask` |
+| (spawn_agent, хосты проекта) | `remote-sessions.hosts <проект>`, `remote-sessions.prepare <проект> <хост> <limits>` (хост в порядке и под пределом числа сессий) | человеку; поставке - `hosts` и `prepare` |
+| (report_done) | `remote-sessions.report <resumeId>` - итог круга отмечен на хосте | человеку; поставке - `report` |
+| `remote:discover` | `remote-sessions.discover <проект>` | человеку |
+| `history:remote` | `remote-sessions.history <проект>` | человеку |
+| `remote:wake` | `remote-sessions.wake <проект> <хост> <sid>` | человеку |
 | `remote:remove-asleep` | `remote-sessions.remove-asleep <проект> <хост> <sid>` | человеку (виду) |
 | `remote:disk` | `remote-sessions.disk <проект> <хост>` | человеку (виду) |
 | `remote:purge` | `remote-sessions.purge <проект> <хост> <sids> [force]` | человеку (виду) |
-| (закрытие вкладки, close_agent) | `remote-sessions.close <resumeId> [keep]` | плагинам |
-| `session:restart` удалённой вкладки (зовёт `sessions`) | `remote-sessions.sleep <resumeId>` - усыпить по запросу, будит следующий запуск вкладки; демон без `sleep` и сессия, открытая другой сессией, - отказ | плагинам |
-| `remote:report` (зовёт `sessions`) | `remote-sessions.outcome <sid>` - итог, который сейчас отдаётся `sessions` командой `sessions.remote-outcome`; в другое время пусто | плагинам |
-| `remote:fs` | `remote-sessions.fs <resumeId> <операция> <путь>` | плагинам |
-| `remote:search` | `remote-sessions.search <resumeId> <text|changes> <запрос>` | плагинам |
+| (закрытие вкладки, close_agent) | `remote-sessions.close <resumeId> [keep]` | человеку; поставке - `close` |
+| `session:restart` удалённой вкладки (зовёт `sessions`) | `remote-sessions.sleep <resumeId>` - усыпить по запросу, будит следующий запуск вкладки; демон без `sleep` и сессия, открытая другой сессией, - отказ | человеку; поставке - `sleep` |
+| `remote:report` (зовёт `sessions`) | `remote-sessions.outcome <sid>` - итог, который сейчас отдаётся `sessions` командой `sessions.remote-outcome`; в другое время пусто | человеку; поставке - `outcome` |
+| `remote:fs` | `remote-sessions.fs <resumeId> <операция> <путь>` | человеку; поставке - `fs` |
+| `remote:search` | `remote-sessions.search <resumeId> <text|changes> <запрос>` | человеку; поставке - `search` |
 | `remote:claude-token:status`, `:set`, `:clear` | `remote-sessions.claude-token.status`, `.set <токен>`, `.clear` | человеку (виду) |
 | `menu:hosts` (на якоре - `menu:host-disk`, `menu:claude-token`) | пункт меню «Воркспейс» «Хосты…»: `remote-sessions.open-hosts` (окно с вкладками «Место» и «Вход Claude»; с хостами у выбранного проекта открывается «Место», иначе «Вход Claude») | человеку |
 | меню запуска на хосте (FR-17001) | пункт «Новая сессия на хосте…»: `remote-sessions.open-launch`; окно зовёт `remote-sessions.launch <проект> {host, repo, branch}` (создание и вкладка у `sessions`) | человеку (виду) |
-| (`link: offline` в `list_sessions`) | `remote-sessions.links` - идентификаторы сессий, чей канал к хосту оборван либо чей хост не ответил опросу событий | плагинам |
+| (`link: offline` в `list_sessions`) | `remote-sessions.links` - идентификаторы сессий, чей канал к хосту оборван либо чей хост не ответил опросу событий | человеку; поставке - `links` |
 
 `create` и `wake` возвращают `{ resumeId, sid, host, dirs, cwd, roots, notes }`: `resumeId` открывает терминал (`launch({ resumeId })`), `roots` - корни дерева на хосте, `notes` - чего агенту не хватает (`gh`, `glab`, токены). Вместо номера вкладки команды берут `resumeId`: вкладками владеет `sessions`.
 
@@ -91,7 +94,7 @@ needs: [ssh, git, claude]
 | `process`: `ssh -T -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes --` (env `SSH_AUTH_SOCK`) | Проверка и установка демона (`process.run`), долгоживущий канал к демону (`process.spawn`, тот же закреплённый список и тот же счёт в пределе 16 программ), опрос событий. Без оболочки и без вопросов (BatchMode); алиас стоит после `--`, плагин сверяет его с формой (ведущий «-» ssh принял бы за ключ). **Даёт программе все права пользователя ОС**: через `ssh` можно выполнить на названном хосте любую команду; названные хосты - только из свойств проектов |
 | `process`: `ssh -V` | `facts` |
 | `process`: `git remote get-url origin` | Адрес origin репозиториев проекта для клонов на хосте. Адрес с учётными данными (`https://user:token@хост/...`) на хост уходит без них |
-| `process`: `gh auth token --hostname`, `glab config get token --host` | Токены хостингов origin у gh и glab оператора: уходят демону в stdin ssh, живут только в его памяти и окружении процессов сессии, в `meta.json` и аргументы не попадают. Правила не называют переменных окружения: токены, не привязанные к хосту, до `gh` и `glab` не доходят |
+| `process`: `gh auth token --hostname`, `glab config get token --host` | Токены хостингов origin у gh и glab оператора: уходят демону в stdin ssh, живут только в его памяти и окружении процессов сессии, в `meta.json` и аргументы не попадают. Токен передаётся только хосту, для которого выдан: правила называют `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GITLAB_TOKEN`, `GITLAB_ACCESS_TOKEN`, `OAUTH_TOKEN`, плагин передаёт их пустыми (и поверх «Окружения»), а токен, отданный и за несуществующий хост, не берётся |
 | `launch`: `ssh -tt <те же ключи> --` и `ssh -tt <те же ключи> -R` (env `SSH_AUTH_SOCK`), `$SHELL -lc '<сообщение об отсутствии цели>'` | Запуск терминала сессии, который исполняет потребитель своим `pty`; ядро сверяет его с этим правом. Второе правило - с туннелем: `-R` стоит до `--`, поэтому закреплён в приставке, а описание туннеля идёт хвостом; то же правило (с запретом ключей `-o`, `-F`, `-J` и других в хвосте) добавлено в `pty` плагина `sessions` |
 | `serve.socket` | Сокет Unix ядра (каталог `0700`, сокет `0600`) для голосового ввода: `ssh -R` выводит его на сокет хоста, подставной `arecord` сессии шлёт туда запрос, ответом идёт звук. Плагин читает только заголовок `{"sid": ...}` и отдаёт PCM; разбор чужих данных ограничен 512 байтами заголовка |
 | `ui.microphone` | Вид `voice` может просить у человека микрофон: ядро спрашивает «Включить микрофон?» каждый раз, окно доступа - не больше 180 с, закрывается при скрытии вида; звук на диск не пишется |
@@ -125,9 +128,9 @@ needs: [ssh, git, claude]
 ## Ограничения и отложенное
 
 - **Хост - только Linux.** Демон запускает `claude` через `script -qfec` из util-linux; на macOS (BSD `script`) и Windows он не работает, поэтому проверка хоста честно отвергает не-Linux («не Linux»). Клиентом (машиной с Cyborg) может быть macOS, Linux и Windows с OpenSSH; хостом сессий - только Linux с `node` 18+, `git`, `claude`, `script`.
-- **Дерево, статус, просмотр и поиск удалённых клонов** подключены в `files`, `viewer`, `search` (статус и ветку git для клонов отдаёт `files` из `remote-sessions.fs`, плагин `git` не менялся) по `cyborg.sessions` 1.4 ([cyborg-harness#268](https://github.com/dex-it/cyborg-harness/issues/268), задача [#81](https://github.com/dex-it/cyborg-plugins/issues/81)). Поставщик 1.4 (`list`, `active`, `onActive`, `remote`) - плагин `sessions`: корни клонов он получает из привязки `adoptRemote` (поле `roots`), то есть у удалённой вкладки с MCP-инструментами; вкладка удалённой сессии без инструментов отдаётся без `remote`.
+- **Дерево, статус, просмотр и поиск удалённых клонов** подключены в `files`, `viewer`, `search` (статус и ветку git для клонов отдаёт `files` из `cyborg.remote-sessions.fs`, плагин `git` не менялся) по `cyborg.sessions` 1.4 ([cyborg-harness#268](https://github.com/dex-it/cyborg-harness/issues/268), задача [#81](https://github.com/dex-it/cyborg-plugins/issues/81)). Поставщик 1.4 (`list`, `active`, `onActive`, `remote`) - плагин `sessions`: корни клонов он получает из привязки `adoptRemote` (поле `roots`), то есть у удалённой вкладки с MCP-инструментами; вкладка удалённой сессии без инструментов отдаётся без `remote`.
 - **Туннель MCP и инструменты работают на подставных программах**, не на настоящем sshd и `claude`: `AllowStreamLocalForwarding` на хосте должен быть разрешён (иначе `ssh` выходит из-за `ExitOnForwardFailure`, сообщение называет причину), MCP-клиент настоящего `claude` и его реакция на `Host` проверены только подставным клиентом. Туннель живёт, пока открыт терминал вкладки: закрыл вкладку - агент на хосте остаётся без MCP до следующего подхвата. У подхваченной после перезапуска приложения сессии токен берётся у демона заново, прежний порт сервера не нужен.
-- **`link: offline`** передаётся командой `remote-sessions.links` (её зовёт `sessions` перед ответом `list_sessions`): вкладка помечена, пока канал к её хосту оборван (мгновенно по выходу `ssh`, а не через 45 секунд `ServerAlive*`) или пока опрос событий получает 255; канал возвращается сам, пауза растёт до 60 с. Ввод сессий идёт терминалом вкладки (pty потребителя), а не каналом: пока `ssh -tt` вкладки не вышел, ввод передаёт он; запросы плагина без связи отклоняются «нет связи с <хост>» и повторяются вызывающим после возврата канала (очереди ввода у плагина нет, её держит `sessions`).
+- **`link: offline`** передаётся членом `cyborg.remote-sessions.links` (его зовёт `sessions` перед ответом `list_sessions`): вкладка помечена, пока канал к её хосту оборван (мгновенно по выходу `ssh`, а не через 45 секунд `ServerAlive*`) или пока опрос событий получает 255; канал возвращается сам, пауза растёт до 60 с. Ввод сессий идёт терминалом вкладки (pty потребителя), а не каналом: пока `ssh -tt` вкладки не вышел, ввод передаёт он; запросы плагина без связи отклоняются «нет связи с <хост>» и повторяются вызывающим после возврата канала (очереди ввода у плагина нет, её держит `sessions`).
 - **Запрос с `Transfer-Encoding: chunked` или Upgrade** через туннель получает исправленный Host, но следующие запросы на том же соединении - нет (клиент MCP шлёт тело с `Content-Length`).
 - **Зеркало настройки Claude перенесено частично (FR-17017, строка матрицы - `allowlist` с причиной):** не отправляется память проекта (`~/.claude/projects`), не учитывается `CLAUDE_CONFIG_DIR`, исполняемый бит файла и двоичные файлы шлюз не отдаёт (см. «Зеркало настройки Claude»).
 - **Голосовой ввод перенесён (#80), живой микрофон не проверялся:** микрофон, `getUserMedia`, AudioWorklet в настоящем фрейме, диалог ядра и настоящий `/voice` Claude Code проверяет только человек (раздел «Голосовой ввод»). Отличия от ai-cyborg - в «Решениях M-05c».
@@ -184,7 +187,7 @@ needs: [ssh, git, claude]
   - демон получил новые сообщения `config-part` и `config` с `staged` (кусками и проверкой размера и sha256): отправка десятков МиБ одним вызовом `ssh` невозможна, каждый вызов ограничен 30 с. Это изменение `companions/agentd` сверх «без правок» ai-cyborg, оно помечено в коде; версия демона на хостах обновится сама.
 - **Автоподхват включён по умолчанию, выключается настройкой `autopickup: false`.** Как в ai-cyborg, при запуске живые сессии проектов возвращаются вкладками. На ядре у `sessions` есть сохранённые документы вкладок: если тот же сеанс был закрыт вместе с приложением, рядом с его старой (завершённой) вкладкой появится новая. Избежать этого можно только знанием `sessions` о том, какая вкладка чья ([cyborg-harness#268](https://github.com/dex-it/cyborg-harness/issues/268)); дубль безвреден (старая вкладка мертва, сессия на хосте одна).
 - **Меню запуска на хосте - пункт «Воркспейс», а не стрелка у «Новой сессии»:** стрелка принадлежит виду `sessions`, пункт меню от плагина не меняет `sessions`.
-- **`link: offline`** передаётся командой `remote-sessions.links` (её зовёт `sessions` перед ответом `list_sessions`), а не расширением контракта: новый член `cyborg.sessions` не понадобился.
+- **`link: offline`** передаётся членом `cyborg.remote-sessions.links` (его зовёт `sessions` перед ответом `list_sessions`), а не расширением контракта: новый член `cyborg.sessions` не понадобился.
 
 ## Зеркало настройки Claude
 
