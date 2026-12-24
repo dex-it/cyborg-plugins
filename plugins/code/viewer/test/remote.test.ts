@@ -46,23 +46,19 @@ function fakes(): {
       id: 'remote-sessions',
       version: '1.0.0',
       engines: { cyborg: '^1' },
-      commands: {
-        'remote-sessions.fs': {
-          args: ['string', 'string', 'string'],
-          callers: 'plugins',
-        },
-      },
+      provides: { 'cyborg.remote-sessions': '1.0' },
     },
     module: {
       activate(ctx: PluginContext) {
-        ctx.commands.register('remote-sessions.fs', (resumeId, op, path) => {
+        const fs = async (resumeId: unknown, op: unknown, path: unknown): Promise<unknown> => {
           calls.push({ op: String(op), path: String(path) });
           assert.equal(resumeId, 'r1');
           if (op === 'read') return { content: 'export const a = 2;\n' };
           if (op === 'head') return 'export const a = 1;\n';
           if (op === 'root') return ROOT;
           return { error: 'нет' };
-        });
+        };
+        ctx.contracts.provide('cyborg.remote-sessions', '1.0', { fs } as never);
         return undefined;
       },
     },

@@ -3,6 +3,7 @@ import type { EnvStampValue } from '@cyborg-plugins/contracts';
 import { REMOTE_AGENT, type Delegate } from './delegate.ts';
 import type { Launcher, Opened } from './launcher.ts';
 import type { Registry, Tab } from './registry.ts';
+import { remoteHosts } from './remote-hosts.ts';
 import type { EnvMark } from './tab-info.ts';
 
 // Устаревшее окружение и перезапуск (FR-21016): сессия, запущенная до смены переменных, работает со старыми значениями. Отметку при запуске и сравнение
@@ -100,7 +101,7 @@ export function createEnvRestart(ctx: PluginContext, registry: Registry, delegat
       const exit = exitOf(tab.sessionId);
       const opener = delegate.hush(tab.sessionId);
       try {
-        if (remote) await ctx.commands.run('remote-sessions.sleep', resumeId);
+        if (remote) await remoteHosts(ctx).sleep(resumeId);
         else await handle.kill();
         let exited = await exit.wait();
         // Терминал ssh не вышел сам: сессия на хосте уже спит, закрывается только он.

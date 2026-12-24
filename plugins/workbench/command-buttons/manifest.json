@@ -12,7 +12,7 @@
   },
   "requires": { "cyborg.sessions": "^1.4" },
   "optional": { "cyborg.git": "^1.1", "cyborg.projects": "^1.1", "cyborg.terminal": "^1" },
-  "consumes": { "cyborg.pr-lookup": "^1" },
+  "consumes": { "cyborg.pr-lookup": "^1", "cyborg.remote-sessions": "^1" },
   "commands": {
     "command-buttons.edit": { "args": ["string?"] },
     "command-buttons.press": { "args": ["string"] },

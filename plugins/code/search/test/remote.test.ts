@@ -48,24 +48,15 @@ function fakes(active: string | null): {
       id: 'remote-sessions',
       version: '1.0.0',
       engines: { cyborg: '^1' },
-      commands: {
-        'remote-sessions.fs': {
-          args: ['string', 'string', 'string'],
-          callers: 'plugins',
-        },
-        'remote-sessions.search': {
-          args: ['string', 'string', 'record'],
-          callers: 'plugins',
-        },
-      },
+      provides: { 'cyborg.remote-sessions': '1.0' },
     },
     module: {
       activate(ctx: PluginContext) {
-        ctx.commands.register('remote-sessions.fs', (...args) => {
+        const fs = async (...args: unknown[]): Promise<unknown> => {
           calls.push({ name: 'fs', args });
           return ['a.ts', 'src/b.ts'];
-        });
-        ctx.commands.register('remote-sessions.search', (...args) => {
+        };
+        const search = async (...args: unknown[]): Promise<unknown> => {
           calls.push({ name: 'search', args });
           return {
             hits: [
@@ -79,7 +70,8 @@ function fakes(active: string | null): {
             ],
             truncated: false,
           };
-        });
+        };
+        ctx.contracts.provide('cyborg.remote-sessions', '1.0', { fs, search } as never);
         return undefined;
       },
     },

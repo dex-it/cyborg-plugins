@@ -5,7 +5,7 @@
 // Действия (фича 22): консольные команды кнопок и пунктов дерева с одобрением человека (`actions-host.ts`), поставщик `cyborg.tree-actions`.
 
 import type { PluginContext, PluginModule, Remote } from '@cyborg-harness/contracts';
-import type { GitV11, ProjectsV11, SessionBarDraft, SessionsV12 } from '@cyborg-plugins/contracts';
+import type { GitV11, ProjectsV11, RemoteSessionsControl, SessionBarDraft, SessionsV12 } from '@cyborg-plugins/contracts';
 import { ActionApprovals } from './action-approvals.ts';
 import { ActionStore } from './action-store.ts';
 import { createActionsHost } from './actions-host.ts';
@@ -89,11 +89,13 @@ const plugin: PluginModule = {
     async function branch({ cwd, remote }: SessionPlace): Promise<string | null> {
       try {
         if (remote) {
-          // Ветка клона на хосте: корень и ветку читает демон (`remote-sessions.fs`).
+          // Ветка клона на хосте: корень и ветку читает демон (`cyborg.remote-sessions.fs`).
           const dir = remote.roots.some((root) => underRoot(root, cwd)) ? cwd : remote.roots[0];
           if (dir === undefined) return null;
-          const root = await ctx.commands.run('remote-sessions.fs', remote.resumeId, 'root', dir);
-          return typeof root === 'string' ? ((await ctx.commands.run('remote-sessions.fs', remote.resumeId, 'branch', root)) as string | null) : null;
+          const hosts = ctx.contracts.all('cyborg.remote-sessions', 1)[0]?.impl as Remote<RemoteSessionsControl> | undefined;
+          if (!hosts) return null;
+          const root = await hosts.fs(remote.resumeId, 'root', dir);
+          return typeof root === 'string' ? ((await hosts.fs(remote.resumeId, 'branch', root)) as string | null) : null;
         }
         const git = ctx.contracts.get('cyborg.git', 1) as Remote<GitV11> | undefined;
         if (typeof git?.branch !== 'function') return null;

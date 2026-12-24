@@ -1,7 +1,8 @@
 import type { PluginContext, Remote, Sessions } from '@cyborg-harness/contracts';
+import type {} from '@cyborg-plugins/contracts';
 import type { ReadReply } from './protocol.ts';
 
-// Файлы клонов удалённой вкладки (FR-17006, M-05d). Каталоги клонов отдаёт `cyborg.sessions` 1.4 (`list`, `SessionInfo.remote.roots`), читает хост командой `remote-sessions.fs`
+// Файлы клонов удалённой вкладки (FR-17006, M-05d). Каталоги клонов отдаёт `cyborg.sessions` 1.4 (`list`, `SessionInfo.remote.roots`), читает хост командой `cyborg.remote-sessions.fs`
 // (только чтение, границу клонов держит демон). Путь хоста плагин не разбирает: файл удалённый, если он лежит под одним из `roots`. Запись, запуск и «открыть в системе» для него закрыты.
 
 export interface RemoteFile {
@@ -23,7 +24,11 @@ export interface RemoteSide {
 }
 
 export function createRemote(ctx: PluginContext): RemoteSide {
-  const call = (resumeId: string, op: string, path: string): Promise<unknown> => ctx.commands.run('remote-sessions.fs', resumeId, op, path);
+  const call = async (resumeId: string, op: string, path: string): Promise<unknown> => {
+    const hosts = ctx.contracts.all('cyborg.remote-sessions', 1)[0]?.impl;
+    if (!hosts) throw new Error('нет плагина remote-sessions');
+    return hosts.fs(resumeId, op, path);
+  };
   async function find(path: string): Promise<RemoteFile | undefined> {
     const sessions = ctx.contracts.get('cyborg.sessions', 1) as Remote<Sessions> | undefined;
     if (typeof sessions?.list !== 'function') return undefined;

@@ -3,7 +3,7 @@
   "id": "files",
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
-  "consumes": { "cyborg.tree-decoration": "^1" },
+  "consumes": { "cyborg.tree-decoration": "^1", "cyborg.remote-sessions": "^1" },
   "optional": { "cyborg.projects": "^1", "cyborg.sessions": "^1", "cyborg.git": "^1", "cyborg.terminal": "^1", "cyborg.tree-actions": "^1" },
   "commands": {
     "files.view": { "args": ["string?", "boolean?"] },

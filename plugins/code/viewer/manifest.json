@@ -27,6 +27,9 @@
     "cyborg.sessions": "^1",
     "cyborg.env": "^1"
   },
+  "consumes": {
+    "cyborg.remote-sessions": "^1"
+  },
   "commands": {
     "viewer.open": {
       "args": [

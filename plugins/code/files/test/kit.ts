@@ -348,7 +348,7 @@ export function link(target: string, at: string): void {
   symlinkSync(target, at);
 }
 
-/** Подставной `remote-sessions`: команда `remote-sessions.fs` отвечает по таблице `tree` (путь клона на хосте -> записи), `status`, `branch`; журнал вызовов в `calls`. */
+/** Подставной `remote-sessions`: `cyborg.remote-sessions.fs` отвечает по таблице `tree` (путь клона на хосте -> записи), `status`, `branch`; журнал вызовов в `calls`. */
 export interface RemoteFake {
   readonly plugin: InlinePlugin;
   readonly calls: { resumeId: string; op: string; path: string }[];
@@ -370,16 +370,11 @@ export function fakeRemote(): RemoteFake {
       id: 'remote-sessions',
       version: '1.0.0',
       engines: { cyborg: '^1' },
-      commands: {
-        'remote-sessions.fs': {
-          args: ['string', 'string', 'string'],
-          callers: 'plugins',
-        },
-      },
+      provides: { 'cyborg.remote-sessions': '1.0' },
     },
     module: {
       activate(ctx: PluginContext) {
-        ctx.commands.register('remote-sessions.fs', (resumeId, op, path) => {
+        const fs = async (resumeId: unknown, op: unknown, path: unknown): Promise<unknown> => {
           state.calls.push({
             resumeId: String(resumeId),
             op: String(op),
@@ -389,7 +384,8 @@ export function fakeRemote(): RemoteFake {
           if (op === 'status') return state.status.get(String(path)) ?? {};
           if (op === 'branch') return state.branch.get(String(path)) ?? null;
           return { error: `операция ${String(op)} не подставлена` };
-        });
+        };
+        ctx.contracts.provide('cyborg.remote-sessions', '1.0', { fs } as never);
         return undefined;
       },
     },
