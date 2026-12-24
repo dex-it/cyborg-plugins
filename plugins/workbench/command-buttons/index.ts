@@ -112,15 +112,10 @@ const plugin: PluginModule = {
     };
 
     // Вопрос о выходе: правка окна «Кнопки» - несохранённая, идущие команды - отдельным счётом («Фоновых команд: N», ядро rc.16).
-    // Ядро без `setRunning` знает только несохранённую правку: там команды идут тем же счётом с пояснением.
     let draft: WindowDraft | null = null;
     const tellQuit = async (): Promise<void> => {
-      const running = actions.jobs.count();
-      const separate = typeof ctx.window.setRunning === 'function';
-      if (separate) await ctx.window.setRunning(running);
-      if (typeof ctx.window.setUnsaved !== 'function') return;
-      const mixed = separate ? 0 : running;
-      await ctx.window.setUnsaved((draft ? 1 : 0) + mixed, mixed ? `идут фоновые команды: ${String(mixed)}, выход их остановит` : undefined);
+      await ctx.window.setRunning(actions.jobs.count());
+      await ctx.window.setUnsaved(draft ? 1 : 0);
     };
     const actions = createActionsHost(ctx, {
       store: actionStore,
