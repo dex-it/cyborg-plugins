@@ -8,7 +8,7 @@ import type { InlinePlugin } from '@cyborg-harness/testing';
 import { OUTBOX_QUIET_MS } from '../delegation.ts';
 import { mountHistory } from '../ui/history.ts';
 import { FakeElement, until, withDocument } from './dom.ts';
-import { rig, type Rig } from './kit.ts';
+import { rig, settle, type Rig } from './kit.ts';
 import { mcpOf } from './mcp-kit.ts';
 import { asRoot, mounted, uiRig } from './ui-kit.ts';
 
@@ -16,14 +16,14 @@ const SID = '11111111-1111-1111-1111-111111111111';
 const SSH = ['-tt', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '-o', 'ExitOnForwardFailure=yes', '--'];
 
 /** Агент с id `remote-sessions`: запуск называет размер pty на хосте, история - хост, который не ответил. */
-function remoteAgent(lost: { host: string; reason: string }[] = [], history = false): InlinePlugin {
+function remoteAgent(lost: { host: string; reason: string }[] = [], history = false, size: () => unknown = () => ({ cols: 100, rows: 30 })): InlinePlugin {
   return {
     manifest: { id: 'remote-sessions', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'cyborg.agent': '1.0' }, permissions: { launch: [{ program: 'ssh', args: SSH }] } },
     module: {
       activate(ctx: PluginContext) {
         ctx.contracts.provide('cyborg.agent', '1.0', {
           facts: async () => ({ id: 'claude-code-ssh', title: 'Claude Code на SSH-хосте', found: true, capabilities: { resume: true, history, events: false } }),
-          launch: async (request: { cwd: string }) => ({ program: 'ssh', args: [...SSH, 'dev1'], cwd: request.cwd, env: {}, size: { cols: 100, rows: 30 } }),
+          launch: async (request: { cwd: string }) => ({ program: 'ssh', args: [...SSH, 'dev1'], cwd: request.cwd, env: {}, size: size() }),
           watch: () => ({ dispose: () => undefined }),
           ended: async () => null,
           history: async () => [],
@@ -45,7 +45,30 @@ describe('удалённая вкладка', () => {
       const term = await until(() => m.ui.terms[0], 'терминал создан');
       await until(() => term.text.includes('экран сессии'), 'накопленный вывод показан');
       assert.deepEqual(term.resized, [{ cols: 100, rows: 30, after: 0 }]);
+      // Активная вкладка: под окно подгоняется после разбора накопленного, а не сразу за вызовом записи.
+      await until(() => term.fitted.length > 0, 'подгонка под окно');
+      await settle(60);
+      assert.deepEqual([...new Set(term.fitted)], [0], 'подгонки до разбора накопленного вывода нет');
     });
+  });
+
+  it('размер от поставщика берётся только целым от 1 до 1000 по обеим сторонам, иначе обычный размер', async () => {
+    let size: unknown;
+    await using r = await rig({ extra: [remoteAgent([], false, () => size)] });
+    let n = 0;
+    const opened = async (value: unknown): Promise<[number, number]> => {
+      size = value;
+      n++;
+      await r.run('sessions.resume', { cwd: r.repoA, resumeId: `${String(n).padStart(8, '0')}-1111-1111-1111-111111111111`, agent: 'remote-sessions' });
+      assert.equal(r.pty.procs.length, n, 'запуск прошёл');
+      return [r.last().options.cols ?? 0, r.last().options.rows ?? 0];
+    };
+    const usual = await opened(undefined);
+    assert.deepEqual(await opened({ cols: 1, rows: 1000 }), [1, 1000]);
+    assert.deepEqual(await opened({ cols: 1000, rows: 1 }), [1000, 1]);
+    for (const bad of [{ cols: 0, rows: 30 }, { cols: 100, rows: 0 }, { cols: -1, rows: 30 }, { cols: 1001, rows: 30 }, { cols: 100, rows: 1001 }, { cols: 100.5, rows: 30 }, { cols: '100', rows: 30 }]) {
+      assert.deepEqual(await opened(bad), usual, JSON.stringify(bad));
+    }
   });
 
   it('«Сессии проекта»: хост, не ответивший на историю, назван с причиной - пустой список не читается как «сессий нет»', async () => {

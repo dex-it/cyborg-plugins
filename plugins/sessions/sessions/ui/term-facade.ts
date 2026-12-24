@@ -21,7 +21,8 @@ export interface TermHooks {
 export interface TermFacade {
   /** Ставит терминал в узел; до этого вывод копится в самом терминале. */
   open(host: HTMLElement): void;
-  write(data: string): void;
+  /** `done` - когда этот вывод разобран: xterm разбирает его не в самом вызове. */
+  write(data: string, done?: () => void): void;
   /** Вставка текста как с клавиатуры (bracketed paste, если программа его включила). */
   paste(text: string): void;
   /** Сбросить экран и историю. */

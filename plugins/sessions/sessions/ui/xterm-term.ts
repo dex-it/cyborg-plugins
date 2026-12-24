@@ -69,7 +69,7 @@ export const xtermFactory: TermFactory = (hooks, init) => {
       term.open(host);
       if (paste) bindRemotePaste(host, paste, () => term.modes.mouseTrackingMode !== 'none', () => hooks.pasteFromClipboard(), gone.signal);
     },
-    write: (data) => term.write(data),
+    write: (data, done) => term.write(data, done),
     paste: (text) => term.paste(text),
     reset: () => term.reset(),
     focus: () => term.focus(),

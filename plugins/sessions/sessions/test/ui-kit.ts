@@ -33,8 +33,15 @@ export class FakeTerm implements TermFacade {
   open(host: HTMLElement): void {
     this.opened = host;
   }
-  write(data: string): void {
+  /** Как xterm: вывод разбирается не в самом вызове. */
+  private unparsed = 0;
+  write(data: string, done?: () => void): void {
     this.writes.push(data);
+    this.unparsed++;
+    setTimeout(() => {
+      this.unparsed--;
+      done?.();
+    }, 20);
   }
   paste(text: string): void {
     this.pasted.push(text);
@@ -55,8 +62,11 @@ export class FakeTerm implements TermFacade {
   tracksMouse(): boolean {
     return this.mouseTracked;
   }
+  /** Сколько записей было не разобрано при каждой подгонке. */
+  readonly fitted: number[] = [];
   fit(): void {
     this.fits++;
+    this.fitted.push(this.unparsed);
     this.hooks.resize(this.cols, this.rows);
   }
   setFontSize(size: number): void {
