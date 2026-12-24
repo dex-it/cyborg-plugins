@@ -1,5 +1,5 @@
 // Вид «Сессии проекта» (FR-8001..8005): список прошлых сессий выбранного проекта, продолжение щелчком, выделение, удаление одной и нескольких, диалоги слоя ядра.
-// История берётся у `agent-claude-code` (журналы в подставном каталоге настроек Claude), удаление идёт его командой `history.delete`.
+// История берётся у `agent-claude-code` (журналы в подставном каталоге настроек Claude), удаление идёт его членом `deleteHistory`.
 import assert from 'node:assert/strict';
 import { access, readFile, utimes } from 'node:fs/promises';
 import path from 'node:path';
