@@ -188,6 +188,13 @@
           "auth",
           "token",
           "--hostname"
+        ],
+        "env": [
+          "GH_ENTERPRISE_TOKEN",
+          "GITHUB_ENTERPRISE_TOKEN",
+          "GITLAB_TOKEN",
+          "GITLAB_ACCESS_TOKEN",
+          "OAUTH_TOKEN"
         ]
       },
       {
@@ -197,6 +204,13 @@
           "get",
           "token",
           "--host"
+        ],
+        "env": [
+          "GH_ENTERPRISE_TOKEN",
+          "GITHUB_ENTERPRISE_TOKEN",
+          "GITLAB_TOKEN",
+          "GITLAB_ACCESS_TOKEN",
+          "OAUTH_TOKEN"
         ]
       }
     ],
