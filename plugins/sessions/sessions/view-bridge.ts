@@ -1,12 +1,12 @@
 import type { HistoryEntry, PluginContext, Remote, SessionChange } from '@cyborg-harness/contracts';
-import type { AgentWithDelete, HistoryDeletion, SessionsV12 } from '@cyborg-plugins/contracts';
+import type { AgentExtended, HistoryDeletion, SessionsV12 } from '@cyborg-plugins/contracts';
 import { validateSessionId } from './args.ts';
 import { registerBar } from './bar.ts';
 import type { Launcher } from './launcher.ts';
 import { openablePath, webUrl } from './open-link.ts';
 import type { Registry } from './registry.ts';
 import { SessionFavorites } from './session-favorites.ts';
-import { composeTitle, returnTarget, type EnvMark, type TabInfo, type TabState } from './tab-info.ts';
+import { composeTitle, returnTarget, type EnvMark, type SessionContext, type TabInfo, type TabState } from './tab-info.ts';
 
 // Связь главной части с видами `main` («Сессии») и `history` («Сессии проекта»): команды, которые зовёт вид, и толчки по каналу.
 // Вид ничего не хранит: вкладки, состояние и метки у главной части, вид перечитывает их командой `sessions.tabs`, когда пришёл толчок.
@@ -65,7 +65,13 @@ export interface Bridge {
   closeTab(doc: string): Promise<void>;
 }
 
-export function createBridge(ctx: PluginContext, registry: Registry, launcher: Launcher, envMark: (sessionId: string) => EnvMark | undefined = () => undefined): Bridge {
+export function createBridge(
+  ctx: PluginContext,
+  registry: Registry,
+  launcher: Launcher,
+  envMark: (sessionId: string) => EnvMark | undefined = () => undefined,
+  contextOf: (sessionId: string) => SessionContext | undefined = () => undefined,
+): Bridge {
   const channel = ctx.views.channel('main');
   const post = (message: MainMessage): void => void channel.post(message).catch(() => undefined);
   const runtime = new Map<string, Runtime>();
@@ -122,6 +128,7 @@ export function createBridge(ctx: PluginContext, registry: Registry, launcher: L
       const state: TabState = tab.handle ? r.state : 'exited';
       const parent = typeof data.parent === 'string' ? registry.get(data.parent)?.doc : undefined;
       const env = envMark(tab.sessionId);
+      const context = contextOf(tab.sessionId);
       return {
         doc: doc.id,
         sessionId: tab.sessionId,
@@ -135,6 +142,7 @@ export function createBridge(ctx: PluginContext, registry: Registry, launcher: L
         labels,
         previous: false,
         ...(env && { env }),
+        ...(context && { context }),
       };
     });
   }
@@ -288,12 +296,12 @@ function registerViewCommands(ctx: PluginContext, launcher: Launcher, hooks: Hoo
           add(repo, entry);
         }
       }
-      // Избранная старше лимита агента в `history` не попала: агент отдаёт названные записи своей командой. Агент без такой команды отвечает отказом - добавить нечего.
+      // Избранная старше лимита агента в `history` не попала: агент отдаёт названные записи членом `namedHistory`. Нет члена - добавить нечего.
       const older = [...marked].filter((id) => !rows.has(`${provider.pluginId}\0${id}`));
       if (older.length === 0) continue;
+      const impl = provider.impl as Remote<AgentExtended>;
       for (const repo of repos) {
-        const named = await ctx.commands.run(`${provider.pluginId}.history.named`, repo, older).catch(() => []);
-        for (const entry of named as HistoryEntry[]) add(repo, entry);
+        for (const entry of (await impl.namedHistory?.(repo, older).catch(() => [])) ?? []) add(repo, entry);
       }
     }
     // FR-8001: предел - на весь проект, а не на репозиторий (агент отдаёт до 50 на каждый каталог); избранные в него не входят и не выпадают.
@@ -305,7 +313,7 @@ function registerViewCommands(ctx: PluginContext, launcher: Launcher, hooks: Hoo
     const repos = await reposOf(projectId);
     const found = new Map<string, string>();
     for (const provider of launcher.agents()) {
-      const impl = provider.impl as Remote<AgentWithDelete>;
+      const impl = provider.impl as Remote<AgentExtended>;
       if (typeof impl.historyUnreachable !== 'function') continue;
       for (const repo of repos) {
         for (const lost of await impl.historyUnreachable(repo).catch(() => [])) found.set(lost.host, lost.reason);
@@ -323,7 +331,7 @@ function registerViewCommands(ctx: PluginContext, launcher: Launcher, hooks: Hoo
     if (typeof repo !== 'string' || !repos.includes(repo) || !Array.isArray(ids) || !ids.every((id) => validateSessionId(id) !== null)) throw new Error('Некорректное удаление сессии');
     const owner = launcher.agents().find((p) => p.pluginId === agent);
     if (!owner) throw new Error(`агента ${String(agent)} нет`);
-    const impl = owner.impl as Remote<AgentWithDelete>;
+    const impl = owner.impl as Remote<AgentExtended>;
     const result = typeof impl.deleteHistory === 'function' ? await impl.deleteHistory(repo, ids) : ((await ctx.commands.run(`${owner.pluginId}.history.delete`, repo, ids)) as HistoryDeletion);
     // Отметка удалённой сессии снимается: журнала больше нет.
     for (const id of result.deleted) await favorites.set(String(projectId), id, false);

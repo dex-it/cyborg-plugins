@@ -1,5 +1,5 @@
-import type { AgentEvent, AgentToolsEndpoint, PluginContext } from '@cyborg-harness/contracts';
-import type { RemoteSessionBinding } from '@cyborg-plugins/contracts';
+import type { AgentEvent, AgentToolsEndpoint, PluginContext, Remote } from '@cyborg-harness/contracts';
+import type { AgentExtended, RemoteSessionBinding } from '@cyborg-plugins/contracts';
 import { remoteHosts } from './remote-hosts.ts';
 import { collectTools, readActions, type ToolSource } from './agent-tools.ts';
 import { cleanMessage } from './args.ts';
@@ -11,6 +11,7 @@ import { builtinPlugins, CORE_PLUGIN } from './builtin.ts';
 import type { Launcher, LauncherHooks } from './launcher.ts';
 import { MCP_PATH, mcpHandler, type McpBackend } from './mcp.ts';
 import type { Registry, Tab } from './registry.ts';
+import type { SessionContext } from './tab-info.ts';
 import { isSideId, SideQuestions } from './side-questions.ts';
 import { Tokens } from './tokens.ts';
 import { createSessionTools, OWN_TOOLS, type HandoffRequest, type Limits, type RemoteToolsPort } from './tools.ts';
@@ -64,8 +65,12 @@ export interface Delegate {
   readonly hooks: LauncherHooks;
   /** Удалённая сессия `sessionId` (id запуска) привязана к вкладке: токен демона принят вместо выданного, вкладка помечена удалённой. */
   adoptRemote(sessionId: string, remote: RemoteSessionBinding): Promise<void>;
+  /** Переключатель встроенного плагина Claude Code этих сессий (окно «Расширения Claude Code»). */
+  setBuiltin(name: string, enabled: boolean): Promise<unknown>;
   /** Удалённая сессия вкладки: хост, сессия на нём и клоны. */
   remoteOf(sessionId: string): RemoteInfo | undefined;
+  /** Название разговора и запросы вкладки для её подсказки. */
+  contextOf(sessionId: string): SessionContext | undefined;
   /** Сессия закрыта человеком или плагином: токен отозван, очередь снята. */
   forget(sessionId: string): void;
   /** Нужное перезапуску вкладки (env-restart.ts): открывала ли её сессия и сообщать ли той о выходе. */
@@ -111,6 +116,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     children,
     log: (message, level) => ctx.log(message, level),
     announce,
+    contextChanged: () => announce({ type: 'tabs' }),
     closeTab,
     // Показывает плагин уведомлений: у него выключатель, вкладка на виду и клик. Его нет - уведомление показывается напрямую.
     notify: (title, body, sessionId) => {
@@ -135,10 +141,10 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       tokens.revoke(sessionId);
       sideQuestions.drop(sessionId);
     },
-    // Команда агента, а не контракт: у `cyborg.agent` названия разговора нет. Нет команды - сведений нет.
+    // Член `historyFacts` есть не у всякого агента: нет члена - сведений нет.
     journal: async (agent, cwd, resumeId) => {
-      const found = await ctx.commands.run(`${agent}.history.facts`, cwd, resumeId);
-      return typeof found === 'object' && found !== null ? (found as { title?: string; task?: string }) : undefined;
+      const impl = ctx.contracts.all('cyborg.agent', 1).find((p) => p.pluginId === agent)?.impl as Remote<AgentExtended> | undefined;
+      return (await impl?.historyFacts?.(cwd, resumeId)) ?? undefined;
     },
   });
 
@@ -355,7 +361,9 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
         }),
       });
     },
+    setBuiltin: (name, enabled) => builtins.set(name, enabled),
     remoteOf: (sessionId) => delegation.remoteOf(sessionId),
+    contextOf: (sessionId) => delegation.contextOf(sessionId),
     forget: (sessionId) => delegation.forget(sessionId),
     openedBySession: (sessionId) => delegation.openedBySession(sessionId),
     hush: (sessionId) => delegation.hush(sessionId),
@@ -364,9 +372,8 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     registerCommands() {
       // Данные для вида: номер и подпись `CC<n> ↳<родитель>`, семья (цвет у всей семьи один; рисует вид).
       ctx.commands.register('sessions.family', () => delegation.family());
-      // Встроенные плагины Claude Code этих сессий: окно «Расширения Claude Code» (claude-extensions) показывает и выключает их.
+      // Встроенные плагины Claude Code этих сессий: окно «Расширения Claude Code» (claude-extensions) показывает их; выключает - членом `setBuiltin`.
       ctx.commands.register('sessions.builtins.list', () => builtins.list());
-      ctx.commands.register('sessions.builtins.set', (name, enabled) => builtins.set(name, enabled));
       // Вопрос по выделенному в терминале: ответ даёт мод cyborg-ask этой сессии; нет мода - причина `no-mod`.
       ctx.commands.register('sessions.side-ask', (sessionId, prompt, askId) => {
         if (typeof sessionId !== 'string' || typeof prompt !== 'string' || prompt.length > MAX_SIDE_PROMPT || !isSideId(askId)) return { ok: false, reason: 'bad-request' };

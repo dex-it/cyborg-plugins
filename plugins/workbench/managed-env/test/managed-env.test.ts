@@ -118,6 +118,7 @@ describe('ManagedEnv: выбор', () => {
     assert.equal(env.overlay().set.get('ENVT_A'), 'two');
     assert.deepEqual(read(file).vars[0]!.choice, { kind: 'selected', candidate: ID(2) });
     assert.equal(mode(file), 0o600);
+    assert.equal(mode(dir), 0o700);
     assert.deepEqual(fs.readdirSync(dir), ['env-vars.json']);
   });
 

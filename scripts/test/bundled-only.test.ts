@@ -21,7 +21,7 @@ const skip = kit === undefined && 'нет @cyborg-harness/testing: npm run harne
 
 /** Что в каком контракте закрыто от сторонних плагинов: действия в сессии агента, запись в репозиторий и значения окружения. */
 const CLOSED: Readonly<Record<string, readonly string[]>> = {
-  'cyborg.sessions': ['adoptRemote', 'create', 'paste', 'send', 'setLabels'],
+  'cyborg.sessions': ['adoptRemote', 'create', 'paste', 'send', 'setBuiltin', 'setLabels'],
   'cyborg.session-bar': ['draft', 'press', 'shown'],
   'cyborg.tree-actions': ['run'],
   'cyborg.agent-tool': ['call'],
@@ -30,7 +30,7 @@ const CLOSED: Readonly<Record<string, readonly string[]>> = {
   // В тексте команды перед запуском агента бывает секрет.
   'cyborg.prelaunch': ['command', 'ready'],
   // Всё, кроме `facts`: файлы и следы сессий агента и история из каталога настроек, которых у вызывающего в правах нет.
-  'cyborg.agent': ['acceptsInput', 'deleteHistory', 'ended', 'history', 'launch', 'onInput', 'watch'],
+  'cyborg.agent': ['acceptsInput', 'deleteHistory', 'ended', 'history', 'historyFacts', 'launch', 'namedHistory', 'onInput', 'setBuiltin', 'watch'],
   'cyborg.project-settings': ['save'],
   // Уведомление от имени приложения с переходом в сессию.
   'session-notifications.outcome': ['dismiss', 'show'],

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { Remote } from '@cyborg-harness/contracts';
-import type { AgentWithDelete } from '@cyborg-plugins/contracts';
+import type { AgentExtended } from '@cyborg-plugins/contracts';
 import { BAD_DELETE, deleteSessions, NOT_FOUND, projectDirName } from '../history.ts';
 import { ID_A, ID_B, ID_C, journals, line, manifest, nodeFs, rig, type Rig } from './kit.ts';
 
@@ -13,7 +13,7 @@ const ID_D = '44444444-4444-4444-4444-444444444444';
 /** Удаление членом контракта: у потребителя `probe` право записи на `/w`, как у `sessions` на репозиторий проекта. */
 const withWrite = { probeWrite: ['/w'] };
 const remove = (r: Rig, cwd: string, ids: readonly string[]) => {
-  const agent = r.agent as Remote<AgentWithDelete>;
+  const agent = r.agent as Remote<AgentExtended>;
   assert.equal(typeof agent.deleteHistory, 'function');
   return agent.deleteHistory!(cwd, ids);
 };

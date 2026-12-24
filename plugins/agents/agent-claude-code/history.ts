@@ -114,7 +114,7 @@ export async function listHistory(fs: OsFs, root: string, cwd: string, limit = L
   return entries;
 }
 
-/** Только названные сессии каталога, сколько бы свежих их ни обогнало (команда `history.named`). */
+/** Только названные сессии каталога, сколько бы свежих их ни обогнало (член `namedHistory`). */
 export function namedHistory(fs: OsFs, root: string, cwd: unknown, ids: unknown): Promise<HistoryEntry[]> {
   if (typeof cwd !== 'string' || cwd === '' || !Array.isArray(ids)) return Promise.resolve([]);
   return listHistory(fs, root, cwd, 0, new Set(ids.filter(isSessionId)));
@@ -165,7 +165,7 @@ export async function resumeCwd(fs: OsFs, root: string, repo: string, id: string
   }
 }
 
-/** Название разговора (custom-title или ai-title) и первый набранный запрос одной сессии (команда `history.facts`, `list_sessions` плагина `sessions`). */
+/** Название разговора (custom-title или ai-title) и первый набранный запрос одной сессии (член `historyFacts`, `list_sessions` плагина `sessions`). */
 export async function sessionFacts(fs: OsFs, root: string, cwd: unknown, id: unknown): Promise<{ title?: string; task?: string } | null> {
   if (typeof cwd !== 'string' || cwd === '' || !isSessionId(id)) return null;
   const dir = await journalDirOf(fs, root, cwd, id);

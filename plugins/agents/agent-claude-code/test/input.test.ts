@@ -1,10 +1,12 @@
-// cyborg.agent 1.2 (#115, T-30): `acceptsInput` и `onInput` по файлу хуков, начало запроса в событии `prompt`, название разговора командой `history.facts`.
+// cyborg.agent 1.2 (#115, T-30): `acceptsInput` и `onInput` по файлу хуков, начало запроса в событии `prompt`, название разговора членом `historyFacts`.
 // Сценарии доставки целиком проверяет `sessions` (test/mid-turn.test.ts).
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import type { Remote } from '@cyborg-harness/contracts';
+import type { AgentExtended } from '@cyborg-plugins/contracts';
 import { projectDirName } from '../history.ts';
 import { inputGate, MAX_PROMPT, translate } from '../hooks.ts';
 import { ID_A, line, rig, until } from './kit.ts';
@@ -73,13 +75,13 @@ describe('acceptsInput и onInput на файле сессии', () => {
   });
 });
 
-describe('history.facts: название разговора и первый запрос одной сессии', () => {
+describe('historyFacts: название разговора и первый запрос одной сессии', () => {
   it('custom-title или ai-title и первый набранный запрос; чужой id и каталог без журнала - null', async () => {
-    await using r = await rig();
+    await using r = await rig({ probeRead: ['~/work'] });
     const dir = path.join(r.home, '.claude', 'projects', projectDirName(r.cwd));
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, `${ID_A}.jsonl`), line({ type: 'user', message: { content: 'исходная задача' } }) + line({ type: 'ai-title', aiTitle: 'Дерево файлов' }));
-    const facts = (cwd: string, id: string) => r.kernel.run('agent-claude-code.history.facts', cwd, id);
+    const facts = (cwd: string, id: string) => (r.agent as Remote<AgentExtended>).historyFacts!(cwd, id);
     assert.deepEqual(await facts(r.cwd, ID_A), { title: 'Дерево файлов', task: 'исходная задача' });
     assert.equal(await facts(r.cwd, '../x'), null);
     assert.equal(await facts(r.cwd, '44444444-4444-4444-4444-444444444444'), null);

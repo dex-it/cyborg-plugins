@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Agent, PluginContext, Provider, Remote } from '@cyborg-harness/contracts';
-import { memoryStore, startKernel, type FakePty, type InlinePlugin, type MemoryStore, type StartKernelOptions, type TestKernel } from '@cyborg-harness/testing';
+import { memorySecrets, memoryStore, startKernel, type FakePty, type InlinePlugin, type MemoryStore, type StartKernelOptions, type TestKernel } from '@cyborg-harness/testing';
 import { fixtureRepo, toolbox, type FixtureRepo, type Toolbox } from '@cyborg-plugins/fixtures';
 import { ASSETS } from '../assets.generated.ts';
 import { bundleOf, type AgentdBundle } from '../install.ts';
+import { TOKEN_KEY } from '../token.ts';
 
 export const PLUGIN_DIR = path.resolve(import.meta.dirname, '..');
 export const SESSIONS_DIR = path.resolve(PLUGIN_DIR, '..', 'sessions');
@@ -199,6 +200,10 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     if (!options.keepHost) rmSync(shim, { recursive: true, force: true });
   };
   const logs: string[] = [];
+  // Связка ключей ОС переживает перезапуск приложения: токен лежит в ней до активации. Положенный только после старта ядра он опаздывал к подхвату из `activate`,
+  // и тот, не повторяясь, отказывал «claude на хосте не залогинен».
+  const secrets = memorySecrets();
+  if (options.token !== false) secrets.map.set(`remote-sessions/${TOKEN_KEY}`, CLAUDE_TOKEN);
   const kernel = await startKernel({
     plugins: [PLUGIN_DIR, projects, probe, ...(options.withSessions ? [SESSIONS_DIR, AGENT_DIR] : []), ...(options.extraPlugins ?? [])],
     config: config.store,
@@ -208,7 +213,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       onLog: (pluginId, message) => void (pluginId === 'remote-sessions' && logs.push(message)),
       ...(options.onView && { onViewMessage: (pluginId: string, view: string, message: unknown) => void (pluginId === 'remote-sessions' && options.onView?.(view, message)) }),
     },
-    os: { env: { PATH, HOME: process.env.HOME ?? sshHome, SHELL: path.join(box.bin, 'shell'), ...options.env }, ...options.os },
+    os: { env: { PATH, HOME: process.env.HOME ?? sshHome, SHELL: path.join(box.bin, 'shell'), ...options.env }, secrets, ...options.os },
   }).catch((error: unknown) => {
     cleanup();
     throw error;

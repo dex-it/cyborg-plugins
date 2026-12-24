@@ -1,13 +1,14 @@
 // Плагин на настоящем ядре: меню, команды, права шлюза, запись настроек только в своей области, проверка связи только по кнопке, поведение под защитой файлов агента.
 
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import type { PluginContext } from '@cyborg-harness/contracts';
-import type { ProtectedFileRule } from '@cyborg-harness/core';
+import type { ProtectedFileRule, RelocatedPath } from '@cyborg-harness/core';
 import type { InlinePlugin } from '@cyborg-harness/testing';
 import manifest from '../manifest.json' with { type: 'json' };
 import { CHANNELS } from '../index.ts';
@@ -144,20 +145,39 @@ describe('чтение и действия на настоящем шлюзе', 
     assert.deepEqual(t.calls(), []);
   });
 
-  it('под защитой файлов агента ядра (адаптер Electron) настройки не читаются: это названо, остальное показано', async () => {
-    // Перечень берётся у настоящего адаптера: изменится в ядре - изменится и здесь.
-    const file = path.resolve(import.meta.dirname, '../../../../node_modules/@cyborg-harness/electron/dist/src/agent-files.js');
-    const { AGENT_FILES } = (await import(pathToFileURL(file).href)) as { AGENT_FILES: readonly ProtectedFileRule[] };
-    await using t = await rig({ os: { protectedFiles: AGENT_FILES } });
+  it('под защитой файлов агента ядра (адаптер Electron) настройки читаются: серверы MCP из файлов и магазины из настроек видны, значений env и headers в ответе нет', async () => {
+    await using t = await rig({ os: await electronRules() });
+    mkdirSync(path.join(t.repo, '.claude'), { recursive: true });
+    writeFileSync(path.join(t.repo, '.claude', 'settings.json'), JSON.stringify({ extraKnownMarketplaces: { 'team-market': { source: { source: 'github', repo: 'acme/market' } } }, env: { TOKEN: 'SECRET' } }));
     const reply = (await t.run('claude-extensions.load', { dirs: [t.repo] })) as ExtensionsReply;
-    assert.match(reply.problems[0] ?? '', /^Чтение закрыто приложением или правами плагина: .*\.claude\.json.*\.mcp\.json/);
-    assert.equal(reply.problems.length, 1);
-    assert.deepEqual(reply.mcp, []);
-    assert.deepEqual(reply.marketplaces.map((m) => m.name), ['smoke-market']);
-    assert.deepEqual(reply.plugins.map((p) => p.id), ['smk-plugin@smoke-market']);
-    assert.deepEqual(reply.standalone.map((s) => s.name), ['own-skill']);
+    assert.deepEqual(reply.problems, []);
+    assert.deepEqual(reply.mcp.map((s) => s.name).sort(), ['shared', 'smk-mcp']);
+    assert.deepEqual(reply.marketplaces.map((m) => m.name).sort(), ['smoke-market', 'team-market']);
+    assert.ok(!JSON.stringify(reply).includes('SECRET'));
+  });
+
+  it('CLAUDE_CONFIG_DIR: настройки читаются из своего каталога Claude Code', async () => {
+    const custom = realpathSync(mkdtempSync(path.join(tmpdir(), 'cyborg-ext-config-')));
+    try {
+      writeFileSync(path.join(custom, '.claude.json'), JSON.stringify({ mcpServers: { moved: { command: '/bin/srv' } } }));
+      const rules = await electronRules();
+      await using base = await rig({ os: rules });
+      const env = { PATH: process.env.PATH ?? '', HOME: base.home, CLAUDE_CONFIG_DIR: custom };
+      await using t = await rig({ os: { ...rules, env } });
+      const reply = (await t.run('claude-extensions.load', { dirs: [t.repo] })) as ExtensionsReply;
+      assert.deepEqual(reply.mcp.map((s) => s.name).sort(), ['moved', 'shared']);
+    } finally {
+      rmSync(custom, { recursive: true, force: true });
+    }
   });
 });
+
+/** Перечень защищённых файлов и перенос `~/.claude` берутся у настоящего адаптера: изменятся в ядре - изменятся и здесь. */
+async function electronRules(): Promise<{ protectedFiles: readonly ProtectedFileRule[]; relocated: readonly RelocatedPath[] }> {
+  const file = path.resolve(import.meta.dirname, '../../../../node_modules/@cyborg-harness/electron/dist/src/agent-files.js');
+  const { AGENT_FILES, AGENT_RELOCATED } = (await import(pathToFileURL(file).href)) as { AGENT_FILES: readonly ProtectedFileRule[]; AGENT_RELOCATED: readonly RelocatedPath[] };
+  return { protectedFiles: AGENT_FILES, relocated: AGENT_RELOCATED };
+}
 
 /** Подставные поставщики `cyborg.sessions` и `cyborg.git`: настоящим нужны агент, pty и git. */
 function provider(contract: 'cyborg.sessions' | 'cyborg.git', impl: object): InlinePlugin {
@@ -196,6 +216,32 @@ describe('проект и активная сессия окна', () => {
     rmSync(worktree, { recursive: true, force: true });
   });
 
+  it('сессия в связанном worktree вне репозиториев проекта (workspace.worktrees): настройки читаются и claude идёт в нём', async () => {
+    const base = realpathSync(mkdtempSync(path.join(tmpdir(), 'cyborg-ext-wt-')));
+    try {
+      const worktree = path.join(base, 'wt');
+      await using t = await rig({
+        extra: [
+          provider('cyborg.sessions', sessions([{ id: 's1', title: 'a', cwd: worktree }], 's1')),
+          provider('cyborg.git', { root: async () => worktree }),
+        ],
+      });
+      const git = (...args: string[]) => execFileSync('git', ['-C', t.repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
+      git('init', '-q', '-b', 'main');
+      git('add', '-A');
+      git('commit', '-q', '-m', 'init');
+      git('worktree', 'add', '-q', worktree);
+      const reply = (await t.run('claude-extensions.load', { dirs: [worktree] })) as ExtensionsReply;
+      assert.deepEqual(reply.problems, []);
+      assert.ok(reply.mcp.some((s) => s.name === 'shared'), 'сервер из .mcp.json worktree');
+      const probe = (await t.run('claude-extensions.probe', worktree)) as ProbeReply;
+      assert.equal(probe.error, undefined);
+      assert.ok(t.calls().some((c) => c.cwd === worktree && c.args === 'mcp list'), 'проверка связи запущена в worktree');
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   it('git не ответил - корнем служит каталог сессии, репозиторий берётся из проекта', async () => {
     let cwd = '';
     await using t = await rig({
@@ -224,6 +270,7 @@ describe('проект и активная сессия окна', () => {
     await using t = await rig();
     // В тест-ките открывать нечем: отказ среды значит, что права `shell` пропустили адрес.
     await assert.rejects(t.run('claude-extensions.link', 'https://github.com/o/r'), /открытия в системе нет в этой среде/);
-    for (const height of [1, 319, 4097, 500.5]) await assert.rejects(t.run('claude-extensions.size', height), /высота/);
+    for (const height of [1, 319, 4097, 500.5]) await assert.rejects(t.run('claude-extensions.size', height, 920), /размер/);
+    for (const width of [519, 4097, 700.5]) await assert.rejects(t.run('claude-extensions.size', 600, width), /размер/);
   });
 });

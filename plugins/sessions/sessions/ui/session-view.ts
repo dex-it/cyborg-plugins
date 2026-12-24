@@ -236,17 +236,23 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       (event as Event).stopPropagation();
       void closeTab(pane);
     });
-    // Бросок пути на терминал (FR-3002): путь отдаёт ядро (`ctx.drag.drop`), в терминал он идёт в кавычках оболочки (FR-3003); вне зоны терминала ничего не происходит (FR-3005).
+    // Бросок пути на терминал (FR-3002): путь строки дерева отдаёт ядро (`ctx.drag.drop`), путь файла ОС - `ctx.drag.pathForFile` (FR-3004, ядро rc.16);
+    // в терминал они идут в кавычках оболочки (FR-3003), вне зоны терминала ничего не происходит (FR-3005).
     host.addEventListener('dragover', (event) => {
       const types = Array.from((event as DragEvent).dataTransfer?.types ?? []);
       if (!types.includes('application/x-cyborg-tab')) (event as Event).preventDefault();
     });
     host.addEventListener('drop', (event) => {
       (event as Event).preventDefault();
+      // `dataTransfer` после обработчика пуст, поэтому файлы берутся сразу. Перетаскивание из дерева ядро ведёт настоящим файлом, так что `files` есть и у него:
+      // путь строки дерева главнее.
+      const files = (event as DragEvent).dataTransfer?.files;
+      const paths = typeof ctx.drag.pathForFile === 'function' ? Array.from(files ?? [], (file) => ctx.drag.pathForFile(file)) : [];
       void ctx.drag.drop().then((dropped) => {
-        if (!dropped || !pane.term) return;
-        const text = { types: [TREE_PATH_MIME], getData: () => dropped.path, files: [] as unknown as FileList };
-        dropIntoSession({ exited: pane.info.state === 'exited', term: pane.term }, text, () => '', () => select(pane.doc));
+        if (!pane.term) return;
+        const data = { types: [TREE_PATH_MIME], getData: () => dropped?.path ?? '', files: [] as unknown as FileList };
+        const os = { types: ['Files'], getData: () => '', files: paths as unknown as FileList };
+        dropIntoSession({ exited: pane.info.state === 'exited', term: pane.term }, dropped ? data : os, (path) => path as unknown as string, () => select(pane.doc));
       }, () => undefined);
     });
     describeTab(pane);

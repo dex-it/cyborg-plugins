@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import type { PluginContext } from '@cyborg-harness/contracts';
-import type { AgentWithDelete, RemoteSessionsControl } from '@cyborg-plugins/contracts';
+import type { AgentExtended, RemoteSessionsControl } from '@cyborg-plugins/contracts';
 import type { InlinePlugin } from '@cyborg-harness/testing';
 import { manifest, rig, until, type Rig } from './kit.ts';
 
@@ -71,8 +71,8 @@ describe('вызывающие команд и контрактов remote-sessi
     await assert.rejects(stranger.launch({ sessionId: 's1', cwd, resumeId: NO_SID }), /только плагинам поставки/);
     await assert.rejects(stranger.ended('s1', { code: 0 }), /только плагинам поставки/);
     await assert.rejects(stranger.acceptsInput!('s1'), /только плагинам поставки/);
-    await assert.rejects((stranger as unknown as AgentWithDelete).deleteHistory!(cwd, [NO_SID]), /только плагинам поставки/);
-    await assert.rejects((stranger as unknown as AgentWithDelete).historyUnreachable!(cwd), /только плагинам поставки/);
+    await assert.rejects((stranger as unknown as AgentExtended).deleteHistory!(cwd, [NO_SID]), /только плагинам поставки/);
+    await assert.rejects((stranger as unknown as AgentExtended).historyUnreachable!(cwd), /только плагинам поставки/);
     assert.equal(r.sshLog().length, before, 'на хост ничего не ушло');
     assert.equal((await stranger.facts()).id, 'claude-code-ssh');
   });
@@ -107,6 +107,6 @@ describe('вызывающие команд и контрактов remote-sessi
     const own = (await r.call('remote-sessions.create', 'p1', { host: 'dev1', repo, branch: 'feat/own' })) as { resumeId: string };
     await friend.sleep(own.resumeId);
     assert.ok((await agent('friend').history(repo)).some((e) => e.id === own.resumeId));
-    assert.deepEqual(await (agent('friend') as unknown as AgentWithDelete).deleteHistory!(repo, [own.resumeId]), { deleted: [own.resumeId], failed: [] });
+    assert.deepEqual(await (agent('friend') as unknown as AgentExtended).deleteHistory!(repo, [own.resumeId]), { deleted: [own.resumeId], failed: [] });
   });
 });

@@ -2,11 +2,14 @@
 // Часть про демон (gitAuthEnv, agentAuthEnv, readAuth) перенесена в companions/agentd/test/git-auth.test.ts вместе с кодом демона.
 // Изменено: ClaudeTokenStore хранит токен в хранилище секретов ядра, а не в файле под safeStorage Electron.
 import assert from 'node:assert/strict';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
-import { memorySecrets, startKernel } from '@cyborg-harness/testing';
+import { memorySecrets, startKernel, type InlinePlugin } from '@cyborg-harness/testing';
+import { HOST_AGNOSTIC_TOKEN_ENV } from '../../../workbench/managed-env/names.ts';
 import { collectGitAuth, parseRemote, type CliRunner } from '../auth.ts';
 import { ClaudeTokenStore, TOKEN_KEY } from '../token.ts';
-import { CLAUDE_TOKEN, manifest, PLUGIN_DIR } from './kit.ts';
+import { CLAUDE_TOKEN, manifest, PLUGIN_DIR, rig } from './kit.ts';
 
 describe('collectGitAuth', () => {
   const runner = (answers: Record<string, string>, calls: string[]): CliRunner => async (cmd, args) => {
@@ -54,6 +57,21 @@ describe('collectGitAuth', () => {
       { kind: 'github', host: 'ghe.example.com', token: 'ghe_C' },
       { kind: 'gitlab', host: 'gl.example.com', token: 'glpat-B' },
     ]);
+  });
+
+  it('токен gh, который он отдаёт и за несуществующий хост, не привязан к хосту и никому не уходит; токен своего хоста уходит', async () => {
+    const creds = await collectGitAuth(
+      ['git@other.example.com:o/a.git', 'git@ghe.example.com:o/d.git'],
+      runner(
+        {
+          'gh auth token --hostname other.example.com': 'ANY\n',
+          'gh auth token --hostname cyborg-no-such-host.invalid': 'ANY\n',
+          'gh auth token --hostname ghe.example.com': 'ghe_C\n',
+        },
+        [],
+      ),
+    );
+    assert.deepEqual(creds, [{ kind: 'github', host: 'ghe.example.com', token: 'ghe_C' }]);
   });
 
   it('glab спрашивается длинным --host: короткий -h в glab 1.80 и 1.130 - справка с кодом 0', async () => {
@@ -117,14 +135,43 @@ describe('токен Claude', () => {
 });
 
 describe('окружение gh и glab', () => {
-  it('правила process для gh и glab не называют переменных окружения: токены, не привязанные к хосту, до них не доходят', () => {
+  it('правила process для gh и glab называют только переменные токена без привязки к хосту: ими плагин их и снимает', () => {
     for (const program of ['gh', 'glab']) {
       const rules = manifest.permissions.process.filter((r) => r.program === program);
       assert.equal(rules.length, 1, program);
-      assert.equal(rules[0]?.env, undefined, `${program}: env`);
+      assert.deepEqual(rules[0]?.env, HOST_AGNOSTIC_TOKEN_ENV, `${program}: env`);
     }
-    // Единственная переменная, которую плагин вообще передаёт программам, - сокет ssh-agent и только ssh.
+    // Кроме них плагин передаёт программам только сокет ssh-agent и только ssh.
     const withEnv = manifest.permissions.process.filter((r) => r.env !== undefined);
-    assert.deepEqual(withEnv.map((r) => [r.program, r.env]), [['ssh', ['SSH_AUTH_SOCK']]]);
+    assert.deepEqual(withEnv.map((r) => r.program), ['ssh', 'gh', 'glab']);
+    assert.deepEqual(withEnv[0]?.env, ['SSH_AUTH_SOCK']);
+  });
+
+  it('выбранное в «Окружении» значение такой переменной до gh и glab не доходит: они получают её пустой', async () => {
+    // Слой «Окружения» идёт всем программам плагинов; перекрывает его только значение самого вызова.
+    const layer: InlinePlugin = {
+      manifest: { id: 'fake-layer', version: '1.0.0', engines: { cyborg: '^1' }, permissions: { 'env.layer': true } },
+      module: {
+        async activate(ctx) {
+          await ctx.os.envLayer?.set({ set: Object.fromEntries(HOST_AGNOSTIC_TOKEN_ENV.map((name) => [name, `LAYER-${name}`])) });
+        },
+      },
+    };
+    await using r = await rig({ repos: true, extraPlugins: [layer] });
+    assert.ok(r.repos);
+    const seen = path.join(r.box.root, 'seen-env');
+    for (const program of ['gh', 'glab']) {
+      const file = path.join(r.box.bin, program);
+      const values = HOST_AGNOSTIC_TOKEN_ENV.map((name) => `[\${${name}}]`).join('');
+      writeFileSync(file, `#!/bin/sh\necho "${program} ${values}" >> '${seen}'\nexit 1\n`);
+      chmodSync(file, 0o755);
+    }
+    r.repos.work.git('remote', 'set-url', 'origin', 'https://ghe.example.invalid/o/a.git');
+    // Клон с такого адреса на хосте не получится: доступы собираются раньше.
+    await r.call('remote-sessions.create', 'p1', { host: 'dev1', repo: r.repos.work.dir, branch: 'env-token' }).catch(() => undefined);
+    assert.ok(existsSync(seen), 'gh и glab не спрошены');
+    const lines = [...new Set(readFileSync(seen, 'utf8').trim().split('\n'))].sort();
+    const empty = '[]'.repeat(HOST_AGNOSTIC_TOKEN_ENV.length);
+    assert.deepEqual(lines, [`gh ${empty}`, `glab ${empty}`]);
   });
 });

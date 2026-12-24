@@ -5,7 +5,7 @@ import { assertNoPrelaunch, PRELAUNCH_AGENT, PRELAUNCH_GONE, PRELAUNCH_PROVIDER,
 import { collectFragments } from './prompt.ts';
 import type { Registry, Tab, TermSize } from './registry.ts';
 import type { Lineage } from './delegation.ts';
-import type { SessionLabelsPatch } from '@cyborg-plugins/contracts';
+import type { AgentExtended, SessionLabelsPatch } from '@cyborg-plugins/contracts';
 
 // Жизненный цикл сессии: открыть (проверка каталогов, выбор агента, запуск в pty потребителя), следить за событиями агента и выходом процесса,
 // подхватить оставленные pty после перезапуска хоста, восстановить вышедшую сессию вручную. Источник: src/main/sessions.ts (create, onExit),
@@ -205,11 +205,12 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     return found.id;
   }
 
-  /** `history` агента ограничена последними записями: избранная сессия старше них спрашивается по номеру (команда агента `history.named`). */
+  /** `history` агента ограничена последними записями: избранная сессия старше них спрашивается по номеру (член `namedHistory` агента; нет члена - её не найти). */
   async function inHistory(provider: AgentProvider, cwd: string, id: string): Promise<boolean> {
     if ((await provider.impl.history(cwd)).some((h) => h.id === id)) return true;
-    const named = await ctx.commands.run(`${provider.pluginId}.history.named`, cwd, [id]).catch(() => []);
-    return (named as { readonly id: string }[]).some((h) => h.id === id);
+    const impl = provider.impl as Remote<AgentExtended>;
+    const named = (await impl.namedHistory?.(cwd, [id]).catch(() => [])) ?? [];
+    return named.some((h) => h.id === id);
   }
 
   let prelaunchSeen = false;

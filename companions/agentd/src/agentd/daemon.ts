@@ -1092,7 +1092,9 @@ export class Daemon {
     const paths = trees.code === 0 ? trees.stdout.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)) : [clone];
     for (const tree of paths.length ? paths : [clone]) {
       // status гоняет фильтры и хуки из конфига репозитория: они перекрываются. Без `.git` это не репозиторий, перекрывать нечего.
-      const overrides = fs.existsSync(path.join(tree, '.git')) ? await filterOverrides(tree, GIT_PROBE_TIMEOUT_MS).catch(() => null) : {};
+      // Без `.git` git открыл бы само дерево как bare-репозиторий с его конфигом.
+      if (!fs.existsSync(path.join(tree, '.git'))) return UNCHECKED_CLONE;
+      const overrides = await filterOverrides(tree, GIT_PROBE_TIMEOUT_MS).catch(() => null);
       if (overrides === null) return UNCHECKED_CLONE;
       const status = await run(['status', '--porcelain=v1', '--untracked-files=all'], tree, { ...(overrides as Record<string, string>), ...SAFE_ENV });
       if (status.code !== 0) return UNCHECKED_CLONE;

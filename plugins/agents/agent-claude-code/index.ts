@@ -1,5 +1,5 @@
 import type { Agent, Disposable, PluginModule } from '@cyborg-harness/contracts';
-import type { AgentWithDelete } from '@cyborg-plugins/contracts';
+import type { AgentExtended } from '@cyborg-plugins/contracts';
 import { claudeArgs, EFFORTS, LAUNCH_SCRIPT, mcpConfig, MODELS, SESSION_ID } from './args.ts';
 import { builtinPlugins } from './builtin.ts';
 import { registerClaudeMd } from './claude-md.ts';
@@ -56,9 +56,10 @@ const plugin: PluginModule = {
     const settings = `${paths.data}/${settingsName}`;
     const sessionsDir = `${paths.data}/sessions`;
     const projects = `${paths.home}/.claude/projects`;
-    await fs.mkdir(sessionsDir);
+    // События несут cwd и имена инструментов, конфиг MCP - адрес сервера сессии: каталог 0700 и файлы 0600, как в ai-cyborg (events-store.ts).
+    await fs.mkdir(sessionsDir, { private: true });
     // Атомарно (writeText): соседний инстанс пишет тот же файл, а запускающийся claude не должен прочитать обрезанный.
-    const writeSettings = (): Promise<void> => fs.writeText(settings, hooksText);
+    const writeSettings = (): Promise<void> => fs.writeText(settings, hooksText, { private: true });
     await writeSettings();
     for (const entry of await fs.list(paths.data).catch(() => [])) {
       if (entry.name === settingsName || !SETTINGS_NAME.test(entry.name)) continue;
@@ -84,7 +85,10 @@ const plugin: PluginModule = {
     const inputs = inputStates(fs, sessionsDir, eventsFile);
     const builtins = builtinPlugins(ctx.os);
 
-    const agent: AgentWithDelete = {
+    const agent: AgentExtended = {
+      namedHistory: (cwd, ids) => namedHistory(fs, projects, cwd, ids),
+      historyFacts: (cwd, id) => sessionFacts(fs, projects, cwd, id),
+      setBuiltin: (name, enabled) => builtins.set(name, enabled),
       async facts() {
         const result = await ctx.os.process?.run('$SHELL', ['-lc', 'claude --version']).catch(() => undefined);
         const version = result?.code === 0 ? /\d+\.\d+\.\d+/.exec(result.stdout)?.[0] : undefined;
@@ -109,9 +113,10 @@ const plugin: PluginModule = {
         const args = claudeArgs(request, mcp, mods);
         const resumed = request.resumeId === undefined ? undefined : await resumeCwd(fs, projects, request.cwd, request.resumeId);
         await writeSettings();
-        await fs.writeText(file, '');
+        // Хук дописывает в этот файл (`>>`), режим остаётся.
+        await fs.writeText(file, '', { private: true });
         inputs.drop(request.sessionId);
-        if (request.tools && mcp !== undefined) await fs.writeText(mcp, JSON.stringify(mcpConfig(request.tools.url)));
+        if (request.tools && mcp !== undefined) await fs.writeText(mcp, JSON.stringify(mcpConfig(request.tools.url)), { private: true });
         // Файл создан пустым при запуске: первая подписка читает его с начала, события до взвода наблюдателя не теряются (FR-5003).
         sessions.set(request.sessionId, { offset: 0, cwd: request.cwd, resume: request.resumeId !== undefined, ...(resumed !== undefined && resumed !== request.cwd && { resumed }) });
         // Окружение claude - только названное здесь и в правиле `launch`: ядро добавляет PATH, HOME, локаль и ничего из окружения приложения,
@@ -230,12 +235,8 @@ const plugin: PluginModule = {
     ctx.contracts.provide('cyborg.agent', '1.2', agent);
 
     // Список по каталогу: вид «Сессии проекта» (history:list) берёт им избранные и названия.
-    ctx.commands.register('agent-claude-code.history.list', (cwd) => (typeof cwd === 'string' ? listHistory(fs, projects, cwd) : []));
-    ctx.commands.register('agent-claude-code.history.named', (cwd, ids) => namedHistory(fs, projects, cwd, ids));
-    ctx.commands.register('agent-claude-code.history.facts', (cwd, id) => sessionFacts(fs, projects, cwd, id));
     // Встроенные моды сессий: окно «Расширения» (T-39) показывает и переключает их этими командами, файлы плагина не читая.
     ctx.commands.register('agent-claude-code.builtins.list', () => builtins.list());
-    ctx.commands.register('agent-claude-code.builtins.set', (name, enabled) => builtins.set(name, enabled));
     registerClaudeMd(ctx);
     return undefined;
   },

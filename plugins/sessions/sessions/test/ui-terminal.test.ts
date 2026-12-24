@@ -148,6 +148,44 @@ describe('вид «Сессии»: вывод, режимы терминала, 
   });
 });
 
+describe('вид «Сессии»: файлы ОС на терминале (FR-3004)', () => {
+  const files = [{ path: '/tmp/My Files/a b.txt' }, { path: '' }, { path: "/tmp/$(rm)'x" }, { path: '/tmp/a\rb' }];
+  const osDrop = { dataTransfer: { types: ['Files'], files } };
+
+  it('брошенные из системы файлы вставляются путями в кавычках; без пути и с управляющими символами - отброшены; путь строки дерева главнее', async () => {
+    await using r = await rig();
+    await r.sessions.create({ cwd: r.repoA });
+    await mounted(r, async (m) => {
+      await until(() => m.ui.terms.length === 1, 'терминал');
+      const term = m.ui.terms[0] as (typeof m.ui.terms)[number];
+      const host = m.root.byClass('term-host')[0];
+      host?.fire('drop', osDrop);
+      await until(() => term.pasted.length === 1, 'пути вставлены');
+      assert.deepEqual(term.pasted, ["'/tmp/My Files/a b.txt' '/tmp/$(rm)'\\''x' "]);
+      // перетаскивание из дерева: ядро тащит настоящий файл, поэтому `files` есть, но берётся путь ядра
+      m.ui.drop.value = { from: 'files', path: '/w/tree' };
+      host?.fire('drop', osDrop);
+      await until(() => term.pasted.length === 2, 'путь дерева');
+      assert.equal(term.pasted[1], '/w/tree ');
+    });
+  });
+
+  it('ядро без pathForFile: бросок файла ОС ничего не вставляет', async () => {
+    await using r = await rig();
+    await r.sessions.create({ cwd: r.repoA });
+    await mounted(
+      r,
+      async (m) => {
+        await until(() => m.ui.terms.length === 1, 'терминал');
+        m.root.byClass('term-host')[0]?.fire('drop', osDrop);
+        await settle(60);
+        assert.deepEqual(m.ui.terms[0]?.pasted, []);
+      },
+      { noPathForFile: true },
+    );
+  });
+});
+
 describe('вид «Сессии»: вкладки прошлого запуска и восстановление', () => {
   it('вкладка прошлого запуска показана вышедшей с кнопкой «Восстановить»; восстановление поднимает ту же вкладку с новым терминалом, у вышедшей в этом запуске - то же', async () => {
     const state = memoryStore();

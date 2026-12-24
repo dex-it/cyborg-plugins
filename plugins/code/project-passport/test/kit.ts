@@ -2,7 +2,7 @@
 // Чтение и запись идут через шлюз ядра; `fs` берётся у плагина-наблюдателя с теми же правами на репозитории проекта, что и у паспорта.
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { PluginContext } from '@cyborg-harness/contracts';
@@ -49,8 +49,10 @@ export async function fixture(options: FixtureOptions = {}): Promise<Fixture> {
     dirs.push(dir);
   }
   let fs: PassportFs | undefined;
+  // Права наблюдателя - права паспорта из его манифеста: служба в тестах читает тем же, чем читает плагин.
+  const { permissions } = JSON.parse(readFileSync(path.join(HOME, 'manifest.json'), 'utf8')) as { permissions: Record<string, string[]> };
   const spy: InlinePlugin = {
-    manifest: { id: 'spy', version: '1.0.0', engines: { cyborg: '^1' }, permissions: { 'fs.read': ['workspace'], 'fs.write': ['workspace'] } },
+    manifest: { id: 'spy', version: '1.0.0', engines: { cyborg: '^1' }, permissions },
     module: {
       activate(ctx: PluginContext) {
         fs = ctx.os.fs;

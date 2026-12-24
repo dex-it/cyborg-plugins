@@ -24,9 +24,11 @@ const rules = manifest.permissions.process;
 const LAUNCHES = {
   status: args.STATUS_ARGS,
   filterConfig: args.FILTER_CONFIG_ARGS,
+  worktreeConfig: args.WORKTREE_CONFIG_ARGS,
   lsStage: args.LS_STAGE_ARGS,
   files: args.FILES_ARGS,
   root: args.ROOT_ARGS,
+  gitDir: args.GIT_DIR_ARGS,
   branch: args.BRANCH_ARGS,
   size: args.SIZE_ARGS,
   blob: args.BLOB_ARGS,
@@ -66,7 +68,7 @@ describe('git: правила process закрепляют запуски', () =
 
   it('каждое правило начинается с отключения fsmonitor, хуков и необязательных замков', () => {
     for (const rule of rules) assert.deepEqual(rule.args.slice(0, args.SAFE_ARGS.length), [...args.SAFE_ARGS], rule.args.join(' '));
-    assert.deepEqual(args.SAFE_ARGS, ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']);
+    assert.deepEqual(args.SAFE_ARGS, ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'log.showSignature=false', '-c', 'safe.bareRepository=explicit']);
   });
 
   it('у каждого правила запрещены флаги, меняющие конфиг, каталог и исполняемые программы; у смены ветки - ещё и флаги, меняющие смысл команды', () => {
@@ -78,7 +80,8 @@ describe('git: правила process закрепляют запуски', () =
 
   it('переменные окружения: запрет транспортов - у каждого правила; перекрытие фильтров и хуков - у status, diff и switch; LC_ALL - у запросов ключей конфига и diff', () => {
     const envOf = (tail: readonly string[]) => rules.find((r) => r.args.join('\0') === [...args.SAFE_ARGS, ...tail].join('\0'))?.env;
-    const transport = Object.keys(args.SAFE_ENV);
+    // `GIT_WORK_TREE` - рабочее дерево явно, мимо `core.worktree`: у всех запусков.
+    const transport = [...Object.keys(args.SAFE_ENV), 'GIT_WORK_TREE'];
     const override = ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_*', 'GIT_CONFIG_VALUE_*'];
     assert.deepEqual(args.SAFE_ENV, { GIT_ALLOW_PROTOCOL: '', GIT_NO_LAZY_FETCH: '1' });
     assert.deepEqual(envOf(args.STATUS_ARGS), [...override, ...transport]);
@@ -86,16 +89,16 @@ describe('git: правила process закрепляют запуски', () =
     assert.deepEqual(envOf(args.DIFF_ARGS), [...override, 'LC_ALL', ...transport]);
     assert.deepEqual(envOf(args.FILTER_CONFIG_ARGS), ['LC_ALL', ...transport]);
     assert.deepEqual(envOf(args.SWITCH_RISK_ARGS), ['LC_ALL', ...transport]);
-    for (const name of ['lsStage', 'files', 'root', 'branch', 'size', 'blob', 'remotes', 'branches', 'grepRepo', 'grepPlain', 'untracked'] as const) assert.deepEqual(envOf(LAUNCHES[name]), transport, name);
+    for (const name of ['lsStage', 'files', 'root', 'gitDir', 'worktreeConfig', 'branch', 'size', 'blob', 'remotes', 'branches', 'grepRepo', 'grepPlain', 'untracked'] as const) assert.deepEqual(envOf(LAUNCHES[name]), transport, name);
   });
 
   it('выражения ключей конфига закреплены дословно', () => {
-    assert.equal(args.OVERRIDE_KEY, '^(filter\\..+\\.(clean|process|required)|hook\\..+\\.(command|event))$');
+    assert.equal(args.OVERRIDE_KEY, '^(filter\\.(.*\\.)?(clean|process|required)|hook\\.(.*\\.)?(command|event))$');
     assert.equal(args.SWITCH_RISK_KEY, '^(filter\\.|extensions\\.partialclone$|remote\\..*\\.(promisor|partialclonefilter)$)');
   });
 
-  it('чтение репозитория читает только workspace; записи вне своих каталогов у плагина нет', () => {
-    assert.deepEqual(manifest.permissions['fs.read'], ['workspace']);
+  it('чтение репозитория читает только workspace и его связанные worktree; записи вне своих каталогов у плагина нет', () => {
+    assert.deepEqual(manifest.permissions['fs.read'], ['workspace', 'workspace.worktrees']);
     assert.deepEqual(Object.keys(manifest.permissions).toSorted(), ['fs.read', 'process']);
   });
 

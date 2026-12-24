@@ -87,20 +87,24 @@ describe('окно расширений', () => {
     });
   });
 
-  it('высота меняется с клавиатуры и помнится до следующего открытия', async () => {
+  it('размер меняется с клавиатуры и помнится до следующего открытия', async () => {
     await using t = await rig();
     await show(t, 'marketplaces', async (root, opened) => {
-      assert.equal(opened.data.height, 600);
+      assert.deepEqual([opened.data.width, opened.data.height], [920, 600]);
       const grip = root.find('ext-grip');
       grip.fire('keydown', { key: 'ArrowDown' });
       grip.fire('keydown', { key: 'ArrowDown', shiftKey: true });
-      assert.deepEqual(opened.heights, [616, 680]);
-      await until(async () => opened.commands.filter((c) => c.name === 'claude-extensions.size').length === 2, 'записано');
+      // Окно стоит по центру: ширина меняется вдвое быстрее шага.
+      grip.fire('keydown', { key: 'ArrowRight' });
+      grip.fire('keydown', { key: 'ArrowLeft', shiftKey: true });
+      assert.deepEqual(opened.heights, [616, 680, 680, 680]);
+      assert.deepEqual(opened.widths, [920, 920, 952, 824]);
+      await until(async () => opened.commands.filter((c) => c.name === 'claude-extensions.size').length === 4, 'записано');
     });
     await show(t, 'marketplaces', async (root, opened) => {
-      assert.equal(opened.data.height, 680);
+      assert.deepEqual([opened.data.width, opened.data.height], [824, 680]);
       root.find('ext-grip').fire('keydown', { key: 'Home' });
-      assert.deepEqual(opened.heights, [600]);
+      assert.deepEqual([opened.widths, opened.heights], [[920], [600]]);
     });
   });
 
@@ -147,26 +151,26 @@ describe('окно расширений', () => {
     });
   });
 
-  it('высота тянется мышью по экрану и записывается только после сдвига; двойной щелчок возвращает высоту по умолчанию', async () => {
+  it('размер тянется мышью по экрану и записывается только после сдвига; двойной щелчок возвращает размер по умолчанию', async () => {
     await using t = await rig();
     await show(t, 'marketplaces', async (root, opened) => {
       const grip = root.find('ext-grip');
-      const sizes = () => opened.commands.filter((c) => c.name === 'claude-extensions.size').map((c) => c.args[0]);
-      grip.fire('pointerdown', { button: 2, screenY: 0 });
-      grip.fire('pointerdown', { button: 0, screenY: 100, pointerId: 1 });
-      grip.fire('pointermove', { screenY: 100 });
+      const sizes = () => opened.commands.filter((c) => c.name === 'claude-extensions.size').map((c) => c.args);
+      grip.fire('pointerdown', { button: 2, screenX: 0, screenY: 0 });
+      grip.fire('pointerdown', { button: 0, screenX: 500, screenY: 100, pointerId: 1 });
+      grip.fire('pointermove', { screenX: 500, screenY: 100 });
       grip.fire('pointerup');
       assert.deepEqual([opened.heights, sizes()], [[], []]);
-      grip.fire('pointerdown', { button: 0, screenY: 100, pointerId: 1 });
-      grip.fire('pointermove', { screenY: -900 });
-      grip.fire('pointermove', { screenY: 150 });
+      grip.fire('pointerdown', { button: 0, screenX: 500, screenY: 100, pointerId: 1 });
+      grip.fire('pointermove', { screenX: -500, screenY: -900 });
+      grip.fire('pointermove', { screenX: 540, screenY: 150 });
       grip.fire('pointerup');
-      grip.fire('pointermove', { screenY: 500 });
-      assert.deepEqual([opened.heights, sizes()], [[320, 650], [650]]);
+      grip.fire('pointermove', { screenX: 500, screenY: 500 });
+      assert.deepEqual([opened.heights, opened.widths, sizes()], [[320, 650], [520, 1000], [[650, 1000]]]);
       grip.fire('dblclick');
       grip.fire('keydown', { key: 'ArrowUp' });
       grip.fire('keydown', { key: 'Tab' });
-      assert.deepEqual(opened.heights.slice(2), [600, 584]);
+      assert.deepEqual([opened.heights.slice(2), opened.widths.slice(2)], [[600, 584], [920, 920]]);
       root.find('ext-close').click();
       await until(() => !t.kernel.window.modal, 'окно закрыто');
     });

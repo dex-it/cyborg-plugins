@@ -3,6 +3,7 @@ import { cleanMessage } from './args.ts';
 import { SUBMIT_DELAY_MS } from './input.ts';
 import type { ChildSessions } from './child-sessions.ts';
 import type { Registry, Tab } from './registry.ts';
+import type { SessionContext } from './tab-info.ts';
 import { childExitText, REPORT_ACCEPTED, REPORTED_ERROR, reportNote, reportText, SLEPT_NOTE, sleptText } from './report.ts';
 import type { PeerInfo, ReportArgs, SayResult, SessionKind, SessionState, DeclaredTask } from './tools.ts';
 
@@ -23,12 +24,6 @@ export function clipPrompt(text: string): string {
   return line.length > PROMPT_MAX ? `${line.slice(0, PROMPT_MAX - 1)}…` : line;
 }
 
-/** О чём сессия: название разговора из журнала агента, первый запрос (обычно постановка задачи) и последний. Только в памяти (cyborg.agent 1.2). */
-export interface SessionContext {
-  title?: string;
-  first?: string;
-  last?: string;
-}
 /** Причина `waiting`, которой агенты (agent-claude-code, remote-sessions) объявляют затихший конец хода: это не вопрос человеку. Тест сверяет строку с их кодом. */
 export const TURN_OVER_REASON = 'Ход завершён, ждёт ответа';
 
@@ -95,6 +90,8 @@ export interface DelegationDeps {
   log(message: string, level?: 'warn'): void;
   /** Сообщение виду плагина; ошибка доставки (вида нет) - не сбой. */
   announce(message: Record<string, unknown>): void;
+  /** Название разговора или запрос сменились: вид перечитает подсказку вкладки. */
+  contextChanged?(): void;
   /** Закрывает вкладку так же, как крестик: документ, процесс, метки, токен. */
   closeTab(tab: Tab): Promise<void>;
   /** Уведомление рабочего стола, когда итогу дочерней некому прийти (открывшей сессии нет); `sessionId` - вкладка, что остаётся в окне. */
@@ -492,10 +489,7 @@ export class Delegation {
         meta.background = false;
         // Служебная разметка (`<task-notification>` фоновой задачи) запросом не считается, как и в истории.
         const text = clipPrompt(e.text ?? '');
-        if (text && !text.startsWith('<')) {
-          meta.context.first ??= text;
-          meta.context.last = text;
-        }
+        if (text && !text.startsWith('<')) this.noteContext(meta, { ...(meta.context.first === undefined && { first: text }), last: text });
         break;
       }
       case 'activity':
@@ -531,12 +525,21 @@ export class Delegation {
   private readJournal(tab: Tab, meta: Meta): void {
     if (!this.deps.journal || meta.resumeId === undefined || this.remotes.has(meta.sessionId)) return;
     void this.deps.journal(tab.agent, meta.dirs[0] ?? '', meta.resumeId).then(
-      (found) => {
-        if (found?.title) meta.context.title = found.title;
-        if (found?.task) meta.context.first = clipPrompt(found.task);
-      },
+      (found) => this.noteContext(meta, { ...(found?.title && { title: found.title }), ...(found?.task && { first: clipPrompt(found.task) }) }),
       () => undefined,
     );
+  }
+
+  private noteContext(meta: Meta, change: SessionContext): void {
+    if (Object.entries(change).every(([key, value]) => meta.context[key as keyof SessionContext] === value)) return;
+    Object.assign(meta.context, change);
+    this.deps.contextChanged?.();
+  }
+
+  /** Подсказка вкладки (`session:context`); пока сказать нечего - `undefined`. */
+  contextOf(sessionId: string): SessionContext | undefined {
+    const context = this.metas.get(sessionId)?.context;
+    return context && Object.keys(context).length > 0 ? { ...context } : undefined;
   }
 
   /** Кнопки инструмента поставщика: хранятся у плагина и уходят виду. Вызов инструмента - работа агента, Enter за человека до конца хода не уходит. */

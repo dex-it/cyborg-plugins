@@ -1,7 +1,7 @@
 // Заголовок вкладки по меткам (ai-cyborg: test/title.test.ts для окна, model.test.ts «заголовок сессии» для задач и MR) и кнопка возврата к списку (test/panel-return.test.ts).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { composeTitle, returnTarget, tabTooltip } from '../tab-info.ts';
+import { composeTitle, contextTooltip, returnTarget, tabTooltip } from '../tab-info.ts';
 
 describe('composeTitle (FR-1014, FR-2013)', () => {
   it('без привязок - заголовок как есть', () => {
@@ -20,6 +20,17 @@ describe('composeTitle (FR-1014, FR-2013)', () => {
 
   it('пустое название и статус не оставляют лишних разделителей', () => {
     assert.equal(composeTitle('CC1', { task: { key: 'k', title: '', status: '' } }), 'CC1');
+  });
+});
+
+describe('подсказка вкладки: контекст сессии', () => {
+  it('название, задача и последний запрос; совпавший с задачей последний не повторяется', () => {
+    assert.equal(contextTooltip({ title: 'Дерево', first: 'почини', last: 'и тесты' }), 'Дерево\nЗадача: почини\nПоследний запрос: и тесты');
+    assert.equal(contextTooltip({ first: 'почини', last: 'почини' }), 'Задача: почини');
+    assert.equal(contextTooltip({}), '');
+  });
+  it('в подсказке вкладки стоит между заголовком и каталогом', () => {
+    assert.equal(tabTooltip({ title: 'CC1', cwd: '/w/a', labels: {}, context: { first: 'почини' } }), 'CC1\nЗадача: почини\n/w/a');
   });
 });
 

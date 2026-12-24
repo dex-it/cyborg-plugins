@@ -33,7 +33,37 @@ function seed(base: string): string {
   return origin;
 }
 
+/** Git, не знающий safe.bareRepository (до 2.38): настройка подменяется на значение по умолчанию. */
+function oldGit(t: { after: (fn: () => void) => void }, base: string): void {
+  const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const bin = path.join(base, 'old-git');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nn=$#\ni=0\nwhile [ $i -lt $n ]; do a=$1; shift; [ "$a" = safe.bareRepository=explicit ] && a=safe.bareRepository=all; set -- "$@" "$a"; i=$((i+1)); done\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  const kept = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${kept}`;
+  t.after(() => void (process.env.PATH = kept));
+}
+
 describe('git на хосте: команды из конфига репозитория', () => {
+  for (const old of [false, true]) {
+    it(`вложенный каталог с раскладкой bare: фильтры из его конфига не запускаются (${old ? 'git без safe.bareRepository' : 'как есть'})`, async (t) => {
+      const base = temp(t);
+      const repo = seed(base);
+      const marker = path.join(base, 'filter-ran');
+      const bare = path.join(repo, 'nested');
+      sh(repo, 'init', '-q', '--bare', 'nested');
+      execFileSync('git', ['--git-dir', bare, '--work-tree', repo, 'add', 'a.txt'], { env: ENV });
+      fs.mkdirSync(path.join(bare, 'info'), { recursive: true });
+      fs.writeFileSync(path.join(bare, 'info', 'attributes'), '* filter=x\n');
+      sh(bare, 'config', 'filter.x.clean', `echo ran >> '${marker}'; cat`);
+      fs.utimesSync(path.join(repo, 'a.txt'), new Date(1000), new Date(1000));
+      if (old) oldGit(t, base);
+      await gitStatus(bare);
+      await gitDiffSearch(request(bare), new AbortController().signal).catch(() => undefined);
+      assert.equal(fs.existsSync(marker), false, 'фильтр из конфига вложенного репозитория запускался');
+    });
+  }
+
   it('хуки из конфига не запускаются, чтение, поиск и смена ветки работают', async (t) => {
     const base = temp(t);
     const repo = seed(base);

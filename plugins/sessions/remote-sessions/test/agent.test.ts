@@ -7,7 +7,7 @@ import { translate, waitingReason, wholeLines } from '../events.ts';
 import { Host } from '../host.ts';
 import type { RemoteService } from '../service.ts';
 import type { Ssh, SshResult } from '../ssh.ts';
-import type { AgentWithDelete } from '@cyborg-plugins/contracts';
+import type { AgentExtended } from '@cyborg-plugins/contracts';
 import { bundle } from './kit.ts';
 import { fakeSsh } from './link-kit.ts';
 
@@ -217,7 +217,7 @@ describe('facts и history', () => {
     const f = fakeFile();
     let lost = [{ host: 'dev1', reason: 'Permission denied (publickey)' }];
     const a = agentWith(f.ssh, { projectOf: async () => ({ repos: ['/r/a'], hosts: ['dev1'] }), service: { historyOf: () => Promise.resolve({ entries: [], unreachable: lost }) } });
-    const unreachable = (a as unknown as AgentWithDelete).historyUnreachable;
+    const unreachable = (a as unknown as AgentExtended).historyUnreachable;
     assert.deepEqual(await a.history('/r/a'), []);
     assert.deepEqual(await unreachable?.('/r/a'), [{ host: 'dev1', reason: 'Permission denied (publickey)' }]);
     lost = [];

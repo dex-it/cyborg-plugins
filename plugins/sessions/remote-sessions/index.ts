@@ -2,7 +2,7 @@ import type { PluginContext, PluginModule, Remote, Subscription } from '@cyborg-
 import type { ProjectSettings, RemoteSessionsControl, SessionsV13, SettingsSection, SettingsValues } from '@cyborg-plugins/contracts';
 import { Links, makeAgent } from './agent.ts';
 import type { ProjectView } from './args.ts';
-import { collectGitAuth, type CliRunner } from './auth.ts';
+import { collectGitAuth, HOST_AGNOSTIC_TOKEN_ENV, type CliRunner } from './auth.ts';
 import { ASSETS } from './assets.generated.ts';
 import { Windows } from './windows.ts';
 import { Voice } from './voice.ts';
@@ -173,8 +173,10 @@ const plugin: PluginModule = {
       return found ? { repos: found.repos, hosts: hostsOf(found.id) } : undefined;
     };
 
+    // Слой «Окружения» идёт всем программам: пустое значение самого вызова главнее него, а пустую переменную gh и glab считают не заданной.
+    const unset = Object.fromEntries(HOST_AGNOSTIC_TOKEN_ENV.map((name) => [name, '']));
     const cli: CliRunner = async (cmd, args) => {
-      const res = await run(cmd, args, { timeoutMs: 20_000 });
+      const res = await run(cmd, args, { timeoutMs: 20_000, env: unset });
       return { code: res.code, stdout: res.stdout };
     };
     const service = new RemoteService({
