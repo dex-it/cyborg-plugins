@@ -60,7 +60,8 @@ export function createJiraStart(deps: JiraStartDeps): (projectId: unknown, key: 
         cwd: decision.repo,
         addDirs: projectRepos.filter((r) => r !== decision.repo),
         prompt: jiraPrompt(key, await deps.template?.()),
-        labels: { task: toBinding(projectId, { key: bindingKey, title: `${key} ${issue.summary}`.trim(), ...(issue.status !== '' && { status: issue.status }) }) },
+        // Статуса в метке нет: вкладка называется «CC<N> · KEY название».
+        labels: { task: toBinding(projectId, { key: bindingKey, title: `${key} ${issue.summary}`.trim() }) },
       });
       return { sessionId: handle.sessionId, reused: false };
     } catch (error) {

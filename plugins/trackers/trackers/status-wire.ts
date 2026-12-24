@@ -3,12 +3,31 @@ import { boundKeys } from './binding.ts';
 import { messageOf, type TrackersEnv } from './env.ts';
 import { activateStatusHub, type StatusEnv, type StatusHost, type StatusPart } from './status-activate.ts';
 import type { StatusSources } from './status-hub.ts';
-import type { JiraDetailsResult, JiraListResult, Mr, MrDetailsResult, MrIntent, MrListResult, StatusProject } from './status-input.ts';
+import type { JiraDetailsResult, JiraIssue, JiraListResult, Mr, MrDetailsResult, MrIntent, MrListResult, StatusProject } from './status-input.ts';
 
 // Подключение «Статуса» к остальному плагину (M-13 - M-15): выборки и старт сессий идут командами своих же частей (`trackers.mrs.*`, `trackers.jira.*`), поэтому «Статус» работает на тех же службах,
 // с тем же прогретым результатом входа (ADR-0009) и теми же защитами, что вкладки; своих вызовов `gh`, `glab` и `jira` у него нет. Меню выбора репозитория - диалог ядра.
 
 type StartReply = { action: string; sessionId?: string; repos?: string[]; error?: string; reused?: boolean };
+
+export interface JiraSessionDeps {
+  readonly run: (command: string, ...args: unknown[]) => Promise<unknown>;
+  /** Репозиторий выбирает человек; отмена - null. */
+  readonly choose: (title: string, message: string, repos: readonly string[]) => Promise<string | null>;
+}
+
+/** «Начать» у задачи Jira (startJira src/renderer/app.ts ai-cyborg): репозиторий связанного MR, иначе единственный репозиторий проекта, иначе меню «Где начать задачу». */
+export async function startJiraSession(deps: JiraSessionDeps, project: StatusProject, issue: JiraIssue, linked: Mr | undefined, button?: string): Promise<void> {
+  const target = button === undefined ? issue.key : { key: issue.key, button };
+  const ofMr = linked?.repos.filter((r) => project.repos.includes(r)) ?? [];
+  let reply = (await deps.run('trackers.jira.start', project.id, target, ...(ofMr.length === 1 ? ofMr : []))) as StartReply;
+  if (reply.repos) {
+    const repo = await deps.choose('Где начать задачу', `${issue.key} ${issue.summary}`.trim(), ofMr.length > 1 ? ofMr : reply.repos);
+    if (repo === null) return;
+    reply = (await deps.run('trackers.jira.start', project.id, target, repo)) as StartReply;
+  }
+  if (reply.error) throw new Error(reply.error);
+}
 
 export function activateStatusPart(env: TrackersEnv): StatusPart {
   const { ctx, settings } = env;
@@ -22,8 +41,8 @@ export function activateStatusPart(env: TrackersEnv): StatusPart {
   };
 
   /** Репозиторий для сессии: несколько - спрашивает человека диалогом ядра; отмена - null. */
-  async function chooseRepo(title: string, repos: readonly string[]): Promise<string | null> {
-    const answer = await ctx.dialogs.show({ kind: 'ask', title, message: 'В каком репозитории открыть сессию?', buttons: repos.map((r) => ({ id: r, label: r })) });
+  async function chooseRepo(title: string, message: string, repos: readonly string[]): Promise<string | null> {
+    const answer = await ctx.dialogs.show({ kind: 'ask', title, message, buttons: repos.map((r) => ({ id: r, label: r })) });
     return answer !== undefined && repos.includes(answer) ? answer : null;
   }
 
@@ -49,23 +68,14 @@ export function activateStatusPart(env: TrackersEnv): StatusPart {
       const start = { mr: refOf(mr), intent, ...(button !== undefined && { button }) };
       let reply = (await run('trackers.mrs.start', project.id, start)) as StartReply;
       if (reply.action === 'menu' && reply.repos) {
-        const repo = await chooseRepo(`${mr.title}`, reply.repos);
+        const repo = await chooseRepo(`${mr.title}`, 'В каком репозитории открыть сессию?', reply.repos);
         if (repo === null) return;
         reply = (await run('trackers.mrs.start', project.id, start, repo)) as StartReply;
       }
       if (reply.error) throw new Error(reply.error);
       if (reply.action === 'none') throw new Error('В проекте нет репозитория этого MR.');
     },
-    async startJira(project, issue, _linked, button) {
-      const target = button === undefined ? issue.key : { key: issue.key, button };
-      let reply = (await run('trackers.jira.start', project.id, target)) as StartReply & { repos?: string[] };
-      if (reply.repos) {
-        const repo = await chooseRepo(`${issue.key} ${issue.summary}`.trim(), reply.repos);
-        if (repo === null) return;
-        reply = (await run('trackers.jira.start', project.id, target, repo)) as StartReply;
-      }
-      if (reply.error) throw new Error(reply.error);
-    },
+    startJira: (project, issue, linked, button) => startJiraSession({ run, choose: chooseRepo }, project, issue, linked, button),
     jiraDetails: (projectId, key) => run('trackers.jira.details', projectId, key) as Promise<JiraDetailsResult>,
     async openMr(mr) {
       const result = (await run('trackers.mrs.open', refOf(mr))) as { error?: string };
