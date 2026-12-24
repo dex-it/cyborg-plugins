@@ -32,6 +32,8 @@ if [ -n "$FAKE_SSH_HOME" ]; then
   mkdir -p "$FAKE_SSH_HOME"
   HOME=$FAKE_SSH_HOME
   export HOME
+  # Место на диске «хоста» постоянное (ssh-disk.cjs): node, запущенный на «хосте», берёт его оттуда, а не с этой машины.
+  export NODE_OPTIONS="--require=\"$_fd/ssh-disk.cjs\"${NODE_OPTIONS:+ $NODE_OPTIONS}"
   # Настоящий ssh начинает в домашнем каталоге хоста: относительные пути удалённых команд (`sh .cyborg/agentd/...`) считаются от него.
   cd "$HOME" || exit 1
 fi

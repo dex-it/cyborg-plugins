@@ -13,7 +13,7 @@ describe('хост: проверка, установка демона, запр�
     const v = (await bundle()).version;
     const disk = (await r.call('remote-sessions.disk', ...DISK)) as { host: string; free: number; total: number; sessions: unknown[] };
     assert.equal(disk.host, 'dev1');
-    assert.ok(disk.total > 0 && disk.free > 0, 'место на диске хоста');
+    assert.deepEqual([disk.free, disk.total], [50 * 1024 ** 3, 100 * 1024 ** 3], 'место на диске хоста - от подставного ssh, а не от этой машины');
     assert.deepEqual(disk.sessions, []);
     for (const name of ['agentd.js', 'client.js', 'connect.sh', 'client.sh']) assert.ok(existsSync(r.cyborg('agentd', v, name)), name);
     assert.equal(statSync(r.cyborg('agentd', v, 'connect.sh')).mode & 0o777, 0o700);
