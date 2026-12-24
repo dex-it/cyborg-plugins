@@ -636,7 +636,16 @@ export class RemoteService {
     const id = await this.locate(resumeId);
     if (!id) throw new Error('Некорректный номер сессии');
     const { host, sid, alias } = id;
-    await host.use(() => host.ensure());
+    // Канал занят от проверки связи до attach после ответа: отложенный closeIfIdle другой операции иначе закрыл бы его до отправки close.
+    const unhold = host.hold();
+    const drop = (): void => {
+      unhold();
+      host.closeIfIdle();
+    };
+    await host.ensure().catch((error: unknown) => {
+      drop();
+      throw error;
+    });
     const release = this.deps.outcomes?.closing(sid, alias);
     const reply = host.request({ type: 'close', sid, keep: keep === true }, CLOSE_LATE_MS);
     const finish = async (msg: Msg): Promise<{ text: string; refusal: string | undefined }> => {
@@ -658,14 +667,18 @@ export class RemoteService {
       first = await Promise.race([reply, slow]);
     } catch (error) {
       release?.(true);
+      drop();
       throw error;
     } finally {
       timers.clear(timer);
     }
-    if (first) return (await finish(first)).text;
+    if (first) return (await finish(first).finally(drop)).text;
     void reply.then(
-      (msg) => finish(msg).then(({ refusal }) => this.deps.outcomes?.late(sid, alias, refusal)),
-      () => release?.(true),
+      (msg) => finish(msg).finally(drop).then(({ refusal }) => this.deps.outcomes?.late(sid, alias, refusal)),
+      () => {
+        release?.(true);
+        drop();
+      },
     ).catch((error: unknown) => this.deps.log?.(`поздний итог уборки ${sid.slice(0, 8)} на ${alias}: ${error instanceof Error ? error.message : String(error)}`));
     throw new Error(`хост ${alias} не ответил за ${String(CLOSE_WAIT_MS / 1000)} с: если уборка оставит клоны, отказ с путём придёт отдельно`);
   }

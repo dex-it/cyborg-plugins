@@ -143,6 +143,7 @@ async function readOutcome(sid: string, pushes: Omit<Msg, 'sid'>[]): Promise<{ o
     host: () =>
       ({
         use: <T>(work: () => Promise<T>): Promise<T> => work(),
+        hold: () => () => undefined,
         closeIfIdle: () => void idle++,
         ensure: async () => undefined,
         request: async (msg: Record<string, unknown>) => {
@@ -333,6 +334,7 @@ describe('перезапуск вкладки: сон по просьбе сам
         ({
           features: ['sleep'],
           use: <T>(work: () => Promise<T>): Promise<T> => work(),
+          hold: () => () => undefined,
           closeIfIdle: () => undefined,
           ensure: async () => undefined,
           request: async (msg: Record<string, unknown>) => {
@@ -404,6 +406,7 @@ describe('close_agent и уборка', () => {
       host: () =>
         ({
           use: <T>(work: () => Promise<T>): Promise<T> => work(),
+          hold: () => () => undefined,
           closeIfIdle: () => undefined,
           ensure: async () => undefined,
           request: (msg: Record<string, unknown>) => (msg.type === 'close' ? new Promise<Msg>((resolve, reject) => replies.push({ resolve, reject })) : Promise.resolve({ type: String(msg.type) })),

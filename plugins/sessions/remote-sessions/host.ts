@@ -93,13 +93,21 @@ export class Host {
 
   /** Операция на хосте из нескольких запросов: канал под ней не закрывает `closeIfIdle` другой операции. */
   async use<T>(work: () => Promise<T>): Promise<T> {
-    this.holds++;
+    const unhold = this.hold();
     try {
       return await work();
     } finally {
+      unhold();
+    }
+  }
+
+  /** То же для операции, переживающей вызов (поздний ответ демона): канал занят, пока не вызвана возвращённая функция. */
+  hold(): () => void {
+    this.holds++;
+    return () => {
       this.holds--;
       this.drain();
-    }
+    };
   }
 
   /**
