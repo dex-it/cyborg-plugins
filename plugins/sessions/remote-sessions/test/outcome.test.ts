@@ -130,18 +130,20 @@ describe('итог лимита демона доходит до вызвавш�
     const told = await readOutcome('11111111-2222-3333-4444-555555555555', [{ type: 'exit', code: 1 }, { type: 'ended', reason: 'таймаут задачи' }]);
     assert.deepEqual(told.outcomes, [{ kind: 'ended', host: 'dev1', reason: 'таймаут задачи' }]);
     assert.deepEqual(told.sent, [{ type: 'ack', sid: '11111111-2222-3333-4444-555555555555' }]);
+    assert.equal(told.idle, 1, 'канал, державшийся ради итога, после доставки просят закрыть');
   });
 });
 
 /** `Outcomes` над подставным каналом: на `attach` вышедшей демон присылает названные сообщения. */
-async function readOutcome(sid: string, pushes: Omit<Msg, 'sid'>[]): Promise<{ outcomes: RemoteOutcome[]; sent: Record<string, unknown>[] }> {
+async function readOutcome(sid: string, pushes: Omit<Msg, 'sid'>[]): Promise<{ outcomes: RemoteOutcome[]; sent: Record<string, unknown>[]; idle: number }> {
+  let idle = 0;
   const outcomes: RemoteOutcome[] = [];
   const sent: Record<string, unknown>[] = [];
   const subject: Outcomes = new Outcomes({
     host: () =>
       ({
         use: <T>(work: () => Promise<T>): Promise<T> => work(),
-        closeIfIdle: () => undefined,
+        closeIfIdle: () => void idle++,
         ensure: async () => undefined,
         request: async (msg: Record<string, unknown>) => {
           if (msg.type === 'attach') for (const push of pushes) subject.message({ ...push, sid } as unknown as Msg);
@@ -154,7 +156,7 @@ async function readOutcome(sid: string, pushes: Omit<Msg, 'sid'>[]): Promise<{ o
   });
   await subject.found(sid, 'dev1');
   subject.dispose();
-  return { outcomes, sent };
+  return { outcomes, sent, idle };
 }
 
 /** Итог записан на хосте и claude вышел: демон выставляет `exited` чуть позже записи итога (после уборки и чтения вывода). */

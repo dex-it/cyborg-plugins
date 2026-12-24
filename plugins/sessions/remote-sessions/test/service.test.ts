@@ -427,3 +427,13 @@ describe('remote:fs и remote:search: только чтение и в грани
     await assert.rejects(svc.search(SID_A, 'text', { root: 'h/work' }), /вне каталогов/);
   });
 });
+
+describe('report: отметка об итоге на хосте', () => {
+  it('без связи с хостом - отказ с причиной и что делать, демону ничего не уходит', async () => {
+    const log: Record<string, unknown>[] = [];
+    const host = stubHost('dev1', () => ({ type: 'report' }) as unknown as Msg, log);
+    host.ensure = () => Promise.reject(new Error('ssh: connect timed out'));
+    await assert.rejects(service({ dev1: host }, {}, onDev1()).report(SID_A), /нет связи с dev1: вызов не состоялся, повтори его позже/);
+    assert.deepEqual(log, []);
+  });
+});

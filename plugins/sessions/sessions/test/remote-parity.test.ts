@@ -2,8 +2,10 @@
 // Поставщик агента удалённых сессий и плагин уведомлений подставные: их часть проверяют тесты самих плагинов.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { PluginContext } from '@cyborg-harness/contracts';
+import type { SessionsV13 } from '@cyborg-plugins/contracts';
+import type { AgentEvent, PluginContext, Remote } from '@cyborg-harness/contracts';
 import type { InlinePlugin } from '@cyborg-harness/testing';
+import { OUTBOX_QUIET_MS } from '../delegation.ts';
 import { mountHistory } from '../ui/history.ts';
 import { FakeElement, until, withDocument } from './dom.ts';
 import { rig, type Rig } from './kit.ts';
@@ -103,3 +105,82 @@ describe('итог сессии без открывшей', () => {
     assert.deepEqual(system, []);
   });
 });
+
+const TOKEN = 'R'.repeat(43);
+const adopt = (r: Rig, sessionId: string): Promise<void> => (r.probe.contracts.get('cyborg.sessions', 1) as Remote<SessionsV13>).adoptRemote(sessionId, { host: 'dev1', sid: SID, token: TOKEN });
+
+/** Подставной `remote-sessions` для связок `delegate.ts`: отметки об итоге, вкладки без связи и агент, чей ввод без связи не принимается. */
+function remoteHost(host: { reports: string[]; lost: string[] }, events: { emit?: (event: AgentEvent) => void } = {}): InlinePlugin {
+  return {
+    manifest: { id: 'remote-sessions', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'cyborg.agent': '1.0', 'cyborg.remote-sessions': '1.0' }, permissions: { launch: [{ program: 'ssh', args: SSH }] } },
+    module: {
+      activate(ctx: PluginContext) {
+        ctx.contracts.provide('cyborg.remote-sessions', '1.0', { report: async (sid: string) => void host.reports.push(sid), links: async () => host.lost } as never);
+        ctx.contracts.provide('cyborg.agent', '1.0', {
+          facts: async () => ({ id: 'claude-code-ssh', title: 'Claude Code на SSH-хосте', found: true, capabilities: { resume: true, history: false, events: true, input: true } }),
+          launch: async (request: { cwd: string }) => ({ program: 'ssh', args: [...SSH, 'dev1'], cwd: request.cwd, env: {} }),
+          watch: (_id: string, listener: (event: AgentEvent) => void) => ((events.emit = listener), { dispose: () => undefined }),
+          ended: async () => null,
+          history: async () => [],
+          acceptsInput: async () => false,
+          onInput: () => ({ dispose: () => undefined }),
+        } as never);
+        return undefined;
+      },
+    },
+  };
+}
+
+describe('удалённая сессия: связки с хостом и уведомлениями', () => {
+  it('принятый хостом итог доставляется и без начала нового круга здесь; запрос сессии снимает уведомление', async () => {
+    const shown: (string | null)[] = [];
+    const dismissed: string[] = [];
+    const host = { reports: [] as string[], lost: [] as string[] };
+    const notices: InlinePlugin = {
+      manifest: { id: 'session-notifications', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'session-notifications.outcome': '1.0' } },
+      module: {
+        activate(ctx: PluginContext) {
+          ctx.contracts.provide('session-notifications.outcome', '1.0', { show: async (id: string | null) => void shown.push(id), dismiss: async (id: string) => void dismissed.push(id) } as never);
+          return undefined;
+        },
+      },
+    };
+    await using r = await rig({ extra: [notices, remoteHost(host)] });
+    const { sessionId } = await r.sessions.create({ cwd: r.repoA });
+    const proc = r.last();
+    await r.armed(proc);
+    const mcp = await mcpOf(proc);
+    await adopt(r, sessionId);
+    const report = async (summary: string): Promise<boolean> => {
+      const params = { name: 'report_done', arguments: { status: 'ok', summary } };
+      const res = await fetch(mcp.url, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params }) });
+      return ((await res.json()) as { result: { isError?: boolean } }).result.isError === true;
+    };
+    assert.equal(await report('первый'), false);
+    assert.equal(await report('после перезапуска'), false, 'круг считает хост: принятый им итог не отвергается');
+    assert.deepEqual(host.reports, [SID, SID]);
+    await until(() => shown.length === 2, 'оба итога показаны');
+    await r.hook(proc, { hook_event_name: 'UserPromptSubmit' });
+    await until(() => dismissed.includes(sessionId), 'уведомление об итоге снято');
+  });
+
+  it('send_to_session без связи с хостом отказывает, а не молча ставит в очередь', async () => {
+    const host = { reports: [] as string[], lost: [] as string[] };
+    const events: { emit?: (event: AgentEvent) => void } = {};
+    await using r = await rig({ extra: [remoteHost(host, events)] });
+    await r.sessions.create({ cwd: r.repoA });
+    const sender = r.last();
+    await r.armed(sender);
+    const mcp = await mcpOf(sender);
+    const { sessionId } = (await r.run('sessions.resume', { cwd: r.repoA, resumeId: SID, agent: 'remote-sessions' })) as { sessionId: string };
+    await adopt(r, sessionId);
+    host.lost.push(SID);
+    events.emit?.({ type: 'turnEnd', background: false });
+    // Отказ получает только сессия, которой сообщение ушло бы сразу: ждущая и молчащая дольше порога.
+    await new Promise((resolve) => setTimeout(resolve, OUTBOX_QUIET_MS + 200));
+    const sent = await mcp.tool('send_to_session', { id: 2, message: 'привет' });
+    assert.equal(sent.isError, true);
+    assert.match(JSON.stringify(sent), /без связи с хостом/);
+  });
+});
+

@@ -238,6 +238,17 @@ describe('канал без вкладок и сессий закрываетс�
     assert.equal(held.w.host.state, 'online');
     held.w.host.close();
   });
+
+  it('канал не закрывается под идущей операцией: просьба закрыть ждёт её конца', async () => {
+    const { w } = await empty();
+    await w.host.use(async () => {
+      await w.host.ensure();
+      w.host.closeIfIdle();
+      assert.equal(w.host.state, 'online', 'между запросами операции канал держится');
+      await w.host.request({ type: 'list' });
+    });
+    assert.equal(w.host.state, 'offline');
+  });
 });
 
 describe('«История» и связь с хостом', () => {

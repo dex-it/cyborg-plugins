@@ -230,6 +230,16 @@ describe('уведомление об итоге сессии (session-notificat
     assert.equal(r.notices.shown.length, 1);
   });
 
+  it('итог вкладки на виду в окне в фокусе не показывается, о соседней - показывается', async () => {
+    const sessions = fakeSessions({ active: true });
+    await using r = await rig({ sessions, windowFocused: () => true, extra: [sessionsPlugin] });
+    sessions.select('a');
+    await settle();
+    await outcomes().show('a', 'CC1', 'ok: на виду');
+    await outcomes().show('b', 'CC2', 'ok: соседняя');
+    assert.deepEqual(r.notices.shown.map((n) => n.body), ['ok: соседняя']);
+  });
+
   it('итог вкладки: «ждёт» после report_done его не заменяет, работа не снимает; снимают ответ и выход', async () => {
     await using r = await rig({ extra: [sessionsPlugin] });
     await outcomes().show('s1', 'CC1', 'ok: готово');
