@@ -97,8 +97,8 @@ describe('git: правила process закрепляют запуски', () =
     assert.equal(args.SWITCH_RISK_KEY, '^(filter\\.|extensions\\.partialclone$|remote\\..*\\.(promisor|partialclonefilter)$)');
   });
 
-  it('чтение репозитория читает только workspace; записи вне своих каталогов у плагина нет', () => {
-    assert.deepEqual(manifest.permissions['fs.read'], ['workspace']);
+  it('чтение репозитория читает только workspace и его связанные worktree; записи вне своих каталогов у плагина нет', () => {
+    assert.deepEqual(manifest.permissions['fs.read'], ['workspace', 'workspace.worktrees']);
     assert.deepEqual(Object.keys(manifest.permissions).toSorted(), ['fs.read', 'process']);
   });
 

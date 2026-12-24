@@ -118,7 +118,8 @@
   },
   "permissions": {
     "fs.read": [
-      "workspace"
+      "workspace",
+      "workspace.worktrees"
     ],
     "fs.write": [
       "workspace"

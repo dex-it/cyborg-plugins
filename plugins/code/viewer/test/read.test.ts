@@ -2,7 +2,8 @@
 // файл читается кусками шлюза (1 МиБ), граница куска не рвёт символ, чтение вне workspace закрыто шлюзом.
 
 import assert from 'node:assert/strict';
-import { mkdirSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { MAX_VIEW_BYTES } from '../read.ts';
@@ -10,6 +11,25 @@ import type { ReadReply } from '../protocol.ts';
 import { repo, rig } from './kit.ts';
 
 describe('viewer.read: чтение с пределами (канал fs:read)', () => {
+  it('связанное worktree вне репозиториев проекта читается (workspace.worktrees), записи в нём нет', async () => {
+    using r = repo({ files: { 'a.md': '# a\n' } });
+    const base = realpathSync(mkdtempSync(path.join(tmpdir(), 'cyborg-wt-')));
+    try {
+      const wt = path.join(base, 'wt');
+      r.git('worktree', 'add', '-q', '-b', 'wt', wt);
+      writeFileSync(path.join(base, 'foreign.md'), 'f');
+      await using t = await rig();
+      await t.setProject([r.dir]);
+      const file = path.join(wt, 'a.md');
+      assert.deepEqual(await t.run('viewer.read', file), { content: '# a\n' });
+      assert.match(((await t.run('viewer.write', { file, content: 'b', base: '# a\n' })) as { error?: string }).error ?? '', /fs\.write/);
+      assert.deepEqual(await t.run('viewer.read', file), { content: '# a\n' }, 'файл не изменён');
+      assert.match(((await t.run('viewer.read', path.join(base, 'foreign.md'))) as ReadReply).error ?? '', /./, 'соседний с worktree файл закрыт');
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   it('обычный файл: содержимое как есть, в том числе пустой и без перевода строки', async () => {
     using r = repo();
     await using t = await rig();

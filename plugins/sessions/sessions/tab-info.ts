@@ -6,6 +6,18 @@ import type { SessionBinding, SessionLabels } from '@cyborg-plugins/contracts';
 /** Состояние сессии для вкладки: ждёт запуска агента, работает, ждёт человека, вышла. */
 export type TabState = 'starting' | 'working' | 'waiting' | 'exited';
 
+/** О чём сессия: название разговора из журнала агента, первый запрос (обычно постановка задачи) и последний. Только в памяти (cyborg.agent 1.2). */
+export interface SessionContext {
+  title?: string;
+  first?: string;
+  last?: string;
+}
+
+/** Строки подсказки вкладки о разговоре (src/renderer/session-context.ts ai-cyborg): совпавший с задачей последний запрос не повторяется. */
+export function contextTooltip({ title, first, last }: SessionContext): string {
+  return [title, first && `Задача: ${first}`, last && last !== first && `Последний запрос: ${last}`].filter(Boolean).join('\n');
+}
+
 /** Вкладка глазами вида (`sessions.tabs`). Ключ вкладки - документ: он переживает восстановление сессии, а id сессии при этом меняется. */
 export interface TabInfo {
   readonly doc: string;
@@ -21,6 +33,8 @@ export interface TabInfo {
   readonly reason?: string;
   /** Привязка к задаче и MR: для подсказки и кнопки возврата к списку. */
   readonly labels: SessionLabels;
+  /** Название разговора и запросы человека; нет вестей - поля нет. */
+  readonly context?: SessionContext;
   /** Прошлый запуск приложения, процесса нет: вкладку поднимает `sessions.restore`. */
   readonly previous: boolean;
   /** Документ вкладки открывшей сессии: новая дочерняя встаёт справа от неё. */
@@ -52,9 +66,9 @@ export function composeTitle(base: string, labels: SessionLabels): string {
   return [base, part(labels.task), part(labels.mr)].filter((s) => s !== undefined && s !== '').join(' · ');
 }
 
-/** Подсказка вкладки: заголовок, каталог и ссылки привязок. */
-export function tabTooltip(tab: Pick<TabInfo, 'title' | 'cwd' | 'labels'>): string {
-  return [tab.title, tab.cwd, tab.labels.task?.url, tab.labels.mr?.url].filter((s) => s !== undefined && s !== null && s !== '').join('\n');
+/** Подсказка вкладки: заголовок, о чём разговор, каталог и ссылки привязок. */
+export function tabTooltip(tab: Pick<TabInfo, 'title' | 'cwd' | 'labels' | 'context'>): string {
+  return [tab.title, contextTooltip(tab.context ?? {}), tab.cwd, tab.labels.task?.url, tab.labels.mr?.url].filter((s) => s !== undefined && s !== null && s !== '').join('\n');
 }
 
 /** Куда ведёт кнопка возврата из сессии, начатой по задаче или MR (src/renderer/panel-return.ts); у обычной сессии её нет. */

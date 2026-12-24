@@ -11,6 +11,7 @@ import { builtinPlugins, CORE_PLUGIN } from './builtin.ts';
 import type { Launcher, LauncherHooks } from './launcher.ts';
 import { MCP_PATH, mcpHandler, type McpBackend } from './mcp.ts';
 import type { Registry, Tab } from './registry.ts';
+import type { SessionContext } from './tab-info.ts';
 import { isSideId, SideQuestions } from './side-questions.ts';
 import { Tokens } from './tokens.ts';
 import { createSessionTools, OWN_TOOLS, type HandoffRequest, type Limits, type RemoteToolsPort } from './tools.ts';
@@ -68,6 +69,8 @@ export interface Delegate {
   setBuiltin(name: string, enabled: boolean): Promise<unknown>;
   /** Удалённая сессия вкладки: хост, сессия на нём и клоны. */
   remoteOf(sessionId: string): RemoteInfo | undefined;
+  /** Название разговора и запросы вкладки для её подсказки. */
+  contextOf(sessionId: string): SessionContext | undefined;
   /** Сессия закрыта человеком или плагином: токен отозван, очередь снята. */
   forget(sessionId: string): void;
   /** Нужное перезапуску вкладки (env-restart.ts): открывала ли её сессия и сообщать ли той о выходе. */
@@ -111,6 +114,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     children,
     log: (message, level) => ctx.log(message, level),
     announce,
+    contextChanged: () => announce({ type: 'tabs' }),
     closeTab,
     notify: (title, body) => {
       const notify = ctx.os.notify;
@@ -346,6 +350,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     },
     setBuiltin: (name, enabled) => builtins.set(name, enabled),
     remoteOf: (sessionId) => delegation.remoteOf(sessionId),
+    contextOf: (sessionId) => delegation.contextOf(sessionId),
     forget: (sessionId) => delegation.forget(sessionId),
     openedBySession: (sessionId) => delegation.openedBySession(sessionId),
     hush: (sessionId) => delegation.hush(sessionId),

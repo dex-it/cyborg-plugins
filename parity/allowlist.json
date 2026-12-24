@@ -19,26 +19,6 @@
     "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
   },
   {
-    "scenario": "S02",
-    "field": "файлы worktree видны",
-    "got": false,
-    "reason": "ДЕФЕКТ, а не принятое расхождение: worktree рядом с репозиторием не объявлен корнем workspace, дерево файлов в нём «не прочитан»",
-    "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
-  },
-  {
-    "scenario": "S02",
-    "field": "journal",
-    "got": [
-      "files denied cyborg.git.branch",
-      "files denied cyborg.git.root",
-      "files denied cyborg.tree-decoration.marks",
-      "files denied fs.list",
-      "files denied fs.watch"
-    ],
-    "reason": "Тот же дефект: отказы шлюза по каталогу worktree вне проекта",
-    "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
-  },
-  {
     "scenario": "S16",
     "field": "вкладки после новой сессии",
     "got": [

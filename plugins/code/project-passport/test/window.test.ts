@@ -215,7 +215,7 @@ describe('окно паспорта', () => {
   it('вид объявлен модальным, стили рядом с модулем', () => {
     const manifest = JSON.parse(readFileSync(path.join(HOME, 'manifest.json'), 'utf8')) as { ui: { views: { passport: { area: string } } }; permissions: Record<string, string[]> };
     assert.equal(manifest.ui.views.passport.area, 'modal');
-    assert.deepEqual(manifest.permissions, { 'fs.read': ['workspace'], 'fs.write': ['workspace'] });
+    assert.deepEqual(manifest.permissions, { 'fs.read': ['workspace', 'workspace.worktrees'], 'fs.write': ['workspace'] });
     assert.ok(readFileSync(path.join(HOME, 'ui', 'passport.css'), 'utf8').includes('.passport-row'));
   });
 });
