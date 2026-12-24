@@ -300,6 +300,19 @@ function registerViewCommands(ctx: PluginContext, launcher: Launcher, hooks: Hoo
     let recent = 0;
     return [...rows.values()].sort((a, b) => b.updated - a.updated).filter((row) => row.favorite === true || recent++ < HISTORY_LIMIT);
   });
+  // Хосты, не ответившие на историю, что только что собрана `sessions.history.list` (FR-17016): без них пустой список читался бы как «сессий нет».
+  ctx.commands.register('sessions.history.unreachable', async (projectId) => {
+    const repos = await reposOf(projectId);
+    const found = new Map<string, string>();
+    for (const provider of launcher.agents()) {
+      const impl = provider.impl as Remote<AgentWithDelete>;
+      if (typeof impl.historyUnreachable !== 'function') continue;
+      for (const repo of repos) {
+        for (const lost of await impl.historyUnreachable(repo).catch(() => [])) found.set(lost.host, lost.reason);
+      }
+    }
+    return [...found].map(([host, reason]) => ({ host, reason }));
+  });
   ctx.commands.register('sessions.history.favorite', async (projectId, id, on) => {
     await reposOf(projectId);
     if (typeof on !== 'boolean') throw new Error('Некорректная отметка сессии');

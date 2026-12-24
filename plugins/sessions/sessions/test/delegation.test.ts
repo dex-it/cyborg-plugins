@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import type { AgentEvent, PtyHandle } from '@cyborg-harness/contracts';
 import { hookSettings, translate } from '../../../agents/agent-claude-code/hooks.ts';
 import { ChildSessions } from '../child-sessions.ts';
-import { Delegation, OUTBOX_QUIET_MS } from '../delegation.ts';
+import { Delegation, OUTBOX_QUIET_MS, type DelegationDeps } from '../delegation.ts';
 import { SUBMIT_DELAY_MS } from '../input.ts';
 import { Registry, type Tab } from '../registry.ts';
 
@@ -15,7 +15,7 @@ const A = '11111111-1111-1111-1111-111111111111';
 const B = '22222222-2222-2222-2222-222222222222';
 const C = '33333333-3333-3333-3333-333333333333';
 
-function rig(quietMs = 0) {
+function rig(quietMs = 0, extra: Partial<DelegationDeps> = {}) {
   const registry = new Registry(() => undefined);
   const stored = new Map<string, string>();
   const children = new ChildSessions('/c.json', { readText: async (f) => stored.get(f) ?? Promise.reject(new Error('нет')), writeText: async (f, t) => void stored.set(f, t) });
@@ -31,6 +31,7 @@ function rig(quietMs = 0) {
     notify: (title, body) => void notes.push(`${title}|${body}`),
     revoke: (id) => void revoked.push(id),
     quietMs,
+    ...extra,
   });
   const writes = new Map<string, string[]>();
   const open = (sessionId: string, title: string, dirs: string[] = ['/a'], lineage = {}, project?: string): Tab => {
@@ -407,4 +408,34 @@ test('SessionManager: у удалённой вкладки spawn_agent есть 
   await sleep(10);
   assert.equal(peerOf(r, 1, 2)?.parent, 1);
   assert.deepEqual([...(await r.children.all())], []);
+});
+
+test('ввод без связи в удалённую сессию бросает «без связи с хостом», сообщение остаётся в очереди', async () => {
+  const lost = new Set<string>();
+  const r = rig(0, { offline: async (sid) => lost.has(sid) });
+  const tab = r.open('s1', 'Claude Code 1');
+  r.delegation.setRemote('s1', { host: 'dev1', sid: A });
+  r.delegation.useInput('s1', async () => !lost.has(A));
+  r.feed(tab, { type: 'session', resumeId: A });
+  lost.add(A);
+  await assert.rejects(r.delegation.say(1, 'привет'), /без связи с хостом/);
+  // Занятой сессии сообщение и без связи встаёт в очередь: ушло бы оно не сразу.
+  r.feed(tab, { type: 'prompt' });
+  assert.equal(await r.delegation.say(1, 'позже'), 'queued');
+  assert.deepEqual(r.writes.get('s1'), []);
+});
+
+test('итог удалённой: уведомление называет вкладку, вопрос сессии его снимает; принятый хостом итог доставляется и без начала нового круга здесь', () => {
+  const notes: [string, string | undefined][] = [];
+  const dismissed: string[] = [];
+  const r = rig(0, { notify: (title, _body, sessionId) => void notes.push([title, sessionId]), unnotify: (sessionId) => void dismissed.push(sessionId) });
+  const tab = r.open('s1', 'Claude Code 1');
+  r.delegation.setRemote('s1', { host: 'dev1', sid: A });
+  r.delegation.reportLocal(1, { status: 'ok', summary: 'первый' });
+  assert.deepEqual(notes, [['CC1 · dev1', 's1']]);
+  assert.match(r.delegation.reportLocal(1, { status: 'ok', summary: 'второй' }, true), /Итог принят/);
+  assert.equal(notes.length, 2);
+  assert.deepEqual(dismissed, []);
+  r.feed(tab, { type: 'prompt' });
+  assert.deepEqual(dismissed, ['s1']);
 });

@@ -398,7 +398,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     if (sessionId === null || pane.attaching || pane.attached === sessionId) return;
     pane.attaching = true;
     try {
-      const opened = (await run('sessions.reopen', pane.doc)) as { sessionId: string; ticket: string };
+      const opened = (await run('sessions.reopen', pane.doc)) as { sessionId: string; ticket: string; size?: { cols: number; rows: number } };
       const uiTerm = await ctx.terminal.open(opened.ticket);
       if (disposed) return uiTerm.close();
       detach(pane);
@@ -421,6 +421,8 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       pane.uiTerm = uiTerm;
       pane.attached = opened.sessionId;
       term.open(pane.host);
+      // До вывода: экран, нарисованный под размер pty на хосте, в другом размере лёг бы неверно; скрытая вкладка подгоняется только при выборе.
+      if (opened.size) term.resize(opened.size.cols, opened.size.rows);
       bars.refresh();
       void askOffer(opened.sessionId);
       // Режимы терминала, включённые до начала хвоста (Claude включает их один раз), возвращаются перед хвостом: иначе после перезагрузки окна вставка и мышь не работают.

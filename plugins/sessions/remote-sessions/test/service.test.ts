@@ -24,6 +24,8 @@ function stubHost(alias: string, handler: Handler, log: Record<string, unknown>[
     features: ['vars', 'sleep'],
     disk: null,
     ensure: () => Promise.resolve(),
+    use: <T>(work: () => Promise<T>): Promise<T> => work(),
+    closeIfIdle: () => undefined,
     request: async (msg: Record<string, unknown>) => {
       log.push(msg);
       return handler(msg);

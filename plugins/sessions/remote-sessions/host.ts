@@ -68,6 +68,10 @@ export class Host {
   private retry: unknown = null;
   private closed = false;
   private everOnline = false;
+  /** Операции, идущие сейчас: пока они есть, канал не закрывается. */
+  private holds = 0;
+  /** Просили закрыть ненужный канал, а он был занят. */
+  private idle = false;
   private readonly timers: Timers;
   private readonly deps: HostDeps;
 
@@ -85,6 +89,32 @@ export class Host {
     if (this.state === 'online') return Promise.resolve();
     this.connecting ??= this.connect().finally(() => (this.connecting = null));
     return this.connecting;
+  }
+
+  /** Операция на хосте из нескольких запросов: канал под ней не закрывает `closeIfIdle` другой операции. */
+  async use<T>(work: () => Promise<T>): Promise<T> {
+    this.holds++;
+    try {
+      return await work();
+    } finally {
+      this.holds--;
+      this.drain();
+    }
+  }
+
+  /**
+   * Канал без вкладок и без сессий, ждущих итог, не нужен (closeIfIdle в ai-cyborg): иначе демон на хосте не выходит по простою, пока открыт Cyborg.
+   * Занятый канал закроется, когда освободится.
+   */
+  closeIfIdle(): void {
+    this.idle = true;
+    this.drain();
+  }
+
+  private drain(): void {
+    if (!this.idle || this.holds > 0 || this.pending.size > 0) return;
+    this.idle = false;
+    if (!(this.deps.wanted?.() ?? false)) this.close();
   }
 
   /** Совместимость с вызовами «забыть проверку»: сбрасывает канал, следующий `ensure` откроет его заново. */

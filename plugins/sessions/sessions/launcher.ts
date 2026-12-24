@@ -3,7 +3,7 @@ import { validateCreateInput, type CreateInput } from './args.ts';
 import { describe, sessionChange } from './events.ts';
 import { assertNoPrelaunch, PRELAUNCH_AGENT, PRELAUNCH_GONE, PRELAUNCH_PROVIDER, withPrelaunch } from './prelaunch.ts';
 import { collectFragments } from './prompt.ts';
-import type { Registry, Tab } from './registry.ts';
+import type { Registry, Tab, TermSize } from './registry.ts';
 import type { Lineage } from './delegation.ts';
 import type { SessionLabelsPatch } from '@cyborg-plugins/contracts';
 
@@ -67,6 +67,13 @@ export interface LauncherHooks {
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Поставщик может назвать размер терминала сверх `LaunchSpec`: удалённая вкладка открывается в размере pty на хосте. */
+function sized(spec: LaunchSpec): { spec: LaunchSpec; size?: TermSize } {
+  const { size, ...rest } = spec as LaunchSpec & { readonly size?: unknown };
+  const fits = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0 && (v as number) <= 1000;
+  return isRecord(size) && fits(size.cols) && fits(size.rows) ? { spec: rest, size: { cols: size.cols, rows: size.rows } } : { spec: rest };
+}
 const field = (data: unknown, key: string): string | undefined => {
   const value = isRecord(data) ? data[key] : undefined;
   return typeof value === 'string' ? value : undefined;
@@ -324,6 +331,7 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     const prepared = await hooks?.prepare(sessionId, lineage.parent !== undefined);
     const promptFragments = [...(await collectFragments(ctx.contracts.all('cyborg.session-prompt', 1), (m) => ctx.log(m))), ...(prepared?.fragments ?? [])];
     let handle: PtyHandle;
+    let size: TermSize | undefined;
     try {
       const spec = await provider.impl.launch({
         sessionId,
@@ -337,8 +345,10 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
         ...(prepared?.tools && { tools: prepared.tools }),
       });
       try {
-        const launch = await gated(provider.pluginId, project, withArgs(spec, prepared?.args ?? []));
-        handle = await pty.spawn({ ...launch, cols: COLS, rows: ROWS, persist: true, describedBy: provider.pluginId });
+        const asked = sized(spec);
+        size = asked.size;
+        const launch = await gated(provider.pluginId, project, withArgs(asked.spec, prepared?.args ?? []));
+        handle = await pty.spawn({ ...launch, cols: size?.cols ?? COLS, rows: size?.rows ?? ROWS, persist: true, describedBy: provider.pluginId });
       } catch (error) {
         // Поставщик уже завёл файлы сессии: убирает он.
         await provider.impl.ended(sessionId, { code: -1 }).catch(() => undefined);
@@ -364,7 +374,7 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
     }
     const previous = registry.byDoc(doc);
     if (previous) registry.remove(previous.sessionId);
-    const tab: Tab = { sessionId, doc, title, agent: provider.pluginId, dirs: [input.cwd, ...input.addDirs], project, ...(input.resumeId !== undefined && { resumeId: input.resumeId }), handle };
+    const tab: Tab = { sessionId, doc, title, agent: provider.pluginId, dirs: [input.cwd, ...input.addDirs], project, ...(input.resumeId !== undefined && { resumeId: input.resumeId }), handle, ...(size && { size }) };
     registry.add(tab);
     hooks?.attach(tab, lineage, false);
     if (options.labels) registry.setLabels(sessionId, options.labels);

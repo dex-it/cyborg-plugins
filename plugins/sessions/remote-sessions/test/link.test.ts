@@ -211,6 +211,35 @@ describe('Links: канал хоста и вкладки (link: offline)', () =>
   });
 });
 
+describe('канал без вкладок и сессий закрывается после разовой операции', () => {
+  const scope = { repos: ['/r/a'], hosts: ['dev1'] };
+  const empty = async (wanted = false) => {
+    const w = await world({ reply: (m) => (m.type === 'list' ? { type: 'list', sessions: [] } : m.type === 'purge' ? { type: 'purge', results: [] } : undefined) }, { wanted: () => wanted });
+    const service = new RemoteService({ host: () => w.host, aliases: () => ['dev1'], project: async () => scope, originUrl: async () => null, hostOf: () => undefined, remember: () => undefined } as unknown as ServiceDeps);
+    return { w, service };
+  };
+
+  it('discover без своих сессий на хосте закрывает канал: демону ничто не мешает выйти по простою', async () => {
+    const { w, service } = await empty();
+    assert.deepEqual((await service.discover('p1')).sessions, []);
+    assert.equal(w.host.state, 'offline');
+    assert.equal(w.fake.channels[0]?.closed, true);
+  });
+
+  it('«История» и уборка тоже не держат канал; канал с вкладками на хосте остаётся', async () => {
+    const { w, service } = await empty();
+    await service.historyOf(scope);
+    assert.equal(w.host.state, 'offline', 'history');
+    await service.purge('p1', 'dev1', [], false);
+    assert.equal(w.host.state, 'offline', 'purge');
+    const held = await empty(true);
+    await held.service.discover('p1');
+    await held.service.historyOf(scope);
+    assert.equal(held.w.host.state, 'online');
+    held.w.host.close();
+  });
+});
+
 describe('«История» и связь с хостом', () => {
   it('«История»: живой канал, не ответивший на list, вкладки хоста «нет связи» не помечает', async () => {
     const links = new Links();

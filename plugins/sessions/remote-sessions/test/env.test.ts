@@ -33,6 +33,8 @@ function run(extra: Partial<ServiceDeps>, host: { loggedIn?: boolean; features?:
     config: null,
     claudeLoggedIn: host.loggedIn ?? false,
     features: host.features ?? ['vars', 'sleep'],
+    use: <T>(work: () => Promise<T>): Promise<T> => work(),
+    closeIfIdle: () => undefined,
     ensure: () => Promise.resolve(),
     request: async (msg: Record<string, unknown>): Promise<Msg> => {
       sent.push(msg);
@@ -178,6 +180,8 @@ describe('перезапуск с новым окружением: сон по �
     const stub = {
       host: 'dev1',
       features,
+      use: <T>(work: () => Promise<T>): Promise<T> => work(),
+      closeIfIdle: () => undefined,
       ensure: () => Promise.resolve(),
       request: async (msg: Record<string, unknown>): Promise<Msg> => {
         sent.push(msg);

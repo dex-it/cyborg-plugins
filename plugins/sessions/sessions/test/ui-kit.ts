@@ -62,6 +62,14 @@ export class FakeTerm implements TermFacade {
   setFontSize(size: number): void {
     this.fontSize = size;
   }
+  /** Заданные размеры и сколько вывода было на экране в этот момент. */
+  readonly resized: { cols: number; rows: number; after: number }[] = [];
+  resize(cols: number, rows: number): void {
+    this.cols = cols;
+    this.rows = rows;
+    this.resized.push({ cols, rows, after: this.writes.length });
+    this.hooks.resize(cols, rows);
+  }
   setTheme(tokens: unknown): void {
     this.theme = tokens;
   }

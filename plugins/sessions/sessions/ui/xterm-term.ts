@@ -76,6 +76,7 @@ export const xtermFactory: TermFactory = (hooks, init) => {
     selection: () => term.getSelection(),
     tracksMouse: () => term.modes.mouseTrackingMode !== 'none',
     fit: () => fit.fit(),
+    resize: (cols, rows) => term.resize(cols, rows),
     setFontSize: (size) => void (term.options.fontSize = size),
     setTheme: (tokens) => void (term.options.theme = palette(tokens)),
     size: () => ({ cols: term.cols, rows: term.rows }),

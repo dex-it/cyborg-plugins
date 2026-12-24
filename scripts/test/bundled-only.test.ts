@@ -30,8 +30,10 @@ const CLOSED: Readonly<Record<string, readonly string[]>> = {
   // В тексте команды перед запуском агента бывает секрет.
   'cyborg.prelaunch': ['command', 'ready'],
   // Всё, кроме `facts`: файлы и следы сессий агента и история из каталога настроек, которых у вызывающего в правах нет.
-  'cyborg.agent': ['acceptsInput', 'deleteHistory', 'ended', 'history', 'launch', 'onInput', 'watch'],
+  'cyborg.agent': ['acceptsInput', 'deleteHistory', 'ended', 'history', 'historyUnreachable', 'launch', 'onInput', 'watch'],
   'cyborg.project-settings': ['save'],
+  // Уведомление от имени приложения с переходом в сессию.
+  'session-notifications.outcome': ['dismiss', 'show'],
   // Действия на SSH-хостах и чтение с них.
   'cyborg.remote-sessions': ['close', 'createTask', 'fs', 'hosts', 'links', 'outcome', 'prepare', 'report', 'search', 'sleep'],
 };

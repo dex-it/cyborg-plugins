@@ -68,6 +68,7 @@ export class Term implements TermFacade {
     return '';
   }
   fit(): void {}
+  resize(): void {}
   setFontSize(): void {}
   setTheme(): void {}
   size(): { cols: number; rows: number } {

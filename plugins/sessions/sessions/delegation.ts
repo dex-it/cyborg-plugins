@@ -97,8 +97,12 @@ export interface DelegationDeps {
   announce(message: Record<string, unknown>): void;
   /** Закрывает вкладку так же, как крестик: документ, процесс, метки, токен. */
   closeTab(tab: Tab): Promise<void>;
-  /** Уведомление рабочего стола, когда итогу дочерней некому прийти (открывшей сессии нет). */
-  notify(title: string, body: string): void;
+  /** Уведомление рабочего стола, когда итогу дочерней некому прийти (открывшей сессии нет); `sessionId` - вкладка, что остаётся в окне. */
+  notify(title: string, body: string, sessionId?: string): void;
+  /** Сессии задали вопрос: уведомление о её прошлом итоге снимается. */
+  unnotify?(sessionId: string): void;
+  /** Связи с хостом удалённой сессии `sid` сейчас нет. */
+  offline?(sid: string): Promise<boolean>;
   /** Токен сессии больше не нужен. */
   revoke(sessionId: string): void;
   /** Название разговора и первый запрос из журнала агента; нет журнала (удалённая, другой агент) - `undefined`. */
@@ -481,6 +485,7 @@ export class Delegation {
         this.readJournal(tab, meta);
         break;
       case 'prompt': {
+        this.deps.unnotify?.(tab.sessionId);
         meta.state = 'working';
         meta.reason = undefined;
         meta.reported = false;
@@ -643,6 +648,14 @@ export class Delegation {
       open = await this.open(meta);
       check();
     } else open = meta.state === 'waiting' && Date.now() - meta.lastEventAt >= this.quietMs;
+    // Без связи поставщик ввод не принимает. Сессии, которой сообщение ушло бы сразу, отказ называет причину (`put` в ai-cyborg); занятой оно, как и там, встаёт в очередь.
+    const due = (meta.state === 'waiting' || (meta.state === 'working' && meta.background)) && Date.now() - meta.lastEventAt >= this.quietMs;
+    const remote = this.remotes.get(meta.sessionId);
+    if (!open && due && remote && meta.outbox.length === 0 && !meta.delivering && (await this.deps.offline?.(remote.sid))) {
+      check();
+      throw new Error(`сессия ${String(number)} без связи с хостом`);
+    }
+    check();
     if (!open || meta.outbox.length > 0 || meta.delivering) {
       meta.outbox.push(text);
       this.schedule(meta);
@@ -736,15 +749,16 @@ export class Delegation {
    * Итог локальной дочерней (report_done): один за круг работы, в очередь открывшей сессии;
    * её уже нет - уведомлением рабочего стола.
    */
-  reportLocal(number: number, report: ReportArgs): string {
+  reportLocal(number: number, report: ReportArgs, accepted = false): string {
     const meta = this.byNumber(number);
     const remote = meta === undefined ? undefined : this.remotes.get(meta.sessionId);
     // У удалённой сессии итог есть и без открывшей: тогда он показывается человеку уведомлением, как в ai-cyborg.
     if (!meta || (meta.lineage.parent === undefined && remote === undefined)) throw new Error('report_done есть только у сессии, открытой другой сессией');
-    if (meta.reported) throw new Error(REPORTED_ERROR);
+    // Удалённой круг считает демон на хосте (он переживает перезапуск Cyborg): принятый им итог доставляется, даже если начало нового круга здесь ещё не прочитано.
+    if (meta.reported && !accepted) throw new Error(REPORTED_ERROR);
     meta.reported = true;
     const text = reportText(number, remote?.host, report);
-    if (meta.lineage.parent === undefined || !this.enqueue(meta.lineage.parent, text)) this.deps.notify(remote ? `CC${String(number)} · ${remote.host}` : `CC${String(number)}`, reportNote(report));
+    if (meta.lineage.parent === undefined || !this.enqueue(meta.lineage.parent, text)) this.deps.notify(remote ? `CC${String(number)} · ${remote.host}` : `CC${String(number)}`, reportNote(report), meta.sessionId);
     return REPORT_ACCEPTED;
   }
 

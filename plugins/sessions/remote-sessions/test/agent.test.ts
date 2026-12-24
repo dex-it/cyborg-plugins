@@ -7,6 +7,7 @@ import { translate, waitingReason, wholeLines } from '../events.ts';
 import type { Host } from '../host.ts';
 import type { RemoteService } from '../service.ts';
 import type { Ssh, SshResult } from '../ssh.ts';
+import type { AgentWithDelete } from '@cyborg-plugins/contracts';
 
 const SID = '11111111-1111-1111-1111-111111111111';
 const line = (record: object): string => `${JSON.stringify(record)}\n`;
@@ -18,7 +19,7 @@ const until = async (what: string, cond: () => boolean): Promise<void> => {
   }
 };
 
-/** Файл событий на «хосте»: ssh отвечает на `wc -c < файл` и `tail -c +N файл`. */
+/** Файл событий на «хосте»: ssh отвечает на `wc -c < файл`, `tail -c +N файл` и чтение прошлого `head -c N файл | tail -c K`. */
 function fakeFile(): { ssh: Ssh; append(text: string): void; calls: string[]; fail: { on: boolean } } {
   let content = '';
   const calls: string[] = [];
@@ -31,6 +32,8 @@ function fakeFile(): { ssh: Ssh; append(text: string): void; calls: string[]; fa
       if (wc) return { code: 0, stdout: `${String(new TextEncoder().encode(content).length)}\n`, stderr: '' };
       const tail = /^tail -c \+(\d+) (\S+)$/.exec(cmd);
       if (tail) return { code: 0, stdout: new TextDecoder().decode(new TextEncoder().encode(content).slice(Number(tail[1]) - 1)), stderr: '' };
+      const past = /^head -c (\d+) (\S+) \| tail -c (\d+)$/.exec(cmd);
+      if (past) return { code: 0, stdout: new TextDecoder().decode(new TextEncoder().encode(content).slice(0, Number(past[1])).slice(-Number(past[3]))), stderr: '' };
       return { code: 1, stdout: '', stderr: 'неизвестная команда' };
     },
   } as unknown as Ssh;
@@ -49,6 +52,8 @@ function agentWith(ssh: Ssh, { host: given, service: extra = {}, ...deps }: Opts
     given ??
     ({
       host: 'dev1',
+      use: <T>(work: () => Promise<T>): Promise<T> => work(),
+      closeIfIdle: () => undefined,
       ensure: () => Promise.resolve(),
       request: async () => ({ type: 'list', sessions: [{ sid: SID, dirs: ['/r/a'], cwd: '/h/a' }] }),
     } as unknown as Host);
@@ -72,7 +77,7 @@ function agentWith(ssh: Ssh, { host: given, service: extra = {}, ...deps }: Opts
   });
 }
 
-const sleepingHost = { host: 'dev1', ensure: () => Promise.resolve(), request: async () => ({ type: 'list', sessions: [{ sid: SID, asleep: true, dirs: ['/r/a'], cwd: '/h/a' }] }) } as unknown as Host;
+const sleepingHost = { host: 'dev1', ensure: () => Promise.resolve(), use: <T>(work: () => Promise<T>): Promise<T> => work(), closeIfIdle: () => undefined, request: async () => ({ type: 'list', sessions: [{ sid: SID, asleep: true, dirs: ['/r/a'], cwd: '/h/a' }] }) } as unknown as Host;
 
 describe('watch: события хуков claude на хосте читаются опросом файла сессии', () => {
   it('новая (разбуженная) сессия читается с начала, подхваченная живая - с конца: прошлое уже показано', async () => {
@@ -83,10 +88,26 @@ describe('watch: события хуков claude на хосте читаютс
     const heard: AgentEvent[] = [];
     const sub = live.watch('tab', (e) => heard.push(e));
     await until('первый опрос', () => f.calls.some((c) => c.startsWith('tail')));
-    assert.deepEqual(heard, [], 'прошлое подхваченной сессии не повторяется');
+    assert.deepEqual(heard, [{ type: 'cwd', cwd: '/h/a' }], 'прошлое подхваченной сессии не повторяется: восстанавливается только её каталог');
     f.append(line({ hook_event_name: 'UserPromptSubmit' }));
-    await until('prompt', () => heard.length === 1);
-    assert.deepEqual(heard[0], { type: 'prompt' });
+    await until('prompt', () => heard.length === 2);
+    assert.deepEqual(heard[1], { type: 'prompt' });
+    sub.dispose();
+  });
+
+  it('подхваченная сессия: cwd из прошлых событий восстанавливается, терминалу назван размер pty на хосте', async () => {
+    const f = fakeFile();
+    f.append(line({ hook_event_name: 'SessionStart', session_id: 'c-1', cwd: '/h/a' }));
+    f.append(line({ hook_event_name: 'PostToolUse', tool_name: 'Edit', cwd: '/h/a/.claude/worktrees/x' }));
+    const host = { host: 'dev1', ensure: () => Promise.resolve(), use: <T>(work: () => Promise<T>): Promise<T> => work(), closeIfIdle: () => undefined, request: async () => ({ type: 'list', sessions: [{ sid: SID, dirs: ['/r/a'], cwd: '/h/a', cols: 100, rows: 30 }] }) } as unknown as Host;
+    const a = agentWith(f.ssh, { host });
+    const spec = await a.launch({ sessionId: 'tab', cwd: '/l', resumeId: SID });
+    assert.deepEqual((spec as { size?: unknown }).size, { cols: 100, rows: 30 }, 'вкладка подхваченной сессии берёт размер pty до догона вывода');
+    const heard: AgentEvent[] = [];
+    const sub = a.watch('tab', (e) => heard.push(e));
+    await until('cwd из прошлого', () => heard.length > 0);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.deepEqual(heard, [{ type: 'cwd', cwd: '/h/a/.claude/worktrees/x' }], 'из прошлого берётся только последний cwd');
     sub.dispose();
   });
 
@@ -156,7 +177,7 @@ describe('launch спящей сессии', () => {
     const f = fakeFile();
     const woke: { sid: string; dirs: string[]; cwd: string }[] = [];
     const service = { wakeSession: (_h: unknown, sid: string, dirs: string[], cwd: string) => (woke.push({ sid, dirs, cwd }), Promise.resolve({})) };
-    const sleeping = { host: 'dev1', ensure: () => Promise.resolve(), request: async () => ({ type: 'list', sessions: [{ sid: SID, asleep: true, dirs: ['/r/a', '/r/b'], cwd: '/h/a' }] }) } as unknown as Host;
+    const sleeping = { host: 'dev1', ensure: () => Promise.resolve(), use: <T>(work: () => Promise<T>): Promise<T> => work(), closeIfIdle: () => undefined, request: async () => ({ type: 'list', sessions: [{ sid: SID, asleep: true, dirs: ['/r/a', '/r/b'], cwd: '/h/a' }] }) } as unknown as Host;
     const spec = await agentWith(f.ssh, { service, host: sleeping }).launch({ sessionId: 'tab', cwd: '/l', resumeId: SID });
     assert.deepEqual(woke, [{ sid: SID, dirs: ['/r/a', '/r/b'], cwd: '/h/a' }]);
     assert.equal(spec.program, 'ssh');
@@ -176,6 +197,18 @@ describe('launch спящей сессии', () => {
 });
 
 describe('facts и history', () => {
+  it('history: недоступный хост не теряется - его с причиной отдаёт historyUnreachable того же каталога', async () => {
+    const f = fakeFile();
+    let lost = [{ host: 'dev1', reason: 'Permission denied (publickey)' }];
+    const a = agentWith(f.ssh, { projectOf: async () => ({ repos: ['/r/a'], hosts: ['dev1'] }), service: { historyOf: () => Promise.resolve({ entries: [], unreachable: lost }) } });
+    const unreachable = (a as unknown as AgentWithDelete).historyUnreachable;
+    assert.deepEqual(await a.history('/r/a'), []);
+    assert.deepEqual(await unreachable?.('/r/a'), [{ host: 'dev1', reason: 'Permission denied (publickey)' }]);
+    lost = [];
+    await a.history('/r/a');
+    assert.deepEqual(await unreachable?.('/r/a'), [], 'хост вернулся - причины нет');
+  });
+
   it('facts: ssh найден - версия из OpenSSH_x.y; не найден - found: false; возможности: resume, history, events', async () => {
     const f = fakeFile();
     assert.deepEqual(await agentWith(f.ssh).facts(), { id: 'claude-code-ssh', title: 'Claude Code на SSH-хосте', found: true, version: '9.6', capabilities: { resume: true, history: true, events: true, input: true } });
@@ -232,6 +265,8 @@ describe('launch: длинный домашний каталог на хосте
     const host = {
       host: 'dev1',
       home,
+      use: <T>(work: () => Promise<T>): Promise<T> => work(),
+      closeIfIdle: () => undefined,
       ensure: () => Promise.resolve(),
       request: async () => ({ type: 'list', sessions: [{ sid: SID, token: 'T'.repeat(43), dirs: ['/r/a'], cwd: '/h/a' }] }),
     } as unknown as Host;

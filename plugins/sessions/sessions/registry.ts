@@ -20,6 +20,13 @@ export interface Tab {
   readonly resumeId?: string;
   /** Терминал, пока процесс идёт. */
   handle: PtyHandle | undefined;
+  /** Размер, в котором вкладка открыта по просьбе поставщика (подхват удалённой): вид берёт его один раз, до показа накопленного вывода. */
+  size?: TermSize | undefined;
+}
+
+export interface TermSize {
+  readonly cols: number;
+  readonly rows: number;
 }
 
 const KINDS: readonly SessionBindingKind[] = ['task', 'mr'];

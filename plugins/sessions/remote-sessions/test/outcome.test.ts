@@ -139,6 +139,8 @@ async function readOutcome(sid: string, pushes: Omit<Msg, 'sid'>[]): Promise<{ o
   const subject: Outcomes = new Outcomes({
     host: () =>
       ({
+        use: <T>(work: () => Promise<T>): Promise<T> => work(),
+        closeIfIdle: () => undefined,
         ensure: async () => undefined,
         request: async (msg: Record<string, unknown>) => {
           if (msg.type === 'attach') for (const push of pushes) subject.message({ ...push, sid } as unknown as Msg);
@@ -327,6 +329,8 @@ describe('перезапуск вкладки: сон по просьбе сам
       host: () =>
         ({
           features: ['sleep'],
+          use: <T>(work: () => Promise<T>): Promise<T> => work(),
+          closeIfIdle: () => undefined,
           ensure: async () => undefined,
           request: async (msg: Record<string, unknown>) => {
             if (msg.type === 'sleep') throw new Error('хост не ответил');
@@ -396,6 +400,8 @@ describe('close_agent и уборка', () => {
     const service = new RemoteService({
       host: () =>
         ({
+          use: <T>(work: () => Promise<T>): Promise<T> => work(),
+          closeIfIdle: () => undefined,
           ensure: async () => undefined,
           request: (msg: Record<string, unknown>) => (msg.type === 'close' ? new Promise<Msg>((resolve, reject) => replies.push({ resolve, reject })) : Promise.resolve({ type: String(msg.type) })),
         }) as unknown as Host,

@@ -34,6 +34,8 @@ export interface TermFacade {
   /** Подогнать число столбцов и строк под узел. */
   fit(): void;
   setFontSize(size: number): void;
+  /** Задать число столбцов и строк, не меряя узел: вывод, уже накопленный для этого размера, ложится верно. */
+  resize(cols: number, rows: number): void;
   setTheme(tokens: ThemeTokens): void;
   size(): { readonly cols: number; readonly rows: number };
   dispose(): void;

@@ -97,11 +97,14 @@ describe('validateReport и validateCloseAgent', () => {
 });
 
 describe('createSessionTools: удалённая часть', () => {
-  function rig(kind: 'local' | 'remote', over: { hosts?: string[] } = {}) {
+  function rig(kind: 'local' | 'remote', over: { hosts?: string[]; refuse?: string } = {}) {
     const calls: unknown[][] = [];
     const remote: RemoteToolsPort = {
       prepare: async (...a) => void calls.push(['prepare', ...a]),
-      report: async (id) => void calls.push(['report', id]),
+      report: async (id) => {
+        if (over.refuse !== undefined) throw new Error(over.refuse);
+        calls.push(['report', id]);
+      },
       close: async (id, keep) => (calls.push(['close', id, keep]), 'закрыта'),
     };
     const requested: unknown[][] = [];
@@ -155,7 +158,13 @@ describe('createSessionTools: удалённая часть', () => {
     assert.deepEqual([calls, requested, local.calls], [[], [], []]);
   });
 
-  it('report_done удалённой: итог принимает сессия (reportLocal), затем отметка на хосте; близко к ai-cyborg: ответ - текст принятого итога', async () => {
+  it('report_done удалённой: отказ хоста (итог этого круга уже отправлен, нет связи) - вызвавшей ничего не уходит', async () => {
+    const { backend, reports } = rig('local', { refuse: 'итог этого круга работы уже отправлен' });
+    await assert.rejects(backend.call(2, 'report_done', { status: 'ok', summary: 'после перезапуска' }), /уже отправлен/);
+    assert.deepEqual(reports, []);
+  });
+
+  it('report_done удалённой: отметка на хосте, затем итог принимает сессия (reportLocal); близко к ai-cyborg: ответ - текст принятого итога', async () => {
     const { backend, calls, reports } = rig('local');
     assert.equal(await backend.call(2, 'report_done', { status: 'ok', summary: 's' }), 'Итог принят.');
     assert.deepEqual(reports, [[2, { status: 'ok', summary: 's' }]]);

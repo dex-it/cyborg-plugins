@@ -50,7 +50,9 @@ export function registerCommands(ctx: PluginContext, registry: Registry, launche
   ctx.commands.register('sessions.reopen', async (doc) => {
     const tab = typeof doc === 'string' ? registry.byDoc(doc) : undefined;
     if (!tab?.handle) throw new Error(`сессии ${String(doc)} нет`);
-    return { sessionId: tab.sessionId, title: tab.title, ticket: await launcher.present(tab.sessionId) };
+    const size = tab.size;
+    tab.size = undefined;
+    return { sessionId: tab.sessionId, title: tab.title, ticket: await launcher.present(tab.sessionId), ...(size && { size }) };
   });
   ctx.commands.register('sessions.restore', (doc) => launcher.restore(String(doc)).then((result) => (opened(result.sessionId), result)));
 }

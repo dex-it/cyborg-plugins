@@ -6,7 +6,7 @@
   "provides": { "cyborg.sessions": { "version": "1.4", "bundledOnly": ["create", "send", "paste", "setLabels", "adoptRemote"] } },
   "requires": { "cyborg.projects": "^1" },
   "optional": { "cyborg.env": "^1" },
-  "consumes": { "cyborg.agent": "^1", "cyborg.session-prompt": "^1", "cyborg.agent-tool": "^1", "cyborg.session-bar": "^1", "cyborg.prelaunch": "^1", "cyborg.remote-sessions": "^1" },
+  "consumes": { "cyborg.agent": "^1", "cyborg.session-prompt": "^1", "cyborg.agent-tool": "^1", "cyborg.session-bar": "^1", "cyborg.prelaunch": "^1", "cyborg.remote-sessions": "^1", "session-notifications.outcome": "^1" },
   "commands": {
     "sessions.agents": {},
     "sessions.create": { "args": ["record"] },
@@ -36,6 +36,7 @@
     "sessions.bar-expand": { "args": ["string", "string"] },
     "sessions.bar-draft": { "args": ["record"] },
     "sessions.history.list": { "args": ["string"] },
+    "sessions.history.unreachable": { "args": ["string"] },
     "sessions.history.delete": { "args": ["string", "string", "array", "string"] },
     "sessions.history.favorite": { "args": ["string", "string", "boolean"] },
     "sessions.family": {},
