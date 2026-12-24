@@ -98,6 +98,8 @@ export interface UiOptions {
   readonly state?: unknown;
   /** Не пускать в `state.set` (память недоступна). */
   readonly stateFails?: boolean;
+  /** Ядро старше rc.16: у `ctx.drag` нет `pathForFile`. */
+  readonly noPathForFile?: boolean;
 }
 
 /** Подставной `UiContext` для вида `view` плагина `sessions`. */
@@ -188,7 +190,8 @@ export function uiRig(r: Rig, view: string, options: UiOptions = {}): UiRig {
       post: async () => undefined,
       onMessage: (listener: (m: unknown) => void) => r.onView(view, listener),
     },
-    drag: { start: () => undefined, drop: async () => drop.value },
+    // Путь файла ОС у подставного `File` лежит в `path`; у созданного кодом - пустая строка, как у ядра.
+    drag: { start: () => undefined, drop: async () => drop.value, ...(!options.noPathForFile && { pathForFile: (file: { path?: string }) => file.path ?? '' }) },
     modal: undefined,
   } as unknown as UiContext;
 

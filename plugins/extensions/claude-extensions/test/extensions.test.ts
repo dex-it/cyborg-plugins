@@ -146,6 +146,28 @@ describe('loadExtensions', () => {
     assert.ok(reply.mcp.length > 0);
   });
 
+  it('текст ошибки разбора не несёт содержимое повреждённого файла', async () => {
+    const l = lab();
+    // Значение без кавычек: `JSON.parse` цитирует кусок текста вокруг места ошибки.
+    const broken = '{"env":{"TOKEN":SECRET}}';
+    write(l.repoA, '.claude/settings.local.json', broken);
+    write(l.repoA, '.mcp.json', broken);
+    write(l.market, '.claude-plugin/marketplace.json', broken);
+    const reply = await loadExtensions([l.repoA], envOf(l, fakeRun(l, {})));
+    assert.ok(reply.problems.includes('.claude/settings.local.json: файл не разобран: не JSON'), reply.problems.join('|'));
+    assert.ok(reply.problems.includes('repoA/.mcp.json: файл не разобран: не JSON'), reply.problems.join('|'));
+    assert.equal(reply.marketplaces.find((m) => m.name === 'mk')?.problem, 'Состав не прочитан: файл не разобран: не JSON');
+    assert.ok(!JSON.stringify(reply).includes('SECRET'), JSON.stringify(reply));
+  });
+
+  it('повреждённый ответ claude plugin list не попадает в причину: в нём бывают env серверов', async () => {
+    const l = lab();
+    const run = fakeRun(l, {}, (args) => (args.join(' ') === 'plugin list --json' ? ok('[{"env":{"TOKEN":SECRET}}]') : undefined));
+    const reply = await loadExtensions([l.repoA], envOf(l, run));
+    assert.equal(reply.claude.problem, 'Список плагинов не получен: вывод не JSON');
+    assert.ok(!JSON.stringify(reply).includes('SECRET'), JSON.stringify(reply));
+  });
+
   it('ничего не запускает, кроме чтения: ни mcp list, ни install', async () => {
     const l = lab();
     await loadExtensions([l.repoA, l.repoB], envOf(l, fakeRun(l, {})));

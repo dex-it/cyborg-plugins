@@ -10,7 +10,7 @@ import { gatewayFetch } from './net.ts';
 import type { ExtContext, ExtTab } from './extensions-model.ts';
 import { claudePaths, createClaudeRunner, loadExtensions, probeMcp, type ClaudeRunner, type ExtensionsEnv } from './extensions.ts';
 import { isInside, join } from './paths.ts';
-import { DEFAULT_HEIGHT, MAX_HEIGHT, MIN_HEIGHT, TABS, WINDOW_WIDTH, type OpenData } from './protocol.ts';
+import { DEFAULT_HEIGHT, DEFAULT_WIDTH, MAX_HEIGHT, MAX_WIDTH, MIN_HEIGHT, MIN_WIDTH, TABS, type OpenData } from './protocol.ts';
 
 // Расширения Claude Code (фича 14 ai-cyborg): магазины, плагины, скиллы и серверы MCP. Список магазинов и плагинов даёт сам Claude Code, остальное читается из его файлов;
 // плагин ничего в них не пишет: установка и удаление - вызов `claude plugin ...` по команде человека. Команды открыты только виду и человеку, не другим плагинам.
@@ -34,7 +34,7 @@ export const CHANNELS = {
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const plugin: PluginModule = {
-  state: { defaults: { height: DEFAULT_HEIGHT } },
+  state: { defaults: { height: DEFAULT_HEIGHT, width: DEFAULT_WIDTH } },
   // `hubHosts` - хосты своих хабов для права `net`: их задаёт только человек, плагин это поле не пишет.
   config: { defaults: { hubHosts: [] } },
 
@@ -185,9 +185,10 @@ const plugin: PluginModule = {
       if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('Открывается только http и https');
       await ctx.os.shell?.openExternal?.(url);
     });
-    ctx.commands.register('claude-extensions.size', async (height) => {
-      if (typeof height !== 'number' || !Number.isInteger(height) || height < MIN_HEIGHT || height > MAX_HEIGHT) throw new Error('Некорректная высота окна');
-      await ctx.state?.set('workspace', { height });
+    const sized = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+    ctx.commands.register('claude-extensions.size', async (height, width) => {
+      if (!sized(height, MIN_HEIGHT, MAX_HEIGHT) || !sized(width, MIN_WIDTH, MAX_WIDTH)) throw new Error('Некорректный размер окна');
+      await ctx.state?.set('workspace', { height, width });
     });
 
     let opening = false;
@@ -199,10 +200,11 @@ const plugin: PluginModule = {
           ctx.log(`проект и сессия не прочитаны: ${messageOf(error)}`, 'warn');
           return { repos: [], session: null };
         });
-        const saved = ctx.state?.get().height;
-        const height = typeof saved === 'number' ? saved : DEFAULT_HEIGHT;
-        const data: OpenData = { tab, context: found, height };
-        await ctx.views.modal('extensions', { title: 'Расширения Claude Code', data, size: { width: WINDOW_WIDTH, height }, escape: 'view' });
+        const saved = ctx.state?.get();
+        const height = typeof saved?.height === 'number' ? saved.height : DEFAULT_HEIGHT;
+        const width = typeof saved?.width === 'number' ? saved.width : DEFAULT_WIDTH;
+        const data: OpenData = { tab, context: found, height, width };
+        await ctx.views.modal('extensions', { title: 'Расширения Claude Code', data, size: { width, height }, escape: 'view' });
       } catch (error) {
         ctx.log(`окно расширений: ${messageOf(error)}`, 'warn');
       } finally {

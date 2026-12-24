@@ -119,6 +119,7 @@ export interface Opened {
   readonly commands: { name: string; args: unknown[] }[];
   readonly saved: unknown[];
   readonly heights: number[];
+  readonly widths: (number | undefined)[];
 }
 
 /** Открывает окно пунктом меню и собирает `UiContext` вида поверх настоящего ядра. */
@@ -133,6 +134,7 @@ export async function openWindow(t: Rig, item: string, state: unknown = undefine
   const commands: Opened['commands'] = [];
   const saved: unknown[] = [];
   const heights: number[] = [];
+  const widths: (number | undefined)[] = [];
   const ctx = {
     pluginId: 'claude-extensions',
     view: 'extensions',
@@ -145,9 +147,9 @@ export async function openWindow(t: Rig, item: string, state: unknown = undefine
     state: { value: state, set: async (value: unknown) => void saved.push(value) },
     modal: {
       data,
-      resize: async (size: { height: number }) => void heights.push(size.height),
+      resize: async (size: { height: number; width?: number }) => void (heights.push(size.height), widths.push(size.width)),
       close: async () => void t.kernel.closeModal('claude-extensions', 'extensions', undefined),
     },
   } as unknown as UiContext;
-  return { done, data, ctx, commands, saved, heights };
+  return { done, data, ctx, commands, saved, heights, widths };
 }

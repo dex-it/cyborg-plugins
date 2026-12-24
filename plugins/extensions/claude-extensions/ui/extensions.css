@@ -200,7 +200,7 @@ footer {
   bottom: 0;
   width: 16px;
   height: 16px;
-  cursor: ns-resize;
+  cursor: nwse-resize;
   background: linear-gradient(135deg, transparent 0 55%, var(--cy-muted) 55% 62%, transparent 62% 75%, var(--cy-muted) 75% 82%, transparent 82%);
   touch-action: none;
 }

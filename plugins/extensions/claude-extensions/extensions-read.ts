@@ -78,6 +78,15 @@ async function readLarge(fs: ReadFs, file: string, limit: number): Promise<strin
   }
 }
 
+/** Разбор JSON с постоянной причиной: текст ошибки `JSON.parse` цитирует кусок файла, а в настройках бывают ключи. */
+export function parseJson(text: string, problem = 'файл не разобран: не JSON'): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(problem);
+  }
+}
+
 /** JSON-файл целиком; нет файла - null, повреждён либо велик - исключение с причиной. */
 export async function readJson(fs: ReadFs, file: string, limit = MAX_JSON_BYTES): Promise<unknown | null> {
   let stat;
@@ -89,7 +98,7 @@ export async function readJson(fs: ReadFs, file: string, limit = MAX_JSON_BYTES)
   }
   if (stat.kind !== 'file') return null;
   if (stat.size > limit) throw new Error(`файл больше ${Math.round(limit / 1024 / 1024)} МиБ`);
-  return JSON.parse(stat.size > READ_TEXT_BYTES ? await readLarge(fs, file, limit) : await fs.readText(file));
+  return parseJson(stat.size > READ_TEXT_BYTES ? await readLarge(fs, file, limit) : await fs.readText(file));
 }
 
 /**

@@ -1,6 +1,6 @@
 // Перенос проверок пробы и настройки из test/passport.test.ts ai-cyborg (0406ec7). Утверждения сохранены; вместо prepareProbe + registerProbe идёт
 // `probe()` (он сам открывает и записывает вкладку), вместо номеров вкладок - строки id, вместо node:fs - шлюз ядра.
-// Worktree лежит в `<репозиторий>/.claude/worktrees/` (так его заводит session-isolation): каталоги вне репозиториев плагин не читает.
+// Worktree обычно лежит в `<репозиторий>/.claude/worktrees/` (так его заводит session-isolation); связанное вне репозиториев читается по `workspace.worktrees`.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -510,6 +510,20 @@ describe('сессия настройки', () => {
     // Правка файла в рабочей копии снимает закрытие.
     r.f.put(repo, 'why.md', `${DOC} правка`);
     assert.equal((await capOf(r, 'why'))?.closed, false);
+  });
+
+  it('дерево сессии - связанное worktree вне репозиториев проекта: пункты проверяются в нём', async () => {
+    await using r = await rig();
+    const repo = r.dirs[0] as string;
+    const tree = path.join(r.f.base, 'outside-wt');
+    execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', tree]);
+    r.tree = () => tree;
+    for (const cap of CAPABILITIES) r.f.put(tree, cap.file, DOC);
+    rmSync(path.join(r.f.passportDir(tree), 'why.md'));
+    const id = await openFix(r);
+    const list = JSON.parse(await r.agent.items(id));
+    assert.equal(list.tree, tree);
+    assert.deepEqual(list.items.map((i: { id: string }) => i.id), ['why']);
   });
 
   it('«Не нужно» из рабочей копии действует и для дерева сессии', async () => {

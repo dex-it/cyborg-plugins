@@ -47,7 +47,7 @@ describe('плагин files', () => {
     assert.deepEqual(report.problems, []);
     assert.equal(report.permissions.length, 4, report.permissions.join('; '));
     assert.ok(report.permissions[0]?.startsWith('читает файлы'), report.permissions.join('; '));
-    assert.deepEqual(manifest.permissions, { 'fs.read': ['workspace'], 'fs.write': ['workspace'], shell: ['workspace'], clipboard: ['write'] }, 'запись без workspace.git: в .git плагин не пишет');
+    assert.deepEqual(manifest.permissions, { 'fs.read': ['workspace', 'workspace.worktrees'], 'fs.write': ['workspace'], shell: ['workspace'], clipboard: ['write'] }, 'запись без workspace.git: в .git плагин не пишет');
     assert.equal(manifest.provides, undefined, 'контракты только потребляются: отметки и ветки отдают git и другие');
     assert.equal(manifest.requires, undefined, 'без соседей плагин активен (дерево без проектов, отметок и git)');
   });

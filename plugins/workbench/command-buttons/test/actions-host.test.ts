@@ -2,6 +2,7 @@
 // `cyborg.terminal`, пункты дерева `cyborg.tree-actions` и вопрос о выходе. Оболочка настоящая, окна и терминал - нет.
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,6 +22,8 @@ interface Options {
   entries?: Record<string, unknown>[];
   terminal?: boolean;
   env?: Record<string, string>;
+  /** Каталог сессии `s1` по репозиторию проекта; по умолчанию сам репозиторий. */
+  cwd?: (repo: string) => string;
 }
 
 async function actionsRig(options: Options = {}) {
@@ -60,7 +63,7 @@ async function actionsRig(options: Options = {}) {
     },
   };
   const t = await rig({
-    cwd: repo,
+    cwd: options.cwd?.(repo) ?? repo,
     extra: [projects, ...(options.terminal === false ? [] : [terminal])],
     os: { roots: () => [repo], env: { PATH: '/usr/bin:/bin', HOME: repo, SHELL: '/bin/sh', ...options.env } },
     load: { onViewReveal: (pluginId, view) => revealed.push(`${pluginId}:${view}`) },
@@ -112,6 +115,29 @@ async function ready(t: Awaited<ReturnType<typeof actionsRig>>, label: string): 
 }
 
 describe('действия на живом ядре', () => {
+  it('сессия в связанном worktree вне репозиториев проекта: фоновая команда идёт в нём (workspace.worktrees)', async () => {
+    const base = realpathSync(mkdtempSync(path.join(tmpdir(), 'cyborg-wt-')));
+    try {
+      const wt = path.join(base, 'wt');
+      const addWorktree = (repo: string): string => {
+        const git = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
+        git('init', '-q', '-b', 'main');
+        git('commit', '-q', '--allow-empty', '-m', 'init');
+        git('worktree', 'add', '-q', wt);
+        return wt;
+      };
+      await using t = await actionsRig({ entries: [button('Где', 'pwd > marker')], cwd: addWorktree });
+      await ready(t, 'Где');
+      const press = t.bar.press('s1', 'Где');
+      await t.answer('run');
+      await press;
+      const job = await t.finished();
+      assert.equal(readFileSync(path.join(wt, 'marker'), 'utf8').trim(), wt);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   it('право на программы - одно: $SHELL -lc с закреплённой обёрткой фоновой команды', () => {
     const manifest = JSON.parse(readFileSync(path.join(home, 'manifest.json'), 'utf8')) as { permissions: Record<string, unknown> };
     assert.deepEqual(manifest.permissions.process, [{ program: '$SHELL', args: ['-lc', JOB_SCRIPT, 'cyborg-action'] }]);
@@ -229,7 +255,7 @@ describe('действия на живом ядре', () => {
     await assert.rejects(t.tree().run({ root: '/etc', rel: 'passwd', kind: 'file' }, 'Объясни'));
   });
 
-  it('идущая команда: вопрос о выходе называет число, интерфейс не ждёт, «Остановить» снимает всю группу', async () => {
+  it('идущая команда: вопрос о выходе называет число (setRunning), интерфейс не ждёт, «Остановить» снимает всю группу', async () => {
     const command = 'sleep 60 & echo $! > pid; wait';
     await using t = await actionsRig({ entries: [button('Сон', command)] });
     await ready(t, 'Сон');
@@ -237,8 +263,8 @@ describe('действия на живом ядре', () => {
     await t.answer('run');
     await press;
     assert.equal((await t.jobs())[0]?.title, 'Идёт: Сон');
-    await until('вопрос о выходе знает о команде', () => t.kernel.unsaved.some((u) => u.pluginId === 'command-buttons'));
-    assert.match(JSON.stringify(t.kernel.unsaved), /идут фоновые команды: 1/);
+    await until('вопрос о выходе знает о команде', () => t.kernel.running === 1);
+    assert.deepEqual(t.kernel.unsaved, [], 'идущая команда - не «несохранённая правка»');
     await until('потомок запущен', () => existsSync(path.join(t.repo, 'pid')) && readFileSync(path.join(t.repo, 'pid'), 'utf8').trim() !== '');
     const child = Number(readFileSync(path.join(t.repo, 'pid'), 'utf8'));
     // Повтор той же команды, пока она идёт, - второй не запускается.
@@ -247,7 +273,7 @@ describe('действия на живом ядре', () => {
     await t.kernel.runOwn('command-buttons', 'command-buttons.job-stop', 1);
     assert.equal((await t.finished()).title, 'Сон: остановлено');
     await until('потомок снят', () => !alive(child));
-    await until('вопрос о выходе снят', () => !t.kernel.unsaved.some((u) => u.pluginId === 'command-buttons'));
+    await until('вопрос о выходе снят', () => t.kernel.running === 0);
     await t.kernel.runOwn('command-buttons', 'command-buttons.job-close', 1);
     assert.deepEqual(await t.jobs(), []);
   });
