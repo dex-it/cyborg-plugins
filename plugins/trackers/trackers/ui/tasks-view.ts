@@ -167,12 +167,9 @@ export class TasksView {
     this.render();
   }
 
-  getScroll(): number {
-    return this.body.scrollTop;
-  }
-
-  setScroll(top: number): void {
-    this.body.scrollTop = top;
+  /** Прокручиваемый список: вид запоминает его положение между уходом и возвратом. */
+  get list(): HTMLElement {
+    return this.body;
   }
 
   mark(key: string | null): void {

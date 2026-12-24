@@ -12,6 +12,7 @@ export class FakeNode {
   value = '';
   type = '';
   tabIndex = -1;
+  scrollTop = 0;
   style: Record<string, string> = {};
   dataset: Record<string, string> = {};
   attrs: Record<string, string> = {};

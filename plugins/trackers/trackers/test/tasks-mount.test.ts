@@ -53,7 +53,12 @@ async function setup(tc: TestContext, over: { start?: (args: unknown[]) => unkno
   const send = (message: unknown): void => void [...listeners].forEach((l) => l(message));
   const rowOf = (n: number) => root.all().find((x) => x.className.startsWith('task-row') && x.text().includes(`#${n}`))!;
   const action = (n: number) => rowOf(n).all().find((x) => x.dataset.action === 'start')!;
-  return { root, handle, commands, dialogs, state, send, rowOf, action, repoLabels, visibility: () => visibility, stored: () => stored, names: () => commands.map((c) => c.name) };
+  const show = (visible: boolean): void => {
+    ctx.visible = visible;
+    visibility?.(visible);
+  };
+  const list = () => root.all().find((x) => x.className === 'tasks-body')!;
+  return { root, handle, commands, dialogs, state, send, rowOf, action, repoLabels, show, list, stored: () => stored, names: () => commands.map((c) => c.name) };
 }
 
 describe('вид «Задачи»: монтирование', () => {
@@ -163,5 +168,66 @@ describe('FR-1031: возврат из сессии к строке списка
     t.handle?.dispose();
     await new Promise((r) => setTimeout(r, 150));
     assert.equal(scrolls, 3, 'выгруженный вид повтор не делает');
+  });
+});
+
+describe('HA-0108: фоновое обновление снимка', () => {
+  const lists = (names: string[]): number => names.filter((n) => n === 'trackers.tasks.list').length;
+
+  it('загруженный снимок через пять минут выбирается заново и при скрытой области; при свёрнутом окне - нет', async (tc) => {
+    tc.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+    const t = await setup(tc);
+    assert.equal(lists(t.names()), 1);
+    t.show(false);
+    tc.mock.timers.tick(5 * 60_000);
+    await flush();
+    assert.equal(lists(t.names()), 2, 'область скрыта, окно видно');
+    Object.assign(document, { hidden: true });
+    tc.after(() => Object.assign(document, { hidden: false }));
+    tc.mock.timers.tick(10 * 60_000);
+    await flush();
+    assert.equal(lists(t.names()), 2, 'окно свёрнуто');
+  });
+});
+
+describe('HA-0116: прокрутка списка', () => {
+  const scrollTo = (t: Awaited<ReturnType<typeof setup>>, top: number): void => {
+    t.list().scrollTop = top;
+    t.list().fire('scroll');
+  };
+
+  it('запоминается при уходе и восстанавливается при возврате', async (tc) => {
+    const t = await setup(tc);
+    scrollTo(t, 240);
+    t.show(false);
+    t.list().scrollTop = 0; // без разметки фрейм положение теряет
+    t.list().fire('scroll');
+    t.show(true);
+    assert.equal(t.list().scrollTop, 240);
+    t.show(false);
+    t.list().scrollTop = 0;
+    t.show(true);
+    t.list().scrollTop = 0; // показ фрейма опоздал за сообщением о видимости
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(t.list().scrollTop, 240, 'возврат повторён');
+  });
+
+  it('смена проекта и просьба показать строку прежнее положение забывают', async (tc) => {
+    const over = { project: { project: { id: 'p1', name: 'P', repos: ['/w/a'] }, hint: null } };
+    const t = await setup(tc, over);
+    scrollTo(t, 240);
+    t.send({ type: 'reveal', projectId: 'p1', key: 'github:github.com/o/r#2' });
+    t.list().scrollTop = 7;
+    t.show(false);
+    t.show(true);
+    assert.equal(t.list().scrollTop, 7, 'прокрутка к строке важнее');
+    scrollTo(t, 240);
+    over.project = { project: { id: 'p2', name: 'Q', repos: ['/w/a'] }, hint: null };
+    t.send({ type: 'project' });
+    await flush();
+    t.list().scrollTop = 0;
+    t.show(false);
+    t.show(true);
+    assert.equal(t.list().scrollTop, 0);
   });
 });

@@ -17,6 +17,7 @@ const BOTH = { github: true, gitlab: true };
 
 class El extends FakeElement {
   readonly dataset: Record<string, string> = {};
+  scrollTop = 0;
   querySelector(selector: string): El | null {
     return (this.querySelectorAll(selector)[0] as El | undefined) ?? null;
   }
@@ -35,7 +36,13 @@ interface Ui {
   readonly dialogs: DialogSpec[];
   readonly state: { value: unknown; saved: unknown[] };
   answer: string | undefined;
-  hidden(): void;
+  /** Показ и скрытие области вида. */
+  show(visible: boolean): void;
+  /** Команды вида по порядку. */
+  readonly calls: string[];
+  /** Сдвиг часов вида и фоновый шаг (`every`). */
+  clock: number;
+  tick(): void;
   /** Сообщение главной части виду. */
   send(message: unknown): void;
 }
@@ -50,11 +57,17 @@ function uiOf(t: Rig, project: { id: string; repos: string[] } | null, saved?: u
     dialogs,
     state,
     answer: undefined,
-    hidden: () => void 0,
+    calls: [],
+    clock: 0,
+    tick: () => void 0,
+    show: (visible) => {
+      (ui.ctx as { visible: boolean }).visible = visible;
+      visibility.forEach((listener) => listener(visible));
+    },
     ctx: {
       pluginId: 'trackers',
       view: 'mrs',
-      commands: { run: (command: string, ...args: unknown[]) => t.own(command, ...args) },
+      commands: { run: (command: string, ...args: unknown[]) => (ui.calls.push(command), t.own(command, ...args)) },
       contracts: { get: async () => ({ selected: async () => (project ? { id: project.id, name: project.id, description: '', repos: project.repos } : null) }) },
       state: { get value() { return state.value; }, set: async (value: unknown) => void (state.value = value, state.saved.push(value)) },
       dialogs: { show: async (spec: DialogSpec) => (dialogs.push(spec), ui.answer) },
@@ -72,8 +85,8 @@ async function viewOf<T>(t: Rig, project: { id: string; repos: string[] } | null
     Object.defineProperty(globalThis, 'document', { value: doc, configurable: true });
     const root = new El('div');
     const ui = uiOf(t, project, saved);
-    const timers = { set: () => 0, clear: () => undefined, every: () => 0 };
-    const view = mountMrs(asRoot(root), ui.ctx, { timers });
+    const timers = { set: () => 0, clear: () => undefined, every: (fn: () => void) => ((ui.tick = fn), 0) };
+    const view = mountMrs(asRoot(root), ui.ctx, { timers, now: () => Date.now() + ui.clock });
     try {
       return await body(root, ui);
     } finally {
@@ -209,5 +222,93 @@ describe('FR-2011 / FR-2012 кнопка «Ревью» и «К сессии» �
       assert.equal(t.kernel.pty.procs.length, 1, 'повторное действие не создаёт вторую сессию');
     });
     home[Symbol.dispose]();
+  });
+});
+
+const lists = (ui: Ui): number => ui.calls.filter((c) => c === 'trackers.mrs.list').length;
+const loaded = async (root: El): Promise<void> => void (await until('строки с деталями', () => rows(root).length === 2 && metaOf(rows(root)[0]).includes('успешен')));
+const settled = (): Promise<void> => new Promise((r) => setTimeout(r, 300));
+
+describe('HA-0211: когда список MR выбирается заново', () => {
+  it('возврат в вид со свежим снимком не выбирает, со снимком старше пяти минут - выбирает', async () => {
+    using r = repo({ remote: 'git@github.com:acme/demo.git' });
+    await using t = await rig({ tools: { gh: { items: 2 }, glab: false }, projects: [{ id: 'p1', repos: [r.dir], trackers: BOTH }] });
+    await viewOf(t, { id: 'p1', repos: [r.dir] }, async (root, ui) => {
+      await loaded(root);
+      assert.equal(lists(ui), 1);
+      ui.show(false);
+      ui.show(true);
+      await settled();
+      assert.equal(lists(ui), 1);
+      ui.show(false);
+      ui.clock = 5 * 60_000;
+      ui.show(true);
+      await until('выборка', () => lists(ui) === 2);
+    });
+  });
+
+  it('загруженный снимок по устареванию обновляется и в скрытой области; свёрнутое окно и вид без снимка не опрашиваются', async () => {
+    using r = repo({ remote: 'git@github.com:acme/demo.git' });
+    await using t = await rig({ tools: { gh: { items: 2 }, glab: false }, projects: [{ id: 'p1', repos: [r.dir], trackers: BOTH }] });
+    await viewOf(t, { id: 'p1', repos: [r.dir] }, async (root, ui) => {
+      await loaded(root);
+      ui.show(false);
+      ui.clock = 5 * 60_000;
+      Object.assign(document, { hidden: true });
+      ui.tick();
+      await settled();
+      assert.equal(lists(ui), 1, 'окно свёрнуто');
+      Object.assign(document, { hidden: false });
+      ui.tick();
+      await until('фоновая выборка', () => lists(ui) === 2);
+    });
+    await viewOf(t, null, async (_root, ui) => {
+      await settled();
+      ui.tick();
+      await settled();
+      assert.equal(lists(ui), 0);
+    });
+  });
+
+  it('сообщение «project»: другие репозитории или источники - выборка заново (в скрытом виде - при показе), прежние - нет', async () => {
+    using a = repo({ remote: 'git@github.com:acme/demo.git' });
+    using b = repo({ remote: 'git@github.com:acme/demo.git' });
+    await using t = await rig({ tools: { gh: { items: 2 }, glab: false }, projects: [{ id: 'p1', repos: [a.dir, b.dir], trackers: BOTH }] });
+    const project = { id: 'p1', repos: [a.dir] };
+    await viewOf(t, project, async (root, ui) => {
+      await loaded(root);
+      ui.send({ type: 'project' });
+      ui.send({ type: 'project', sourcesOf: 'другой' });
+      await settled();
+      assert.equal(lists(ui), 1);
+      ui.send({ type: 'project', sourcesOf: 'p1' });
+      await until('источники изменились', () => lists(ui) === 2);
+      await loaded(root);
+      ui.show(false);
+      project.repos = [a.dir, b.dir];
+      ui.send({ type: 'project' });
+      await settled();
+      assert.equal(lists(ui), 2, 'скрытый вид ждёт показа');
+      ui.show(true);
+      await until('репозитории изменились', () => lists(ui) === 3);
+    });
+  });
+});
+
+describe('HA-0116: прокрутка списка MR', () => {
+  it('запоминается при уходе и восстанавливается при возврате', async () => {
+    using r = repo({ remote: 'git@github.com:acme/demo.git' });
+    await using t = await rig({ tools: { gh: { items: 2 }, glab: false }, projects: [{ id: 'p1', repos: [r.dir], trackers: BOTH }] });
+    await viewOf(t, { id: 'p1', repos: [r.dir] }, async (root, ui) => {
+      await loaded(root);
+      const list = root.byClass('tasks-body')[0] as El;
+      list.scrollTop = 180;
+      list.fire('scroll');
+      ui.show(false);
+      list.scrollTop = 0;
+      list.fire('scroll');
+      ui.show(true);
+      assert.equal(list.scrollTop, 180);
+    });
   });
 });

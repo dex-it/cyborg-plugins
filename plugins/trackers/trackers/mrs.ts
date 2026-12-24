@@ -155,6 +155,11 @@ export function activateMrs(env: TrackersEnv): void {
     await view.post({ type: 'reveal', projectId: text.slice(0, at), key: text.slice(at + 1) }).catch(() => undefined);
     return { posted: true, shown };
   });
+  // Смена и правка проектов и их источников: вид не перезапрашивает список при каждом показе и должен узнать об этом сам.
+  const tell = (sourcesOf?: string): void => void view.post({ type: 'project', ...(sourcesOf !== undefined && { sourcesOf }) }).catch(() => undefined);
+  const subProjects = env.projects()?.onChange(() => tell());
+  void subProjects?.catch((error: unknown) => warn('подписка на проекты для списка MR не взялась', error));
+  ctx.subscriptions.add(env.settings.onChange(tell));
   reg('trackers.mrs.bound', async (projectId) => (typeof projectId === 'string' ? (await bound(projectId)).map((b) => ({ sessionId: b.sessionId, key: b.key, ref: b.ref })) : []));
 
   /**

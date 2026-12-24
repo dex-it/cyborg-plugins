@@ -238,12 +238,6 @@ describe('FR-1021, FR-1022, FR-1023: вид «Задачи»', () => {
     t.view.mark(null);
     assert.ok(!rowOf(2).className.includes('returned'));
   });
-
-  it('прокрутка списка читается и восстанавливается', async () => {
-    const t = await setup();
-    t.view.setScroll(240);
-    assert.equal(t.view.getScroll(), 240);
-  });
 });
 
 describe('FR-1006: проводка команд вида', () => {

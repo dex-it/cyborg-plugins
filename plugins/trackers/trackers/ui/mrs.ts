@@ -18,9 +18,11 @@ import {
 } from '../mrs-view-model.ts';
 import { fetchFailed, sortByKey, sourceLabel, type SortKey } from '../tasks-model.ts';
 import { readChoice, statePrefs } from './prefs.ts';
+import { scrollMemory, SHOW_AGAIN_MS } from './scroll-memory.ts';
 
 // Вид «MR и PR» (src/renderer/mrs.ts ai-cyborg, FR-2006 - FR-2012): строки MR с пайплайном и апрувами, фильтр «я», сортировка, «Ревью» либо «Доработать» и «К сессии», пустые состояния.
 // Данные и действия - у главной части (`trackers.mrs.*`): вид рисует и просит. Список приходит сразу, детали - вторым вызовом (в строке «…» до них); фоновое обновление не затирает известное.
+// Возврат в вид выбирает заново, только если снимка нет или он старше пяти минут; загруженный снимок по устареванию обновляется и в скрытой области, пока окно приложения видно.
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag);
@@ -75,6 +77,7 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
   const header = el('header', 'tasks-header');
   header.append(el('h2', '', 'MR/PR'), filterLabel, sortLabel, el('span', 'spacer'), reload);
   root.append(sheet, header, body);
+  const scroll = scrollMemory(body, () => ctx.visible);
 
   const gate = new RefreshGate();
   const metas = new MrMetaSlots();
@@ -110,18 +113,22 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
     }
   }
 
+  /** Прежняя выборка неверна: другой проект, другие репозитории или источники. */
+  function reset(): void {
+    gate.cancel();
+    result = null;
+    snapshotAt = null;
+    failedAt = null;
+    pending.clear();
+    bound = new Map();
+    scroll.forget();
+  }
+
   async function readProject(): Promise<void> {
     const projects = await ctx.contracts.get('cyborg.projects', 1);
     const selected = await projects?.selected();
     const next = selected ? { id: selected.id, repos: selected.repos } : null;
-    if ((next?.id ?? null) !== (project?.id ?? null)) {
-      gate.cancel();
-      result = null;
-      snapshotAt = null;
-      failedAt = null;
-      pending.clear();
-      bound = new Map();
-    }
+    if ((next?.id ?? null) !== (project?.id ?? null) || next?.repos.join('\n') !== project?.repos.join('\n')) reset();
     project = next;
   }
 
@@ -224,8 +231,16 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
     const returned = nodes.find((n) => wanted !== null && n.dataset.key === wanted);
     if (returned) {
       wanted = null;
-      returned.scrollIntoView?.({ block: 'center' });
+      showRow(returned);
     }
+  }
+
+  let showTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Область могла быть ещё скрыта, когда пришла просьба: прокрутка к строке повторяется, когда окно выбрало вкладку. */
+  function showRow(node: HTMLElement): void {
+    node.scrollIntoView?.({ block: 'center' });
+    clearTimeout(showTimer);
+    showTimer = setTimeout(() => node.scrollIntoView?.({ block: 'center' }), SHOW_AGAIN_MS);
   }
 
   async function refresh(force = false, trigger: RefreshTrigger = 'open'): Promise<void> {
@@ -236,6 +251,13 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
       await readProject();
     } catch (error) {
       body.replaceChildren(el('p', 'tasks-note', messageOf(error)));
+      return;
+    }
+    // Свежий снимок при возврате в вид остаётся как есть; сессии за это время могли открыться и закрыться.
+    if (trigger === 'tab' && !snapshotStale(snapshotAt, now())) {
+      const before = [...bound.keys()].join('\n');
+      await loadBound();
+      if (!disposed && [...bound.keys()].join('\n') !== before) render();
       return;
     }
     const token = gate.begin(force);
@@ -319,15 +341,33 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
   wireRefresh({ filter, reload }, (force, trigger) => refresh(force, trigger), deps.timers);
   // Устаревший снимок обновляется сам, пока вид открыт; «Обновить» и смена проекта - человеком.
   const ticker = (deps.timers?.every ?? ((fn: () => void, ms: number) => setInterval(fn, ms)))(() => {
-    if (ctx.visible && snapshotStale(snapshotAt, now())) void refresh(false, 'timer');
+    if (!document.hidden && snapshotAt !== null && snapshotStale(snapshotAt, now())) void refresh(false, 'timer');
   }, SNAPSHOT_TICK_MS);
-  const visible = ctx.onVisibilityChange((shown) => shown && void refresh(false, 'tab'));
+  const visible = ctx.onVisibilityChange((shown) => {
+    if (!shown) return;
+    scroll.restore();
+    void refresh(false, 'tab');
+  });
+  /** Главная часть сообщила о смене проекта или его источников: снимок выбирается заново - сразу в показанном виде, иначе при показе. */
+  async function projectChanged(sourcesOf: unknown): Promise<void> {
+    if (sourcesOf !== undefined && sourcesOf === project?.id) reset();
+    try {
+      await readProject();
+    } catch {
+      return; // ошибку покажет следующая выборка
+    }
+    if (disposed || snapshotAt !== null) return;
+    if (ctx.visible) await refresh(true, 'project');
+    else render();
+  }
   // Свои кнопки запуска изменились; возврат из сессии (FR-1031): метка на строку своего проекта.
   const messages = ctx.channel?.onMessage((message) => {
-    const msg = message as { type?: unknown; projectId?: unknown; key?: unknown } | null;
+    const msg = message as { type?: unknown; projectId?: unknown; key?: unknown; sourcesOf?: unknown } | null;
     if (msg?.type === 'launch') return void loadLaunch();
+    if (msg?.type === 'project') return void projectChanged(msg.sourcesOf);
     if (msg?.type !== 'reveal' || msg.projectId !== project?.id || typeof msg.key !== 'string') return;
     marked = wanted = msg.key;
+    scroll.forget();
     render();
   });
   syncReload();
@@ -337,6 +377,7 @@ export function mountMrs(root: HTMLElement, ctx: UiContext, deps: MrsDeps = {}):
   return {
     dispose: () => {
       disposed = true;
+      clearTimeout(showTimer);
       gate.cancel();
       visible.dispose();
       messages?.dispose();

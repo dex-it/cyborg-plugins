@@ -6,13 +6,11 @@ import type { TaskDetailsResult } from '../tasks-details.ts';
 import type { Task, TasksResult } from '../tasks-list.ts';
 import { refreshOnPanelEvent, SNAPSHOT_TICK_MS, type PanelEvent } from '../tasks-model.ts';
 import { statePrefs } from './prefs.ts';
+import { scrollMemory, SHOW_AGAIN_MS } from './scroll-memory.ts';
 import { TasksView, type TasksApi, type TasksViewHost, type ViewProject } from './tasks-view.ts';
 
 // Вид «Задачи»: монтирование. Данные - у главной части (`tasks.*`), проект - её же ответом `tasks.project`; о смене проекта главная часть сообщает виду сообщением канала.
-// Скрытая область не отмонтируется: фоновая выборка идёт только по устаревшему снимку и только пока вид показан (`document.hidden` фрейма об этом не знает).
-
-/** Повтор прокрутки к строке после показа области: вкладка колонки выбирается окном отдельно от сообщения. */
-const REVEAL_AGAIN_MS = 80;
+// Скрытая область не отмонтируется: загруженный снимок по устареванию обновляется и в ней, пока окно приложения видно (`document.hidden`).
 
 /** Сообщения главной части виду. */
 type Message = { readonly type: 'project' } | { readonly type: 'sessions' } | { readonly type: 'launch' } | { readonly type: 'reveal'; readonly projectId: string; readonly key: string };
@@ -62,6 +60,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   let launch = NO_LAUNCH;
   const view = new TasksView(host, commandApi(ctx), statePrefs(ctx));
   root.append(sheet, view.element);
+  const scroll = scrollMemory(view.list, () => ctx.visible);
   let disposed = false;
   let revealTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -129,6 +128,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       live = new Set();
       view.onProjectChanged();
       view.mark(null);
+      scroll.forget();
     } else view.repaint();
     void loadLive();
     if (changed && ctx.visible) panelEvent('project');
@@ -141,20 +141,24 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       else if (msg?.type === 'sessions') void loadLive();
       else if (msg?.type === 'launch') void loadLaunch();
       else if (msg?.type === 'reveal' && msg.projectId === current.project?.id) {
+        // Просьба показать строку важнее прежнего положения прокрутки.
+        scroll.forget();
         view.reveal(msg.key);
         // Область могла быть скрыта вкладкой колонки, когда пришло сообщение: просьба окну и сообщение виду идут разными путями, и прокрутка скрытой строки ничего не делает.
         clearTimeout(revealTimer);
         revealTimer = setTimeout(() => {
           if (!disposed && msg.projectId === current.project?.id) view.reveal(msg.key);
-        }, REVEAL_AGAIN_MS);
+        }, SHOW_AGAIN_MS);
       }
     }),
     ctx.onVisibilityChange((visible) => {
-      if (visible) panelEvent('open');
+      if (!visible) return;
+      panelEvent('open');
+      scroll.restore();
     }),
   ];
   const timer = setInterval(() => {
-    if (ctx.visible) view.tick();
+    if (!document.hidden) view.tick();
   }, SNAPSHOT_TICK_MS);
   void loadLaunch();
   void loadProject().then(() => {
