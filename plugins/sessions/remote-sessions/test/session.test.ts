@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -200,7 +200,7 @@ describe('создание и запуск удалённой сессии на 
     await assert.rejects(r.call('remote-sessions.search', info.resumeId, 'text', { root: r.repos.work.dir, query: 'x', options }), /вне каталогов/);
   });
 
-  it('события: хуки claude на хосте доходят до watch опросом файла сессии; прошлое подхваченной живой сессии не повторяется', async () => {
+  it('события: хуки claude на хосте доходят до watch опросом файла сессии; из прошлого подхваченной живой сессии приходит только каталог', async () => {
     await using r = await rig({ repos: true });
     assert.ok(r.repos);
     const info = (await r.call('remote-sessions.create', 'p1', { host: 'dev1', repo: r.repos.work.dir, branch: 'ev' })) as Info;
@@ -213,10 +213,10 @@ describe('создание и запуск удалённой сессии на 
     const sub = await r.agent.watch('tab-ev', (e) => heard.push(e));
     try {
       await new Promise((resolve) => setTimeout(resolve, 2500));
-      assert.deepEqual(heard, [], 'события до подхвата уже показаны');
+      assert.deepEqual(heard, [{ type: 'cwd', cwd: realpathSync(info.cwd) }], 'события до подхвата уже показаны, восстановлен только каталог');
       appendFileSync(events, `${JSON.stringify({ hook_event_name: 'UserPromptSubmit' })}\n${JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Edit' })}\n`);
-      await until('prompt и activity', () => heard.length >= 2, 15_000);
-      assert.deepEqual(heard.slice(0, 2), [{ type: 'prompt' }, { type: 'activity', tool: 'Edit' }]);
+      await until('prompt и activity', () => heard.length >= 3, 15_000);
+      assert.deepEqual(heard.slice(1, 3), [{ type: 'prompt' }, { type: 'activity', tool: 'Edit' }]);
     } finally {
       await sub.dispose();
     }

@@ -1,7 +1,8 @@
 // Чем кончилась удалённая сессия: итог лимита и сбоя запуска, сон, выход claude без смотрящего терминала, поздняя уборка, вопрос человеку при подхвате.
 // Перенос test/remote-link.test.ts ai-cyborg (имена тестов прежние): настоящие `sessions`, `remote-sessions` и демон на подставном хосте.
 import assert from 'node:assert/strict';
-import { appendFileSync, rmSync } from 'node:fs';
+import { appendFileSync, realpathSync, rmSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { AgentEvent, PluginContext } from '@cyborg-harness/contracts';
 import type { InlinePlugin } from '@cyborg-harness/testing';
@@ -538,7 +539,9 @@ describe('подхват: вопрос человеку', () => {
       await watch.dispose();
       return events;
     };
-    assert.deepEqual(await seen(asking), [{ type: 'waiting', reason: 'Просит разрешение' }]);
-    assert.deepEqual(await seen(answered), [], 'устаревший asking не отзывается уведомлением');
+    // Каталог из прошлых событий восстанавливается у обеих, вопрос - только у той, где на него не ответили.
+    const clone = (sid: string): AgentEvent => ({ type: 'cwd', cwd: realpathSync(second.cyborg('work', sid, path.basename(first.repos?.work.dir ?? ''))) });
+    assert.deepEqual(await seen(asking), [clone(asking), { type: 'waiting', reason: 'Просит разрешение' }]);
+    assert.deepEqual(await seen(answered), [clone(answered)], 'устаревший asking не отзывается уведомлением');
   });
 });

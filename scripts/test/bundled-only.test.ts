@@ -30,13 +30,16 @@ const CLOSED: Readonly<Record<string, readonly string[]>> = {
   // В тексте команды перед запуском агента бывает секрет.
   'cyborg.prelaunch': ['command', 'ready'],
   // Всё, кроме `facts`: файлы и следы сессий агента и история из каталога настроек, которых у вызывающего в правах нет.
-  'cyborg.agent': ['acceptsInput', 'deleteHistory', 'ended', 'history', 'historyUnreachable', 'launch', 'onInput', 'watch'],
+  'cyborg.agent': ['acceptsInput', 'deleteHistory', 'ended', 'history', 'launch', 'onInput', 'watch'],
   'cyborg.project-settings': ['save'],
   // Уведомление от имени приложения с переходом в сессию.
   'session-notifications.outcome': ['dismiss', 'show'],
   // Действия на SSH-хостах и чтение с них.
   'cyborg.remote-sessions': ['close', 'createTask', 'fs', 'hosts', 'links', 'outcome', 'prepare', 'report', 'search', 'sleep'],
 };
+
+/** Сверх общего для контракта: член есть только у этого поставщика. Пометку на отсутствующий член ядро пишет в журнал как пустую, поэтому остальным она не нужна. */
+const OWN: Readonly<Record<string, readonly string[]>> = { 'remote-sessions cyborg.agent': ['historyUnreachable'] };
 
 /** Поставщики вне перечня: `agent-shell` не хранит ни файлов, ни истории. */
 const OUTSIDE: ReadonlySet<string> = new Set(['agent-shell cyborg.agent']);
@@ -58,7 +61,11 @@ const provided = dirs(root)
 
 describe('bundledOnly: перечень в манифестах', () => {
   it('каждый поставщик закрывает ровно члены из перечня, лишних пометок нет', () => {
-    for (const p of provided.filter((entry) => !OUTSIDE.has(`${entry.id} ${entry.contract}`))) assert.deepEqual([...(p.bundledOnly ?? [])].toSorted(), CLOSED[p.contract] ?? [], `${p.id}: ${p.contract}`);
+    for (const p of provided.filter((entry) => !OUTSIDE.has(`${entry.id} ${entry.contract}`))) {
+      const expected = [...(CLOSED[p.contract] ?? []), ...(OWN[`${p.id} ${p.contract}`] ?? [])];
+      assert.deepEqual([...(p.bundledOnly ?? [])].toSorted(), expected.toSorted(), `${p.id}: ${p.contract}`);
+    }
+    for (const key of Object.keys(OWN)) assert.ok(provided.some((p) => `${p.id} ${p.contract}` === key), `нет поставщика ${key}`);
     for (const contract of Object.keys(CLOSED)) assert.ok(provided.some((p) => p.contract === contract), `у ${contract} нет поставщика`);
   });
 });

@@ -22,7 +22,8 @@ describe('хост: проверка, установка демона, запр�
     const installs = calls.filter((c) => c.endsWith('-- dev1 sh -s'));
     assert.equal(installs.length, 2, 'проверка и установка');
     await r.call('remote-sessions.disk', ...DISK);
-    assert.equal(r.sshLog().filter((c) => c.endsWith('-- dev1 sh -s')).length, 2, 'свежая проверка хоста не повторяется');
+    // Канал после разовой операции закрыт: следующая проверяет хост заново (как closeIfIdle в ai-cyborg), но не ставит демон.
+    assert.equal(r.sshLog().filter((c) => c.endsWith('-- dev1 sh -s')).length, 3, 'одна проверка хоста, без установки');
     // Все вызовы - закреплённые аргументы, алиас после «--».
     for (const c of calls) assert.match(c, /^-T -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -- dev1 /);
     assert.equal(readFileSync(r.cyborg('agentd', v, 'agentd.js'), 'utf8').trimEnd(), (await bundle()).files[0]?.source);
