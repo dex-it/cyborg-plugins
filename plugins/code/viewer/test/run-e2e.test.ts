@@ -10,7 +10,7 @@ import { describe, it } from 'node:test';
 import type { PluginContext, Remote } from '@cyborg-harness/contracts';
 import type { ShownDialog } from '@cyborg-harness/core';
 import type { Terminal as TerminalContract } from '@cyborg-plugins/contracts';
-import { mounted, repo, rig, until, type Mounted, type Rig } from './kit.ts';
+import { mounted, neighbor, repo, rig, until, type Mounted, type Rig } from './kit.ts';
 import { until as untilDom } from './dom.ts';
 import type { RunReply } from '../run-file.ts';
 
@@ -441,5 +441,135 @@ describe('cyborg.terminal на ядре', { skip: !supported }, () => {
     await t.setProject([r.dir]);
     await assert.rejects(Promise.resolve(terminalOf(t.blind.ctx()).run({ argv: ['true'], cwd: r.dir })));
     assert.equal(term.launched(), false);
+  });
+});
+
+describe('согласие один раз для плагинов поставки (HA-1813, HA-2215)', { skip: !supported }, () => {
+  const terminalOf = (ctx: PluginContext): Remote<TerminalContract> => ctx.contracts.get('cyborg.terminal', 1) ?? assert.fail('нет поставщика cyborg.terminal');
+  const FILE_TITLE = 'Запустить файл в терминале?';
+  const COMMAND_TITLE = 'Запустить команду в терминале?';
+
+  it('runFileTrusted: вопрос один на содержимое и команду, общий с кнопкой; байт изменён, бит выставлен или снят - вопрос снова; отказ не запоминается', { skip: process.getuid?.() === 0 }, async () => {
+    using r = repo();
+    using term = terminal();
+    const friend = neighbor('friend', { read: true });
+    await using t = await rig({ os: { env: term.env() }, extra: [friend.plugin], bundled: ['friend'] });
+    await t.setProject([r.dir]);
+    const file = r.write('a.sh', 'echo one\n');
+    const contract = terminalOf(friend.ctx());
+    const launched = async (): Promise<boolean> => {
+      if (!term.done()) return false;
+      rmSync(path.join(term.dir, 'term.done'));
+      return true;
+    };
+    const asked = async (button: 'run' | 'cancel'): Promise<string> => {
+      const pending = Promise.resolve(contract.runFileTrusted?.(file) ?? assert.fail('нет runFileTrusted'));
+      const dialog = await dialogOf(t, FILE_TITLE);
+      t.kernel.answerDialog(dialog.id, button);
+      await pending;
+      return askOf(dialog).message;
+    };
+    const silent = async (): Promise<void> => {
+      await contract.runFileTrusted?.(file);
+      assert.equal(t.kernel.window.dialog, undefined);
+      await until('запуск без вопроса', launched);
+    };
+
+    await asked('cancel');
+    assert.equal(term.launched(), false);
+    await asked('run');
+    await until('запуск после согласия', launched);
+    await silent();
+    // То же хранилище, что у кнопки просмотра.
+    assert.deepEqual(await runFile(t, file), { ok: true });
+    assert.equal(t.kernel.window.dialog, undefined);
+    await until('запуск кнопкой', launched);
+
+    writeFileSync(file, 'echo One\n');
+    assert.match(await asked('run'), /Файл изменён с прошлого одобрения/);
+    await until('запуск изменённого', launched);
+    await silent();
+    chmodSync(file, 0o755);
+    assert.match(await asked('run'), /Файл изменён с прошлого одобрения/);
+    await until('запуск с битом', launched);
+    await silent();
+    chmodSync(file, 0o644);
+    assert.match(await asked('run'), /Команда: bash /);
+    await until('запуск без бита', launched);
+    t.clean();
+  });
+
+  it('runTrusted плагина поставки открывает команду без вопроса поставщика', async () => {
+    using r = repo();
+    using term = terminal();
+    const friend = neighbor('friend', { read: true });
+    await using t = await rig({ os: { env: term.env() }, extra: [friend.plugin], bundled: ['friend'] });
+    await t.setProject([r.dir]);
+    const contract = terminalOf(friend.ctx());
+    assert.deepEqual(await contract.runTrusted?.({ argv: ['/bin/sh', '-c', 'echo trusted-run'], cwd: r.dir }), { ok: true });
+    assert.equal(t.kernel.window.dialog, undefined);
+    await until('терминал отработал', () => term.done());
+    assert.match(term.out(), /trusted-run/);
+    t.clean();
+  });
+
+  it('стороннему члены без вопроса закрыты ядром, а run и runFile спрашивают каждый раз - и одобренный плагином поставки файл тоже', async () => {
+    using r = repo();
+    using term = terminal();
+    const friend = neighbor('friend', { read: true });
+    await using t = await rig({ os: { env: term.env() }, extra: [friend.plugin], bundled: ['friend'] });
+    await t.setProject([r.dir]);
+    const file = r.write('a.sh', 'echo one\n');
+    const approved = Promise.resolve(terminalOf(friend.ctx()).runFileTrusted?.(file) ?? assert.fail('нет runFileTrusted'));
+    t.kernel.answerDialog((await dialogOf(t, FILE_TITLE)).id, 'run');
+    await approved;
+    await until('одобренный запущен', () => term.done());
+    rmSync(path.join(term.dir, 'term.args'));
+
+    const stranger = terminalOf(t.reader.ctx());
+    const command = { argv: ['true'], cwd: r.dir };
+    await assert.rejects(Promise.resolve(stranger.runFileTrusted?.(file)), /только плагинам поставки/);
+    await assert.rejects(Promise.resolve(stranger.runTrusted?.(command)), /только плагинам поставки/);
+    const bare = stranger as unknown as { run(...args: unknown[]): Promise<unknown>; runFile(...args: unknown[]): Promise<void> };
+    for (let round = 0; round < 2; round++) {
+      // Лишний аргумент вопроса не снимает.
+      const byFile = bare.runFile(file, false);
+      t.kernel.answerDialog((await dialogOf(t, COMMAND_TITLE)).id, 'cancel');
+      await byFile;
+      const byCommand = bare.run(command, false);
+      t.kernel.answerDialog((await dialogOf(t, COMMAND_TITLE)).id, 'cancel');
+      assert.deepEqual(await byCommand, { error: 'Команда не запущена: запуск не подтверждён' });
+    }
+    assert.equal(term.launched(), false);
+  });
+});
+
+describe('окно терминала Linux на ядре переживает плагин и приложение (FR-18006)', { skip: process.platform !== 'linux' }, () => {
+  it('эмулятор не завершается выгрузкой плагинов и остановкой ядра', async () => {
+    using r = repo();
+    using term = terminal();
+    const pidFile = path.join(term.dir, 'pid');
+    writeFileSync(path.join(term.dir, 'x-terminal-emulator'), `#!/bin/sh\necho $$ > '${pidFile}'\nexec sleep 60\n`);
+    let emulator = 0;
+    try {
+      {
+        await using t = await rig({ os: { env: term.env() } });
+        await t.setProject([r.dir]);
+        const pending = runFile(t, r.write('a.sh', 'echo hi\n'));
+        t.kernel.answerDialog((await dialogOf(t, 'Запустить файл в терминале?')).id, 'run');
+        assert.deepEqual(await pending, { ok: true });
+        await until('эмулятор запущен', () => existsSync(pidFile) && readFileSync(pidFile, 'utf8').endsWith('\n'));
+        emulator = Number(readFileSync(pidFile, 'utf8'));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      // Сигнал 0 проходит и зомби: живой процесс отличает состояние из /proc.
+      assert.match(readFileSync(`/proc/${String(emulator)}/status`, 'utf8'), /^State:\s+[RS]/m);
+    } finally {
+      try {
+        if (emulator > 0) process.kill(emulator, 'SIGKILL');
+      } catch {
+        // Уже завершён: об этом сказала проверка выше.
+      }
+    }
   });
 });

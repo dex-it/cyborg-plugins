@@ -162,7 +162,8 @@ export function createActionsHost(ctx: PluginContext, deps: ActionsHostDeps): Ac
       async run(argv, cwd) {
         const window = terminal();
         if (window === undefined) return { error: 'окно терминала недоступно: нет плагина viewer' };
-        const reply = await window.run({ argv, cwd });
+        // Сюда доходит только одобренный человеком текст (`action-run.ts`): второй вопрос поставщика не нужен. У поставщика 1.0 члена нет - спросит он сам.
+        const reply = await (window.runTrusted ? window.runTrusted({ argv, cwd }) : window.run({ argv, cwd }));
         return 'error' in reply ? { error: reply.error } : {};
       },
     },

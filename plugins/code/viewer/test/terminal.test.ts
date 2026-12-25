@@ -246,6 +246,31 @@ describe('cyborg.terminal: подтверждение человека пере�
   });
 });
 
+describe('cyborg.terminal: runTrusted - согласие уже взял плагин поставки (HA-2215)', () => {
+  for (const platform of ['linux', 'darwin'] as const) {
+    it(`${platform}: без вопроса, запускается переданное в физическом каталоге; run после этого спрашивает`, async () => {
+      const root = mkdir('repo');
+      const link = path.join(base, 'link');
+      fs.symlinkSync(root, link);
+      const host = hostFor(platform);
+      const terminal = createTerminal(host);
+      assert.deepEqual(await terminal.runTrusted?.({ argv: ['echo', 'hi'], cwd: link }), { ok: true });
+      assert.equal(host.commands.length, 0);
+      assert.equal(last(host).cwd, root);
+      await terminal.run({ argv: ['echo', 'hi'], cwd: root });
+      assert.equal(host.commands.length, 1);
+    });
+  }
+
+  it('проверки те же, что у run: негодная команда, нет каталога, нет эмулятора - отказ без запуска', async () => {
+    const host = hostFor('linux');
+    const terminal = createTerminal(host);
+    for (const bad of [undefined, { argv: [], cwd: base }, { argv: ['ls'], cwd: 'rel' }, { argv: ['ls'], cwd: path.join(base, 'gone') }]) assert.ok('error' in ((await terminal.runTrusted?.(bad as never)) ?? {}), JSON.stringify(bad));
+    assert.deepEqual(await createTerminal(hostFor('linux', { terminal: null })).runTrusted?.({ argv: ['true'], cwd: base }), { error: noTerminalMessage() });
+    assert.deepEqual(host.launches, []);
+  });
+});
+
 describe('«Запустить»: управляемое окружение терминала', () => {
   const overlay = { set: { ENVT_SECRET: "tok'en $1" }, unset: ['ENVT_GONE'] };
   const script = (): string => {

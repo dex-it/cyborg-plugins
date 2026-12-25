@@ -123,6 +123,24 @@ describe('действия дерева в главной части', () => {
     assert.deepEqual(pasted, [['s1', '!make', { submit: false }]]);
   });
 
+  it('«Запустить в терминале» идёт запуском с запоминаемым согласием (runFileTrusted); у поставщика 1.0 без него - runFile', async () => {
+    for (const trusted of [true, false]) {
+      using r = repo();
+      files(r.dir, { 'a.sh': 'echo a' });
+      const calls: [string, string][] = [];
+      const terminal = plugin('fake-terminal', 'cyborg.terminal', trusted ? '1.1' : '1.0', {
+        runnable: async () => true,
+        runFile: async (file: string) => void calls.push(['runFile', file]),
+        ...(trusted && { runFileTrusted: async (file: string) => void calls.push(['runFileTrusted', file]) }),
+      });
+      await using t = await rig({ extra: [terminal] });
+      await t.setProject([r.dir]);
+      await t.view();
+      await t.run('files.run-file', path.join(r.dir, 'a.sh'));
+      assert.deepEqual(calls, [[trusted ? 'runFileTrusted' : 'runFile', path.join(r.dir, 'a.sh')]]);
+    }
+  });
+
   it('строка и пути вне корней дерева отклоняются', async () => {
     using r = repo();
     files(r.dir, { 'a.txt': 'a' });

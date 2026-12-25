@@ -3,7 +3,8 @@ import { ownTerminal, writeEnvFile, type RunHost } from './run-file.ts';
 import { envNames, macFileLaunch, macLaunchText, NO_OVERLAY, noTerminalMessage, shellRefusal, terminalLaunch, type EnvOverlay, type TerminalLaunch } from './run-text.ts';
 
 // `cyborg.terminal`: команда действия в окне системного терминала (FR-22012). Основа - `src/main/action-terminal.ts` ai-cyborg.
-// Перед каждым запуском поставщик сам спрашивает человека: контракт доступен любому плагину, а ядро вызывающего не называет. Нет окна или отказ - запуска нет.
+// Перед каждым запуском `run` поставщик сам спрашивает человека: контракт доступен любому плагину, а ядро вызывающего не называет. Нет окна или отказ - запуска нет.
+// `runTrusted` - без вопроса: ядро отдаёт его только плагинам поставки (`bundledOnly`), а согласие на точный текст команды берёт сам вызывающий.
 // То, что помешает запуску, потребитель узнаёт через `unavailable` до своих вопросов.
 
 const MAX_ARGS = 256;
@@ -22,7 +23,7 @@ function checked(command: unknown): { argv: string[]; cwd: string } | { error: s
   return { argv: [...argv], cwd };
 }
 
-export function createTerminal(host: TerminalHost): Pick<Terminal, 'unavailable' | 'run'> {
+export function createTerminal(host: TerminalHost): Pick<Terminal, 'unavailable' | 'run' | 'runTrusted'> {
   const snapshot = async (): Promise<EnvOverlay> => {
     const live = (await host.overlay?.()) ?? NO_OVERLAY;
     return { set: { ...live.set }, unset: [...live.unset] };
@@ -41,7 +42,7 @@ export function createTerminal(host: TerminalHost): Pick<Terminal, 'unavailable'
     return { shell, terminal, overlay };
   }
 
-  async function run(command: unknown): Promise<TerminalReply> {
+  async function open(command: unknown, ask: boolean): Promise<TerminalReply> {
     const spec = checked(command);
     if ('error' in spec) return spec;
     const ready = await probe();
@@ -50,14 +51,16 @@ export function createTerminal(host: TerminalHost): Pick<Terminal, 'unavailable'
       // Показывается и запускается физический каталог: ссылка, переставленная во время вопроса, ничего не меняет.
       const cwd = await host.realpath(spec.cwd);
       if ((await host.stat(cwd)).kind !== 'dir') return { error: `Каталог недоступен: ${spec.cwd}` };
-      let approved: boolean;
-      try {
-        approved = await host.confirmCommand({ argv: [...spec.argv], cwd, ...envNames(ready.overlay) });
-      } catch (error) {
-        return { error: `Команда не запущена: ${messageOf(error)}` };
+      if (ask) {
+        let approved: boolean;
+        try {
+          approved = await host.confirmCommand({ argv: [...spec.argv], cwd, ...envNames(ready.overlay) });
+        } catch (error) {
+          return { error: `Команда не запущена: ${messageOf(error)}` };
+        }
+        if (approved !== true) return { error: 'Команда не запущена: запуск не подтверждён' };
+        if ((await host.realpath(cwd)) !== cwd) return { error: 'Каталог изменился, пока вы решали: запуск отменён' };
       }
-      if (approved !== true) return { error: 'Команда не запущена: запуск не подтверждён' };
-      if ((await host.realpath(cwd)) !== cwd) return { error: 'Каталог изменился, пока вы решали: запуск отменён' };
       const envFile = await writeEnvFile(host, ready.overlay);
       let launchFile: Awaited<ReturnType<TerminalHost['writeTemp']>> | undefined;
       let result: { error?: string };
@@ -89,6 +92,8 @@ export function createTerminal(host: TerminalHost): Pick<Terminal, 'unavailable'
       const ready = await probe();
       return 'error' in ready ? ready.error : null;
     },
-    run,
+    // Второй аргумент вызывающего сюда не доходит: вопрос им не снять.
+    run: (command) => open(command, true),
+    runTrusted: (command) => open(command, false),
   };
 }
