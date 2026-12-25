@@ -17,6 +17,8 @@ interface Pane {
   readonly doc: string;
   path: string;
   readonly body: HTMLElement;
+  /** Файл на хосте удалённой сессии: только чтение. */
+  readonly remote: boolean;
   code: CodeView | undefined;
   /** Вкладка Markdown (без `MarkdownKit` у вида или у не-Markdown - нет). */
   md: MarkdownPane | undefined;
@@ -96,6 +98,7 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
     const current = active === undefined ? undefined : panes.get(active);
     where.textContent = current?.path ?? '';
     where.title = current?.path ?? '';
+    system.hidden = current?.remote === true;
     mdSlot.replaceChildren(...(current?.md ? [current.md.actions] : []));
     for (const p of list) p.body.hidden = p.doc !== active;
   }
@@ -210,7 +213,9 @@ export function mountViewer(root: HTMLElement, ctx: UiContext, make: CodeFactory
       let pane = panes.get(tab.doc);
       if (!pane) {
         const body = el('div', { className: 'pane' });
-        pane = { doc: tab.doc, path: tab.path, body, code: undefined, md: markdownPane(tab.path, body), ticket: 0, loading: Promise.resolve(), line: undefined };
+        const remote = tab.remote === true;
+        // Markdown удалённой вкладки - обычный просмотр текста, как в ai-cyborg: у документа есть «Править», а клон на хосте только для чтения.
+        pane = { doc: tab.doc, path: tab.path, body, remote, code: undefined, md: remote ? undefined : markdownPane(tab.path, body), ticket: 0, loading: Promise.resolve(), line: undefined };
         panes.set(tab.doc, pane);
         bodies.append(body);
       }

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PluginContext } from '@cyborg-harness/contracts';
 import type { InlinePlugin } from '@cyborg-harness/testing';
-import { rig } from './kit.ts';
+import { mounted, rig, until } from './kit.ts';
 
 const ROOT = '/srv/clones/app';
 const FILE = `${ROOT}/src/a.ts`;
@@ -108,5 +108,20 @@ describe('FR-17006: просмотр файлов клонов удалённо�
     });
     await assert.rejects(t.run('viewer.image', FILE, 'i1'), /только для чтения/);
     assert.deepEqual(f.calls, [], 'на хост ходили только за чтением, ни одной записи');
+  });
+
+  it('HA-1613: Markdown клона - текст без рендера, без «Править» и «Открыть в системе»; переход к строке не открывает редактор', async () => {
+    const f = fakes();
+    await using t = await rig({ extra: f.plugins, noGit: true });
+    await mounted(t, async (m) => {
+      await t.blind.ctx().commands.run('viewer.open-remote', { path: `${ROOT}/README.md`, resumeId: 'r1', line: 2 });
+      await until('вкладка открыта', () => m.tabs.tabs.length === 1);
+      await until('текст показан', () => m.code.made[0]?.reveals[0] === 2);
+      assert.deepEqual(m.md.rendered, []);
+      assert.equal(m.md.text.made.length, 0);
+      assert.equal(m.code.made.length, 1);
+      assert.deepEqual(m.root.findAll((e) => e.id === 'md-edit'), []);
+      assert.equal(m.root.find('open-system').hidden, true);
+    });
   });
 });

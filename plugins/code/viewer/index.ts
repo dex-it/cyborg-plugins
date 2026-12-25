@@ -50,22 +50,22 @@ const plugin: PluginModule = {
     const tell = (message: ViewMessage): void => void channel.post(message).catch(() => undefined);
     const git = (): Remote<GitV11> | undefined => ctx.contracts.get('cyborg.git', 1) as Remote<GitV11> | undefined;
 
-    async function files(): Promise<{ doc: string; path: string }[]> {
-      const out: { doc: string; path: string }[] = [];
+    async function files(): Promise<{ doc: string; path: string; remote: boolean }[]> {
+      const out: { doc: string; path: string; remote: boolean }[] = [];
       for (const d of await ctx.documents.list()) {
         const path = isRecord(d.data) && typeof d.data.path === 'string' ? d.data.path : undefined;
-        if (d.type === FILE && path !== undefined) out.push({ doc: d.id, path });
+        if (d.type === FILE && path !== undefined) out.push({ doc: d.id, path, remote: isRecord(d.data) && d.data.remote === true });
       }
       return out;
     }
 
     // Открытие файла: тот же файл уже открыт - вкладка выбирается, а не дублируется. Права на путь у вызывающего проверяет ядро (`guard`).
-    async function openDoc(path: string, line: number | undefined): Promise<{ doc: string }> {
+    async function openDoc(path: string, line: number | undefined, far = false): Promise<{ doc: string }> {
       const doc =
         (await files()).find((f) => f.path === path)?.doc ??
         (await ctx.documents.open(FILE, {
           title: baseName(path),
-          data: { path },
+          data: { path, ...(far && { remote: true }) },
         }));
       if (line !== undefined) lines.set(doc, line);
       await ctx.documents.reveal(doc).catch(() => undefined);
@@ -89,14 +89,14 @@ const plugin: PluginModule = {
         const spec = isRecord(request) ? request : {};
         const path = cleanPath(spec.path, 'viewer.open-remote');
         if (typeof spec.resumeId !== 'string' || !(await remote.owns(spec.resumeId, path))) throw new Error('viewer.open-remote: путь не лежит в клонах этой удалённой сессии');
-        return openDoc(path, lineOf(spec.line));
+        return openDoc(path, lineOf(spec.line), true);
       }),
     );
     ctx.commands.register('viewer.tabs', async (): Promise<TabInfo[]> => {
       const list = await files();
-      const tabs = list.map(({ doc, path }): TabInfo => {
+      const tabs = list.map(({ doc, path, remote: far }): TabInfo => {
         const line = lines.get(doc);
-        return { doc, path, title: baseName(path), ...(line !== undefined && { line }) };
+        return { doc, path, title: baseName(path), ...(line !== undefined && { line }), ...(far && { remote: true }) };
       });
       lines.clear();
       return tabs;

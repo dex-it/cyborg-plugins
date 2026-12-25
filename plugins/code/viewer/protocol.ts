@@ -15,6 +15,8 @@ export interface TabInfo {
   readonly path: string;
   readonly title: string;
   readonly line?: number;
+  /** Файл клона на хосте удалённой сессии (открыт `viewer.open-remote`): только просмотр текста, без правки Markdown и «Открыть в системе» (FR-17006). */
+  readonly remote?: true;
 }
 
 /** Ответ `viewer.image`: число кусков, которые уйдут сообщениями `image`, либо причина, по которой картинки нет. */
