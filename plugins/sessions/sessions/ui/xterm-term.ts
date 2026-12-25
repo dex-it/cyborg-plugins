@@ -69,13 +69,14 @@ export const xtermFactory: TermFactory = (hooks, init) => {
       term.open(host);
       if (paste) bindRemotePaste(host, paste, () => term.modes.mouseTrackingMode !== 'none', () => hooks.pasteFromClipboard(), gone.signal);
     },
-    write: (data) => term.write(data),
+    write: (data, done) => term.write(data, done),
     paste: (text) => term.paste(text),
     reset: () => term.reset(),
     focus: () => term.focus(),
     selection: () => term.getSelection(),
     tracksMouse: () => term.modes.mouseTrackingMode !== 'none',
     fit: () => fit.fit(),
+    resize: (cols, rows) => term.resize(cols, rows),
     setFontSize: (size) => void (term.options.fontSize = size),
     setTheme: (tokens) => void (term.options.theme = palette(tokens)),
     size: () => ({ cols: term.cols, rows: term.rows }),

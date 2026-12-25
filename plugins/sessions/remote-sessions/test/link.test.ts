@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Links } from '../agent.ts';
 import { Host, RECONNECT_MS, type HostDeps } from '../host.ts';
-import { RemoteService, type ServiceDeps } from '../service.ts';
+import { CLOSE_WAIT_MS, RemoteService, type ServiceDeps } from '../service.ts';
 import type { Ssh } from '../ssh.ts';
 import { bundle, until } from './kit.ts';
 import { fakeSsh, fakeTimers } from './link-kit.ts';
@@ -211,6 +211,54 @@ describe('Links: канал хоста и вкладки (link: offline)', () =>
   });
 });
 
+describe('канал без вкладок и сессий закрывается после разовой операции', () => {
+  const scope = { repos: ['/r/a'], hosts: ['dev1'] };
+  const empty = async (wanted = false) => {
+    const w = await world({ reply: (m) => (m.type === 'list' ? { type: 'list', sessions: [] } : m.type === 'purge' ? { type: 'purge', results: [] } : undefined) }, { wanted: () => wanted });
+    const service = new RemoteService({ host: () => w.host, aliases: () => ['dev1'], project: async () => scope, originUrl: async () => null, hostOf: () => undefined, remember: () => undefined } as unknown as ServiceDeps);
+    return { w, service };
+  };
+
+  it('discover без своих сессий на хосте закрывает канал: демону ничто не мешает выйти по простою', async () => {
+    const { w, service } = await empty();
+    assert.deepEqual((await service.discover('p1')).sessions, []);
+    assert.equal(w.host.state, 'offline');
+    assert.equal(w.fake.channels[0]?.closed, true);
+  });
+
+  it('discover, подхвативший сессию, канал оставляет: он понадобится её вкладке', async () => {
+    const w = await world({ reply: (m) => (m.type === 'list' ? { type: 'list', sessions: [{ sid: '11111111-1111-1111-1111-111111111111', dirs: ['/r/a'], cwd: '/h/a' }] } : undefined) }, { wanted: () => false });
+    const service = new RemoteService({ host: () => w.host, project: async () => scope, remember: () => undefined } as unknown as ServiceDeps);
+    assert.equal((await service.discover('p1')).sessions.length, 1);
+    assert.equal(w.host.state, 'online');
+    w.host.close();
+  });
+
+  it('«История» и уборка тоже не держат канал; канал с вкладками на хосте остаётся', async () => {
+    const { w, service } = await empty();
+    await service.historyOf(scope);
+    assert.equal(w.host.state, 'offline', 'history');
+    await service.purge('p1', 'dev1', [], false);
+    assert.equal(w.host.state, 'offline', 'purge');
+    const held = await empty(true);
+    await held.service.discover('p1');
+    await held.service.historyOf(scope);
+    assert.equal(held.w.host.state, 'online');
+    held.w.host.close();
+  });
+
+  it('канал не закрывается под идущей операцией: просьба закрыть ждёт её конца', async () => {
+    const { w } = await empty();
+    await w.host.use(async () => {
+      await w.host.ensure();
+      w.host.closeIfIdle();
+      assert.equal(w.host.state, 'online', 'между запросами операции канал держится');
+      await w.host.request({ type: 'list' });
+    });
+    assert.equal(w.host.state, 'offline');
+  });
+});
+
 describe('«История» и связь с хостом', () => {
   it('«История»: живой канал, не ответивший на list, вкладки хоста «нет связи» не помечает', async () => {
     const links = new Links();
@@ -223,5 +271,70 @@ describe('«История» и связь с хостом', () => {
     w.clock.fire(15_000);
     assert.deepEqual((await got).unreachable.map((u) => u.host), ['dev1']);
     assert.deepEqual(links.list(), []);
+  });
+});
+
+describe('close не теряется из-за отложенного закрытия канала', () => {
+  const A = 'aaaaaaaa-1111-1111-1111-111111111111';
+  const B = 'bbbbbbbb-2222-2222-2222-222222222222';
+  const scope = { repos: ['/r/a'], hosts: ['dev1'] };
+  /** Демон, у которого уборка A идёт, пока тест не ответит за него; остальное отвечает сразу. */
+  async function closing(deps: Partial<HostDeps> = {}) {
+    const slow: Record<string, unknown>[] = [];
+    const w = await world(
+      {
+        reply: (m) => {
+          if (m.type === 'close' && m.sid === A) return void slow.push(m);
+          if (m.type === 'close') return { type: 'closed', removed: [], kept: [] };
+          if (m.type === 'list') return { type: 'list', sessions: [] };
+          if (m.type === 'attach') return { type: 'attached' };
+          return undefined;
+        },
+      },
+      { wanted: () => false, ...deps },
+    );
+    const service = new RemoteService({ host: () => w.host, hostOf: () => 'dev1', aliases: () => ['dev1'], project: async () => scope, remember: () => undefined, timers: w.clock.timers } as unknown as ServiceDeps);
+    const closes = () => w.fake.channels.flatMap((c) => c.seen).filter((m) => m.type === 'close').map((m) => m.sid);
+    const answer = () => w.fake.channels[0]?.push({ type: 'closed', rid: slow[0]?.rid, removed: [], kept: [] });
+    return { w, service, closes, answer };
+  }
+
+  it('«История» во время долгой уборки: следующий close доходит до демона; без вкладок канал после уборок закрывается', async () => {
+    const { w, service, closes, answer } = await closing();
+    const first = service.close(A, false);
+    await until('уборка A идёт', () => closes().length === 1);
+    await service.historyOf(scope);
+    assert.equal(w.host.state, 'online', 'идущая уборка держит канал');
+    answer();
+    await first;
+    assert.equal(w.host.state, 'offline', 'после уборки канал без вкладок не нужен');
+    await service.close(B, false);
+    assert.deepEqual(closes(), [A, B]);
+    assert.equal(w.host.state, 'offline');
+  });
+
+  it('просьба закрыть канал, отложенная из-за чужого запроса, не срабатывает между проверкой связи и close', async () => {
+    const { w, service, closes } = await closing();
+    await w.host.ensure();
+    const other = w.host.request({ type: 'list' });
+    w.host.closeIfIdle();
+    await other;
+    assert.equal(w.host.state, 'online');
+    await service.close(B, false);
+    assert.deepEqual(closes(), [B]);
+  });
+
+  it('поздний ответ уборки: канал держится до него, затем закрывается', async () => {
+    const { w, service, closes, answer } = await closing();
+    const first = service.close(A, false);
+    const refused = assert.rejects(first, /не ответил за/);
+    await until('уборка A идёт', () => closes().length === 1);
+    w.clock.fire(CLOSE_WAIT_MS);
+    await refused;
+    w.host.closeIfIdle();
+    assert.equal(w.host.state, 'online', 'ответ демона ещё не пришёл');
+    answer();
+    await until('канал закрыт', () => w.host.state === 'offline');
+    assert.ok(w.fake.channels[0]?.seen.some((m) => m.type === 'attach' && m.sid === A), 'запись сессии снята до закрытия канала');
   });
 });

@@ -52,8 +52,9 @@ export class Term implements TermFacade {
     this.hooks = hooks;
   }
   open(): void {}
-  write(data: string): void {
+  write(data: string, done?: () => void): void {
     this.writes.push(data);
+    if (done) queueMicrotask(done);
   }
   paste(text: string): void {
     this.hooks.input(text);
@@ -68,6 +69,7 @@ export class Term implements TermFacade {
     return '';
   }
   fit(): void {}
+  resize(): void {}
   setFontSize(): void {}
   setTheme(): void {}
   size(): { cols: number; rows: number } {

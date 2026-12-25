@@ -172,6 +172,12 @@
   color: var(--cy-muted);
 }
 
+#unreachable {
+  margin: 6px 10px;
+  color: var(--cy-muted);
+  white-space: pre-line;
+}
+
 #history {
   display: flex;
   flex-direction: column;

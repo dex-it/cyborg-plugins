@@ -21,7 +21,8 @@ export interface TermHooks {
 export interface TermFacade {
   /** Ставит терминал в узел; до этого вывод копится в самом терминале. */
   open(host: HTMLElement): void;
-  write(data: string): void;
+  /** `done` - когда этот вывод разобран: xterm разбирает его не в самом вызове. */
+  write(data: string, done?: () => void): void;
   /** Вставка текста как с клавиатуры (bracketed paste, если программа его включила). */
   paste(text: string): void;
   /** Сбросить экран и историю. */
@@ -34,6 +35,8 @@ export interface TermFacade {
   /** Подогнать число столбцов и строк под узел. */
   fit(): void;
   setFontSize(size: number): void;
+  /** Задать число столбцов и строк, не меряя узел: вывод, уже накопленный для этого размера, ложится верно. */
+  resize(cols: number, rows: number): void;
   setTheme(tokens: ThemeTokens): void;
   size(): { readonly cols: number; readonly rows: number };
   dispose(): void;

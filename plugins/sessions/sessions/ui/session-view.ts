@@ -75,6 +75,8 @@ interface Pane {
   /** Сессия, к чьему терминалу вид подключён. */
   attached: string | null;
   attaching: boolean;
+  /** Накопленный вывод в размере pty хоста ещё разбирается: подгонка под окно ждёт. */
+  replaying: boolean;
   modes: DecModes;
   modesTimer: ReturnType<typeof setTimeout> | undefined;
   subscriptions: Disposable[];
@@ -126,6 +128,9 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     setTimer: (fn, ms) => void setTimeout(fn, ms),
   });
 
+  /** Подгонка под узел, кроме вкладки, чей накопленный вывод ещё разбирается: иначе он лёг бы уже в новой ширине. */
+  const fit = (pane: Pane | undefined): void => void (pane && !pane.replaying && pane.term?.fit());
+
   // ---------- полоса кнопок ----------
   const bars = commandBars(
     run,
@@ -142,7 +147,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
           exited: () => pane.info.state === 'exited' || !pane.uiTerm,
           write: (data) => pane.uiTerm?.write(data) ?? Promise.reject(new Error('терминал сессии не открыт')),
         },
-        fit: () => pane.term?.fit(),
+        fit: () => fit(pane),
         focus: () => pane.term?.focus(),
       };
     },
@@ -168,7 +173,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     // FR-10009: вкладка выбранной сессии прокручивается в видимую часть полосы минимальным сдвигом.
     pane?.tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     if (pane?.term) {
-      pane.term.fit();
+      fit(pane);
       pane.term.focus();
     }
     bars.refresh();
@@ -216,7 +221,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     body.append(host, notice);
     body.style.setProperty('--session', sessionColor(info.doc));
     stage.append(body);
-    const pane: Pane = { doc: info.doc, info, tab, label, back, restart, body, host, notice, term: undefined, uiTerm: undefined, attached: null, attaching: false, modes: new DecModes(), modesTimer: undefined, subscriptions: [], exitCode: undefined, tap: new ShiftTap(), appSelection: new AppSelection(), side: undefined };
+    const pane: Pane = { doc: info.doc, info, tab, label, back, restart, body, host, notice, term: undefined, uiTerm: undefined, attached: null, attaching: false, replaying: false, modes: new DecModes(), modesTimer: undefined, subscriptions: [], exitCode: undefined, tap: new ShiftTap(), appSelection: new AppSelection(), side: undefined };
     bindSideQuestion(pane);
     tab.addEventListener('click', () => select(pane.doc));
     back.addEventListener('click', (event) => {
@@ -404,7 +409,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     if (sessionId === null || pane.attaching || pane.attached === sessionId) return;
     pane.attaching = true;
     try {
-      const opened = (await run('sessions.reopen', pane.doc)) as { sessionId: string; ticket: string };
+      const opened = (await run('sessions.reopen', pane.doc)) as { sessionId: string; ticket: string; size?: { cols: number; rows: number } };
       const uiTerm = await ctx.terminal.open(opened.ticket);
       if (disposed) return uiTerm.close();
       detach(pane);
@@ -427,6 +432,8 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       pane.uiTerm = uiTerm;
       pane.attached = opened.sessionId;
       term.open(pane.host);
+      // До вывода: экран, нарисованный под размер pty на хосте, в другом размере лёг бы неверно; скрытая вкладка подгоняется только при выборе.
+      if (opened.size) term.resize(opened.size.cols, opened.size.rows);
       bars.refresh();
       void askOffer(opened.sessionId);
       // Режимы терминала, включённые до начала хвоста (Claude включает их один раз), возвращаются перед хвостом: иначе после перезагрузки окна вставка и мышь не работают.
@@ -434,7 +441,22 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       const saved = memory.modesOf(pane.doc);
       if (saved) modes.feed(encoder.encode(saved));
       pane.modes = modes;
-      term.write(modes.restore() + uiTerm.backlog);
+      const fitPty = (): void => {
+        term.fit();
+        const { cols, rows } = term.size();
+        void uiTerm.resize(cols, rows).catch(() => undefined);
+      };
+      // Терминал разбирает вывод не сразу: заданный хостом размер держится, пока накопленное не разобрано, потом вкладка подгоняется под окно.
+      pane.replaying = opened.size !== undefined;
+      term.write(
+        modes.restore() + uiTerm.backlog,
+        opened.size &&
+          (() => {
+            if (pane.term !== term) return;
+            pane.replaying = false;
+            if (pane.doc === active) fitPty();
+          }),
+      );
       modes.feed(encoder.encode(uiTerm.backlog));
       saveModes(pane);
       pane.subscriptions.push(
@@ -450,9 +472,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
         }),
       );
       if (pane.doc === active) {
-        term.fit();
-        const { cols, rows } = term.size();
-        void uiTerm.resize(cols, rows).catch(() => undefined);
+        if (!pane.replaying) fitPty();
         term.focus();
       }
     } catch (error) {
@@ -570,7 +590,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     fontSize = size;
     memory.setFontSize(size);
     for (const pane of panes.values()) pane.term?.setFontSize(size);
-    if (active !== null) panes.get(active)?.term?.fit();
+    if (active !== null) fit(panes.get(active));
   }
   // В capture до xterm: иначе колесо с клавишей команд прокрутит историю терминала.
   const wheelSteps = new WheelStepper();
@@ -584,7 +604,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
   root.addEventListener('wheel', onWheel, { capture: true, passive: false });
 
   // Размер экрана изменился - терминал и pty растут вместе с ним, иначе TUI займёт угол.
-  const resized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => active !== null && panes.get(active)?.term?.fit());
+  const resized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => active !== null && fit(panes.get(active)));
   resized?.observe(stage);
 
   const themed = ctx.theme.onChange((tokens) => {
@@ -604,7 +624,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     else if (type === 'bar') bars.refresh();
   });
   const visible = ctx.onVisibilityChange((shown) => {
-    if (shown && active !== null) panes.get(active)?.term?.fit();
+    if (shown && active !== null) fit(panes.get(active));
     bars.refresh();
   });
 

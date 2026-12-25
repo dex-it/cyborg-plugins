@@ -1,5 +1,5 @@
 import type { Disposable, PluginModule, SessionEvent } from '@cyborg-harness/contracts';
-import type { NotificationsSwitch } from './contracts.ts';
+import type { NotificationsSwitch, SessionOutcomeNotices } from './contracts.ts';
 import { validateNotifyArgs } from './notify-args.ts';
 
 export const OPEN_COMMAND = 'session-notifications.open';
@@ -44,6 +44,10 @@ const plugin: PluginModule = {
 
     // id уведомления ядра по сессии; уведомление у сессии одно, новое событие «ждёт» заменяет прежнее.
     const live = new Map<string, string>();
+    // Сессии, о которых показан итог: «ждёт» после её Stop и работа после report_done заменили бы или сняли его раньше, чем человек увидел.
+    const reports = new Set<string>();
+    // Итоги без вкладки: ключи, не пересекающиеся с id сессий.
+    let loose = 0;
     // События одной очередью: «ждёт» и сразу за ним «работает» не должны разминуться на асинхронном show.
     let queue: Promise<void> = Promise.resolve();
 
@@ -51,6 +55,7 @@ const plugin: PluginModule = {
       const id = live.get(sessionId);
       if (id === undefined) return;
       live.delete(sessionId);
+      reports.delete(sessionId);
       await ctx.os.notify?.close(id);
     };
     const sessionsOf = () => ctx.contracts.get('cyborg.sessions', 1);
@@ -78,7 +83,7 @@ const plugin: PluginModule = {
       const { change } = event;
       switch (change.type) {
         case 'waiting': {
-          if (!enabled) return;
+          if (!enabled || reports.has(event.sessionId)) return;
           // FR-10006: молчим только об активной вкладке окна в фокусе. Поставщик без `active` (старше 1.4) не говорит, какая вкладка на виду: тогда молчим обо всех.
           if (focused && (await onScreen(event.sessionId))) {
             ctx.log(`${event.title}: окно в фокусе, вкладка на виду, уведомление не нужно`);
@@ -99,6 +104,8 @@ const plugin: PluginModule = {
           return;
         }
         case 'activity':
+          if (!reports.has(event.sessionId)) await unnotify(event.sessionId);
+          return;
         case 'exit':
           await unnotify(event.sessionId);
           return;
@@ -130,6 +137,32 @@ const plugin: PluginModule = {
     ctx.contracts.onChange('cyborg.sessions', rejoin);
     rejoin();
 
+    const enqueue = (what: string, work: () => Promise<void>) => {
+      queue = queue.then(work).catch((e: unknown) => ctx.log(`${what} - ${String(e)}`, 'warn'));
+      return queue;
+    };
+    const outcomes: SessionOutcomeNotices = {
+      show: (sessionId, title, body) =>
+        enqueue(`${title}: итог не показан`, async () => {
+          if (!enabled || (sessionId !== null && focused && (await onScreen(sessionId)))) return;
+          const notify = ctx.os.notify;
+          if (!notify) {
+            ctx.log(`${title}: итог показывать нечем`, 'warn');
+            return;
+          }
+          const key = sessionId ?? `\0${String(++loose)}`;
+          const args = validateNotifyArgs(key, title, body);
+          if (!args) return;
+          await unnotify(key);
+          live.set(key, await notify.show(args.title, args.body, sessionId === null ? undefined : { onClick: { command: OPEN_COMMAND, args: [sessionId] } }));
+          reports.add(key);
+        }),
+      dismiss: (sessionId) =>
+        enqueue('уведомление об итоге не снято', async () => {
+          if (reports.has(sessionId)) await unnotify(sessionId);
+        }),
+    };
+    ctx.subscriptions.add(ctx.contracts.provide('session-notifications.outcome', '1.0', outcomes));
     const provider: NotificationsSwitch = { isOn: async () => enabled };
     ctx.contracts.provide('session-notifications.switch', '1.0', provider);
 
@@ -149,6 +182,7 @@ const plugin: PluginModule = {
       if (typeof sessionId !== 'string') return;
       // Ядро закрыло уведомление клика само.
       live.delete(sessionId);
+      reports.delete(sessionId);
       // reveal появился в cyborg.sessions 1.1: поставщик прежней версии члена не даёт, и клик тогда только поднимает окно.
       const sessions = ctx.contracts.get('cyborg.sessions', 1);
       if (typeof sessions?.reveal !== 'function') {

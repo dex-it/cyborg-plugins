@@ -68,6 +68,15 @@ export function daemonLimits(limits: ToolLimits): Limits {
   };
 }
 
+interface SpawnExtra {
+  origin: 'human' | 'tool';
+  keep: boolean;
+  limits: ToolLimits;
+  spawnedBy?: number;
+  model?: string;
+  effort?: string;
+}
+
 export interface HistoryEntryOut {
   id: string;
   cwd: string;
@@ -306,7 +315,7 @@ export class RemoteService {
   async prepare(projectId: unknown, host: unknown, limits: unknown): Promise<void> {
     const scope = await this.scope(projectId, host);
     const max = daemonLimits(readToolLimits(limits)).maxPerHost;
-    const live = (await this.listOf(scope.host)).filter((s) => s.exited !== true && s.asleep !== true).length;
+    const live = (await scope.host.use(() => this.listOf(scope.host))).filter((s) => s.exited !== true && s.asleep !== true).length;
     if (live >= max) throw new Error(`на хосте ${String(host)} уже ${String(live)} удалённых сессий (предел ${String(max)})`);
   }
 
@@ -314,8 +323,12 @@ export class RemoteService {
   async report(resumeId: unknown): Promise<void> {
     const id = await this.locate(resumeId);
     if (!id) throw new Error('Некорректный номер сессии');
-    await id.host.ensure();
-    await id.host.request({ type: 'report', sid: id.sid });
+    await id.host.use(async () => {
+      await id.host.ensure().catch(() => {
+        throw new Error(`нет связи с ${id.alias}: вызов не состоялся, повтори его позже`);
+      });
+      await id.host.request({ type: 'report', sid: id.sid });
+    });
   }
 
   /** Токен MCP новой удалённой сессии: 32 случайных байта base64url (43 знака), как у токенов `sessions`. */
@@ -323,7 +336,7 @@ export class RemoteService {
     return this.deps.secret();
   }
 
-  private async spawn(project: ProjectView, args: RemoteCreateArgs, extra: { origin: 'human' | 'tool'; keep: boolean; limits: ToolLimits; spawnedBy?: number; model?: string; effort?: string } = { origin: 'human', keep: false, limits: {} }): Promise<RemoteInfo> {
+  private async spawn(project: ProjectView, args: RemoteCreateArgs, extra: SpawnExtra = { origin: 'human', keep: false, limits: {} }): Promise<RemoteInfo> {
     const repos: RepoSpec[] = [];
     const withCredentials: string[] = [];
     for (const dir of project.repos) {
@@ -336,6 +349,10 @@ export class RemoteService {
     }
     const selected = project.repos.indexOf(args.repo);
     const host = this.deps.host(args.host);
+    return host.use(() => this.spawnOn(host, project, args, extra, repos, selected, withCredentials));
+  }
+
+  private async spawnOn(host: Host, project: ProjectView, args: RemoteCreateArgs, extra: SpawnExtra, repos: RepoSpec[], selected: number, withCredentials: string[]): Promise<RemoteInfo> {
     await host.ensure();
     await this.requireLogin(host);
     const sid = this.deps.uuid();
@@ -393,23 +410,29 @@ export class RemoteService {
     const sessions: RemoteInfo[] = [];
     const unreachable: { host: string; reason: string }[] = [];
     for (const alias of project.hosts) {
+      const host = this.deps.host(alias);
+      const before = sessions.length;
       try {
-        for (const item of await this.listOf(this.deps.host(alias))) {
-          const sid = String(item.sid);
-          const dirs = item.dirs;
-          if (item.busy === true || item.asleep === true || !SESSION_ID.test(sid) || !Array.isArray(dirs) || !sameDirs(dirs as string[], project.repos)) continue;
-          if (item.exited === true) {
-            await this.deps.outcomes?.found(sid, alias);
-            continue;
+        await host.use(async () => {
+          for (const item of await this.listOf(host)) {
+            const sid = String(item.sid);
+            const dirs = item.dirs;
+            if (item.busy === true || item.asleep === true || !SESSION_ID.test(sid) || !Array.isArray(dirs) || !sameDirs(dirs as string[], project.repos)) continue;
+            if (item.exited === true) {
+              await this.deps.outcomes?.found(sid, alias);
+              continue;
+            }
+            const clones = Array.isArray(item.clones) ? (item.clones as string[]) : [];
+            const cwd = String(item.cwd);
+            this.deps.remember(sid, alias);
+            sessions.push({ resumeId: resumeIdOf(sid), sid, host: alias, dirs: dirs as string[], cwd, roots: [cwd, ...clones.filter((r) => r !== cwd)], reported: item.reported === true });
           }
-          const clones = Array.isArray(item.clones) ? (item.clones as string[]) : [];
-          const cwd = String(item.cwd);
-          this.deps.remember(sid, alias);
-          sessions.push({ resumeId: resumeIdOf(sid), sid, host: alias, dirs: dirs as string[], cwd, roots: [cwd, ...clones.filter((r) => r !== cwd)], reported: item.reported === true });
-        }
+        });
       } catch (error) {
         unreachable.push({ host: alias, reason: error instanceof Error ? error.message : String(error) });
       }
+      // Подхваченным канал понадобится вкладкам.
+      if (sessions.length === before) host.closeIfIdle();
     }
     return { sessions, unreachable };
   }
@@ -432,7 +455,8 @@ export class RemoteService {
           timer = setTimeout(() => reject(new Error(`хост не ответил за ${String(Math.round(limit / 1000))} с`)), limit);
         });
         try {
-          const found = this.entriesOn(project, alias, live);
+          const host = this.deps.host(alias);
+          const found = host.use(() => this.entriesOn(project, host, live)).finally(() => host.closeIfIdle());
           // Опоздавший ответ не должен падать необработанным отказом.
           found.catch(() => undefined);
           out.entries.push(...(await Promise.race([found, late])));
@@ -446,9 +470,10 @@ export class RemoteService {
     return out;
   }
 
-  private async entriesOn(project: ProjectView, alias: string, live: boolean): Promise<(HistoryEntryOut & { host: string })[]> {
+  private async entriesOn(project: ProjectView, host: Host, live: boolean): Promise<(HistoryEntryOut & { host: string })[]> {
+    const alias = host.host;
     const found: (HistoryEntryOut & { host: string })[] = [];
-    for (const item of await this.listOf(this.deps.host(alias))) {
+    for (const item of await this.listOf(host)) {
       const dirs = item.dirs;
       const sid = String(item.sid);
       const sleeping = item.asleep === true;
@@ -465,10 +490,17 @@ export class RemoteService {
   async wake(projectId: unknown, host: unknown, sid: unknown): Promise<RemoteInfo> {
     const scope = await this.scope(projectId, host);
     if (typeof sid !== 'string' || !SESSION_ID.test(sid)) throw new Error('Некорректное пробуждение сессии');
-    const item = (await this.listOf(scope.host)).find((s) => s.sid === sid);
-    const dirs = item?.dirs;
-    if (!item || item.asleep !== true || !Array.isArray(dirs) || !sameDirs(dirs as string[], scope.project.repos)) throw new Error(`спящая сессия не найдена на ${String(host)}`);
-    return this.wakeSession(scope.host, sid, dirs as string[], String(item.cwd));
+    try {
+      return await scope.host.use(async () => {
+        const item = (await this.listOf(scope.host)).find((s) => s.sid === sid);
+        const dirs = item?.dirs;
+        if (!item || item.asleep !== true || !Array.isArray(dirs) || !sameDirs(dirs as string[], scope.project.repos)) throw new Error(`спящая сессия не найдена на ${String(host)}`);
+        return this.wakeSession(scope.host, sid, dirs as string[], String(item.cwd));
+      });
+    } catch (error) {
+      scope.host.closeIfIdle();
+      throw error;
+    }
   }
 
   /** Пробуждение без повторного `list`: его делает `launch`, который уже знает, что сессия спит. */
@@ -490,27 +522,36 @@ export class RemoteService {
     return { resumeId: resumeIdOf(sid), sid, host: host.host, dirs, cwd, roots: [cwd, ...roots.filter((r) => r !== cwd)], reported: false, notes: [...this.notes(host, urls, auth), ...this.varNotes(host, vars), ...setup.notes] };
   }
 
+  /** Разовая операция: после неё канал без вкладок закрывается. */
+  private async once<T>(host: Host, work: () => Promise<T>): Promise<T> {
+    try {
+      return await host.use(async () => {
+        await host.ensure();
+        return work();
+      });
+    } finally {
+      host.closeIfIdle();
+    }
+  }
+
   /** remote:disk. Место на хосте и его сессии. */
   async disk(projectId: unknown, host: unknown): Promise<HostDisk> {
     const scope = await this.scope(projectId, host);
-    await scope.host.ensure();
-    return readHostDisk(scope.host.host, await scope.host.request({ type: 'disk' }, DISK_TIMEOUT_MS));
+    return this.once(scope.host, async () => readHostDisk(scope.host.host, await scope.host.request({ type: 'disk' }, DISK_TIMEOUT_MS)));
   }
 
   /** remote:purge. Удаление отмеченных сессий на хосте; force - и клонов с незапушенной работой. */
   async purge(projectId: unknown, host: unknown, sids: unknown, force: unknown): Promise<PurgeResult[]> {
     const scope = await this.scope(projectId, host);
     if (!Array.isArray(sids) || !sids.every((s) => typeof s === 'string' && SESSION_ID.test(s))) throw new Error('Некорректное удаление сессий');
-    await scope.host.ensure();
-    return readPurge(await scope.host.request({ type: 'purge', sids, force: force === true }, CLOSE_LATE_MS));
+    return this.once(scope.host, async () => readPurge(await scope.host.request({ type: 'purge', sids, force: force === true }, CLOSE_LATE_MS)));
   }
 
   /** remote:remove-asleep. Удаление спящей сессии из «Истории»: уборка клонов по правилам close_agent; текст с отказом уборки - для окна. */
   async removeAsleep(projectId: unknown, host: unknown, sid: unknown): Promise<string> {
     const scope = await this.scope(projectId, host);
     if (typeof sid !== 'string' || !SESSION_ID.test(sid)) throw new Error('Некорректное удаление сессии');
-    await scope.host.ensure();
-    const result = hostCleanup(await scope.host.request({ type: 'close', sid, keep: false }, CLOSE_LATE_MS));
+    const result = await this.once(scope.host, async () => hostCleanup(await scope.host.request({ type: 'close', sid, keep: false }, CLOSE_LATE_MS)));
     return result.kept.length ? closeText(sid.slice(0, 8), scope.host.host, result) : '';
   }
 
@@ -525,11 +566,12 @@ export class RemoteService {
       try {
         const found = await this.locate(id);
         if (!found) throw new Error('Некорректное удаление сессии');
-        await found.host.ensure();
-        const item = (await this.listOf(found.host)).find((s) => s.sid === found.sid);
-        if (!item || !Array.isArray(item.dirs) || !item.dirs.includes(cwd)) throw new Error('Журнал сессии не найден');
-        if (item.asleep !== true) throw new Error('сессия работает: закройте её вкладку');
-        const result = hostCleanup(await found.host.request({ type: 'close', sid: found.sid, keep: false }, CLOSE_LATE_MS));
+        const result = await this.once(found.host, async () => {
+          const item = (await this.listOf(found.host)).find((s) => s.sid === found.sid);
+          if (!item || !Array.isArray(item.dirs) || !item.dirs.includes(cwd)) throw new Error('Журнал сессии не найден');
+          if (item.asleep !== true) throw new Error('сессия работает: закройте её вкладку');
+          return hostCleanup(await found.host.request({ type: 'close', sid: found.sid, keep: false }, CLOSE_LATE_MS));
+        });
         return { deleted: found.sid, ...(result.kept.length && { failed: { id: found.sid, reason: closeText(found.sid.slice(0, 8), found.alias, result) } }) };
       } catch (error) {
         return { failed: { id: String(id), reason: error instanceof Error ? error.message : String(error) } };
@@ -571,11 +613,14 @@ export class RemoteService {
     if (known !== undefined && aliases.includes(known)) return { sid: resumeId, alias: known, host: this.deps.host(known) };
     const found = await Promise.all(
       aliases.map(async (alias) => {
+        const host = this.deps.host(alias);
         try {
-          return (await this.listOf(this.deps.host(alias))).some((s) => s.sid === resumeId) ? alias : undefined;
+          if ((await host.use(() => this.listOf(host))).some((s) => s.sid === resumeId)) return alias;
         } catch {
-          return undefined;
+          // хост не ответил: сессии на нём не видно
         }
+        host.closeIfIdle();
+        return undefined;
       }),
     );
     const alias = found.find((a): a is string => a !== undefined);
@@ -588,6 +633,10 @@ export class RemoteService {
   async sleep(resumeId: unknown): Promise<void> {
     const id = await this.locate(resumeId);
     if (!id) throw new Error('Некорректный номер сессии');
+    await id.host.use(() => this.sleepOn(id));
+  }
+
+  private async sleepOn(id: { sid: string; alias: string; host: Host }): Promise<void> {
     const item = (await this.listOf(id.host)).find((s) => s.sid === id.sid);
     if (!item) throw new Error(`сессия ${id.sid.slice(0, 8)} не найдена на ${id.alias}`);
     if (item.origin === 'tool') throw new Error('перезапуск недоступен: сессию ведёт вызвавшая');
@@ -610,7 +659,16 @@ export class RemoteService {
     const id = await this.locate(resumeId);
     if (!id) throw new Error('Некорректный номер сессии');
     const { host, sid, alias } = id;
-    await host.ensure();
+    // Канал занят от проверки связи до attach после ответа: отложенный closeIfIdle другой операции иначе закрыл бы его до отправки close.
+    const unhold = host.hold();
+    const drop = (): void => {
+      unhold();
+      host.closeIfIdle();
+    };
+    await host.ensure().catch((error: unknown) => {
+      drop();
+      throw error;
+    });
     const release = this.deps.outcomes?.closing(sid, alias);
     const reply = host.request({ type: 'close', sid, keep: keep === true }, CLOSE_LATE_MS);
     const finish = async (msg: Msg): Promise<{ text: string; refusal: string | undefined }> => {
@@ -632,14 +690,18 @@ export class RemoteService {
       first = await Promise.race([reply, slow]);
     } catch (error) {
       release?.(true);
+      drop();
       throw error;
     } finally {
       timers.clear(timer);
     }
-    if (first) return (await finish(first)).text;
+    if (first) return (await finish(first).finally(drop)).text;
     void reply.then(
-      (msg) => finish(msg).then(({ refusal }) => this.deps.outcomes?.late(sid, alias, refusal)),
-      () => release?.(true),
+      (msg) => finish(msg).finally(drop).then(({ refusal }) => this.deps.outcomes?.late(sid, alias, refusal)),
+      () => {
+        release?.(true);
+        drop();
+      },
     ).catch((error: unknown) => this.deps.log?.(`поздний итог уборки ${sid.slice(0, 8)} на ${alias}: ${error instanceof Error ? error.message : String(error)}`));
     throw new Error(`хост ${alias} не ответил за ${String(CLOSE_WAIT_MS / 1000)} с: если уборка оставит клоны, отказ с путём придёт отдельно`);
   }
@@ -653,8 +715,10 @@ export class RemoteService {
     const id = await this.locate(resumeId);
     if (!id) throw new Error('Некорректная файловая операция удалённой сессии');
     const host = id.host;
-    await host.ensure();
-    const reply = await host.request({ type: 'fs', sid: id.sid, op: checked.op satisfies RemoteFsOp, path });
+    const reply = await host.use(async () => {
+      await host.ensure();
+      return host.request({ type: 'fs', sid: id.sid, op: checked.op satisfies RemoteFsOp, path });
+    });
     if (typeof reply.error === 'string') throw new Error(reply.error);
     return reply.value;
   }
@@ -667,8 +731,10 @@ export class RemoteService {
     const id = await this.locate(resumeId);
     if (!id) throw new Error('Некорректный поиск по удалённой сессии');
     const host = id.host;
-    await host.ensure();
-    const reply: Msg = await host.request({ type: 'search', sid: id.sid, mode, request }, SEARCH_TIMEOUT_MS);
+    const reply: Msg = await host.use(async () => {
+      await host.ensure();
+      return host.request({ type: 'search', sid: id.sid, mode, request }, SEARCH_TIMEOUT_MS);
+    });
     if (typeof reply.error === 'string') throw new Error(reply.error);
     return readSearchReply(reply.value);
   }

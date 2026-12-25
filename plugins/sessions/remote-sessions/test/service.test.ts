@@ -24,6 +24,9 @@ function stubHost(alias: string, handler: Handler, log: Record<string, unknown>[
     features: ['vars', 'sleep'],
     disk: null,
     ensure: () => Promise.resolve(),
+    use: <T>(work: () => Promise<T>): Promise<T> => work(),
+    hold: () => () => undefined,
+    closeIfIdle: () => undefined,
     request: async (msg: Record<string, unknown>) => {
       log.push(msg);
       return handler(msg);
@@ -448,5 +451,15 @@ describe('remote:fs и remote:search: только чтение и в грани
     assert.equal(log[0]?.mode, 'text');
     await assert.rejects(svc.search(SID_A, 'exec', { root: '/h' }), /Некорректный поиск/);
     await assert.rejects(svc.search(SID_A, 'text', { root: 'h/work' }), /вне каталогов/);
+  });
+});
+
+describe('report: отметка об итоге на хосте', () => {
+  it('без связи с хостом - отказ с причиной и что делать, демону ничего не уходит', async () => {
+    const log: Record<string, unknown>[] = [];
+    const host = stubHost('dev1', () => ({ type: 'report' }) as unknown as Msg, log);
+    host.ensure = () => Promise.reject(new Error('ssh: connect timed out'));
+    await assert.rejects(service({ dev1: host }, {}, onDev1()).report(SID_A), /нет связи с dev1: вызов не состоялся, повтори его позже/);
+    assert.deepEqual(log, []);
   });
 });

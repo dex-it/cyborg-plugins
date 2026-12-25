@@ -147,6 +147,8 @@ const randomHex = (bytes: number): string => [...crypto.getRandomValues(new Uint
 
 export function makeAgent(deps: AgentDeps): AgentExtended {
   const tracked = new Map<string, Tracked>();
+  /** Хосты, не ответившие на последний `history` каталога. */
+  const unreachable = new Map<string, readonly { host: string; reason: string }[]>();
   const poll = deps.pollMs ?? POLL_MS;
   const inputQuiet = deps.quietMs ?? INPUT_QUIET_MS;
   const eventsPath = (sid: string): string => `.cyborg/sessions/${sid}/events.jsonl`;
@@ -172,20 +174,23 @@ export function makeAgent(deps: AgentDeps): AgentExtended {
         return { program: '$SHELL', args: ['-lc', NO_TARGET_SCRIPT], cwd: request.cwd, env: {} };
       }
       const host = target.host;
-      await host.ensure();
-      const list = await host.request({ type: 'list' });
-      const item = (Array.isArray(list.sessions) ? (list.sessions as Record<string, unknown>[]) : []).find((s) => s.sid === target.sid);
-      if (!item) throw new Error(`сессия ${target.sid.slice(0, 8)} не найдена на ${target.alias}`);
-      let fromEnd = true;
-      let token: string | undefined = typeof item.token === 'string' && MCP_TOKEN.test(item.token) ? item.token : undefined;
-      if (item.asleep === true) {
+      // Канал нельзя закрыть между проверкой сессии и пробуждением: его ещё не держит ни одна вкладка.
+      const { item, token, fromEnd } = await host.use(async () => {
+        await host.ensure();
+        const list = await host.request({ type: 'list' });
+        const item = (Array.isArray(list.sessions) ? (list.sessions as Record<string, unknown>[]) : []).find((s) => s.sid === target.sid);
+        if (!item) throw new Error(`сессия ${target.sid.slice(0, 8)} не найдена на ${target.alias}`);
+        let token: string | undefined = typeof item.token === 'string' && MCP_TOKEN.test(item.token) ? item.token : undefined;
+        if (item.asleep !== true) return { item, token, fromEnd: true };
         // Спящую сначала будят: процесс claude --resume поднимает демон, терминал потом подключается к нему. Токен MCP у разбуженной новый.
         token = request.tools ? deps.service.token() : undefined;
         await deps.service.wakeSession(host, target.sid, (item.dirs as string[] | undefined) ?? [], String(item.cwd), token);
-        fromEnd = false;
-      }
+        return { item, token, fromEnd: false };
+      });
       // Каталоги клонов на хосте (рабочий первым): `sessions` отдаёт их в `SessionInfo.remote.roots` (cyborg.sessions 1.4).
       const cwd = String(item.cwd);
+      // Размер pty на хосте (подхват живой): вкладка открывается в нём, иначе экран claude из догона ляжет в чужую ширину. Поле сверх `LaunchSpec`.
+      const sized = fromEnd && Number.isInteger(item.cols) && Number.isInteger(item.rows) ? { size: { cols: Number(item.cols), rows: Number(item.rows) } } : {};
       const roots = [cwd, ...(Array.isArray(item.clones) ? (item.clones as string[]) : []).filter((r) => r !== cwd)];
       deps.links?.track(target.sid, target.alias);
       deps.outcomes?.attached(target.sid);
@@ -234,9 +239,9 @@ export function makeAgent(deps: AgentDeps): AgentExtended {
         } else deps.log?.(`сессия ${target.sid.slice(0, 8)} идёт без голоса: сокет ядра недоступен или путь не годится для ssh -R`, 'warn');
       }
       if (forwards.length > 0) {
-        return { program: 'ssh', args: [...SSH_PTY_PINNED.slice(0, -1), ...forwards, '--', target.alias, command], cwd: request.cwd, env };
+        return { program: 'ssh', args: [...SSH_PTY_PINNED.slice(0, -1), ...forwards, '--', target.alias, command], cwd: request.cwd, env, ...sized };
       }
-      return { program: 'ssh', args: [...SSH_PTY_PINNED, target.alias, remote], cwd: request.cwd, env };
+      return { program: 'ssh', args: [...SSH_PTY_PINNED, target.alias, remote], cwd: request.cwd, env, ...sized };
     },
 
     watch(sessionId: string, listener: (event: AgentEvent) => void): Subscription {
@@ -248,18 +253,27 @@ export function makeAgent(deps: AgentDeps): AgentExtended {
       let closed = false;
       let running: Promise<void> | undefined;
       const file = eventsPath(t.sid);
-      /** Подхват: вопрос человеку, после которого событий не было, всё ещё ждёт ответа - он объявляется. Остальное прошлое уже показано. */
-      const askingNow = async (size: number): Promise<void> => {
+      /**
+       * Подхват: из прошлого берётся только то, что действует и сейчас, - каталог сессии (она могла уйти в worktree) и вопрос человеку, после которого
+       * событий не было: он всё ещё ждёт ответа и объявляется. Остальное прошлое уже показано.
+       */
+      const catchUp = async (size: number): Promise<void> => {
         if (size === 0) return;
         const res = await deps.ssh.exec(t.host, `head -c ${String(size)} ${file} | tail -c ${String(PICKUP_TAIL_BYTES)}`);
         if (res.code !== 0 || closed) return;
         const past = remoteGate();
         let question: HookEvent | undefined;
+        let dir: string | undefined;
         for (const line of wholeLines(res.stdout).lines) {
           const hook = parseHook(line);
           if (!hook) continue;
           past.note(hook);
+          if (hook.cwd) dir = hook.cwd;
           if (hook.hook_event_name === 'Notification' && translate(hook, hook.cwd).length > 0) question = hook;
+        }
+        if (dir !== undefined) {
+          cwd = dir;
+          quiet.listener({ type: 'cwd', cwd: dir });
         }
         if (!question || !past.asking()) return;
         t.input.gate.note(question);
@@ -273,7 +287,7 @@ export function makeAgent(deps: AgentDeps): AgentExtended {
           const n = Number(size.stdout.trim());
           if (size.code !== 0 || !Number.isInteger(n)) return publish(t.input, false);
           offset = n;
-          await askingNow(n);
+          await catchUp(n);
         }
         const res = await deps.ssh.exec(t.host, `tail -c +${String(offset + 1)} ${file}`);
         if (!closed) deps.links?.seen(t.sid, res.code !== 255);
@@ -348,8 +362,10 @@ export function makeAgent(deps: AgentDeps): AgentExtended {
 
     async history(cwd: string): Promise<HistoryEntry[]> {
       const project = await deps.projectOf(cwd);
+      unreachable.delete(cwd);
       if (!project || project.hosts.length === 0) return [];
       const found = await deps.service.historyOf(project, true);
+      unreachable.set(cwd, found.unreachable);
       // «Сессии проекта» спрашивают каждый репозиторий отдельно: сессия принадлежит репозиторию своего запуска, иначе она повторялась бы по числу репозиториев.
       const own = project.repos.includes(cwd) ? found.entries.filter((e) => e.cwd === cwd) : found.entries;
       // `host` сверх контракта: вид «Сессии проекта» плагина sessions показывает его и ищет по нему.
@@ -358,5 +374,6 @@ export function makeAgent(deps: AgentDeps): AgentExtended {
 
     // Не команда: команду нельзя закрыть от сторонних плагинов, а член - можно.
     deleteHistory: (cwd, ids) => deps.service.deleteHistory(cwd, ids),
+    historyUnreachable: async (cwd) => unreachable.get(cwd) ?? [],
   };
 }

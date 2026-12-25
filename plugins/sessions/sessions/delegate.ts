@@ -109,6 +109,8 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     await tab.handle?.kill().catch(() => undefined);
     announce({ type: 'tabs' });
   };
+  /** Уведомления об итоге - у `session-notifications`; чужой поставщик того же контракта не берётся. */
+  const outcomeNotices = () => ctx.contracts.all('session-notifications.outcome', 1).find((p) => p.pluginId === 'session-notifications')?.impl;
   const delegation: Delegation = new Delegation({
     registry,
     children,
@@ -116,13 +118,24 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
     announce,
     contextChanged: () => announce({ type: 'tabs' }),
     closeTab,
-    notify: (title, body) => {
+    // Показывает плагин уведомлений: у него выключатель, вкладка на виду и клик. Его нет - уведомление показывается напрямую.
+    notify: (title, body, sessionId) => {
+      const notices = outcomeNotices();
+      if (notices) {
+        void notices.show(sessionId ?? null, title, body).catch((error: unknown) => ctx.log(`${title}: уведомление об итоге не показано - ${String(error)}`, 'warn'));
+        return;
+      }
       const notify = ctx.os.notify;
       if (!notify) {
         ctx.log(`${title}: итог некому показать (нет права notify): ${body}`, 'warn');
         return;
       }
       void notify.show(title, body).catch((error: unknown) => ctx.log(`${title}: уведомление об итоге не показано - ${String(error)}`, 'warn'));
+    },
+    unnotify: (sessionId) => void outcomeNotices()?.dismiss(sessionId).catch((error: unknown) => ctx.log(`уведомление об итоге не снято: ${String(error)}`, 'warn')),
+    offline: async (sid) => {
+      const lost: unknown = await remoteHosts(ctx).links().catch(() => undefined);
+      return Array.isArray(lost) && lost.includes(sid);
     },
     revoke: (sessionId) => {
       tokens.revoke(sessionId);
@@ -224,7 +237,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
       },
       say: (id, text) => delegation.say(id, text),
       isChild: (id) => delegation.isChild(id),
-      reportLocal: (id, report) => delegation.reportLocal(id, report),
+      reportLocal: (id, report, accepted) => delegation.reportLocal(id, report, accepted),
       kindOf: (id) => delegation.kindOf(id),
       noteClosing: (id, caller) => delegation.noteClosing(id, caller),
       choices: async () => launcher?.choices(),

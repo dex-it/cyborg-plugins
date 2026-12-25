@@ -72,6 +72,7 @@ describe('вызывающие команд и контрактов remote-sessi
     await assert.rejects(stranger.ended('s1', { code: 0 }), /только плагинам поставки/);
     await assert.rejects(stranger.acceptsInput!('s1'), /только плагинам поставки/);
     await assert.rejects((stranger as unknown as AgentExtended).deleteHistory!(cwd, [NO_SID]), /только плагинам поставки/);
+    await assert.rejects((stranger as unknown as AgentExtended).historyUnreachable!(cwd), /только плагинам поставки/);
     assert.equal(r.sshLog().length, before, 'на хост ничего не ушло');
     assert.equal((await stranger.facts()).id, 'claude-code-ssh');
   });

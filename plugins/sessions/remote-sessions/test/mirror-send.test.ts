@@ -28,6 +28,8 @@ function stub(config: string | null, fail = false) {
     features: ['vars'],
     config,
     disk: null,
+    use: <T>(work: () => Promise<T>): Promise<T> => work(),
+    closeIfIdle: () => undefined,
     ensure: () => Promise.resolve(),
     rpc: async (messages: Record<string, unknown>[], timeoutMs?: number) => {
       rpc.push({ messages, timeoutMs });

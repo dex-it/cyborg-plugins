@@ -547,7 +547,7 @@ export interface SessionsPort {
   /** Сессию открыла другая сессия (open_session): ей отдаётся report_done. */
   isChild(id: number): boolean;
   /** Итог дочерней или удалённой сессии; текст ответа модели. */
-  reportLocal(id: number, report: ReportArgs): string;
+  reportLocal(id: number, report: ReportArgs, accepted?: boolean): string;
   /** Вид вызывающей: у удалённой другой набор инструментов. */
   kindOf?(id: number): SessionKind;
   /** Хосты проекта вызывающей сессии (спрашивается у remote-sessions). */
@@ -649,10 +649,9 @@ export function createSessionTools(
         if (typeof valid === 'string') throw new Error(valid);
         if (context.kind === 'remote') {
           if (!remote) throw new Error(`инструмент ${name} недоступен этой сессии`);
-          // Сначала проверка локального состояния (повторный итог за круг - отказ), затем отметка на хосте.
-          const text = sessions.reportLocal(caller, valid);
-          await remote.report(caller).catch(() => undefined);
-          return text;
+          // Сначала хост: повторный итог круга (и после перезапуска Cyborg) и отсутствие связи - отказ, вызвавшей ничего не уходит.
+          await remote.report(caller);
+          return sessions.reportLocal(caller, valid, true);
         }
         return sessions.reportLocal(caller, valid);
       }

@@ -46,6 +46,8 @@ export function mountHistory(root: HTMLElement, ctx: UiContext, deps: HistoryDep
       .then((answer) => answer === 'yes' || answer === 'ok');
 
   const note = el('p', { id: 'note', textContent: 'Загрузка…' });
+  const lost = el('p', { id: 'unreachable' });
+  lost.hidden = true;
   const count = el('span', { id: 'count' });
   const selectAll = cy('cy-button', { id: 'select-all', textContent: 'Все' });
   const removeSelected = cy('cy-button', { id: 'remove-selected', textContent: 'Удалить' });
@@ -66,7 +68,7 @@ export function mountHistory(root: HTMLElement, ctx: UiContext, deps: HistoryDep
   const favTitle = el('div', { id: 'favorites', className: 'history-group', textContent: 'Избранное' });
   const restTitle = el('div', { id: 'others', className: 'history-group', textContent: 'Остальные' });
   const sheet = el('link', { rel: 'stylesheet', href: new URL('./ui.css', import.meta.url).href });
-  root.append(sheet, reload, filter, selectionBar, note, list, empty);
+  root.append(sheet, reload, filter, selectionBar, note, lost, list, empty);
 
   let project: { id: string; name: string; repos: readonly string[] } | null = null;
   let rows: HistoryRow[] = [];
@@ -254,7 +256,10 @@ export function mountHistory(root: HTMLElement, ctx: UiContext, deps: HistoryDep
       if (disposed) return;
       project = selectedProject ? { id: selectedProject.id, name: selectedProject.name, repos: selectedProject.repos } : null;
       rows = project ? ((await run('sessions.history.list', project.id)) as HistoryRow[]) : [];
+      const unreachable = project ? ((await run('sessions.history.unreachable', project.id)) as readonly { host: string; reason: string }[]) : [];
       if (disposed) return;
+      lost.textContent = unreachable.map(({ host, reason }) => `${host}: нет связи (${reason}), спящие сессии не показаны`).join('\n');
+      lost.hidden = unreachable.length === 0;
       selected = new Set([...selected].filter((key) => rows.some((r) => keyOf(r) === key)));
       render();
     } catch (error) {

@@ -375,6 +375,8 @@ export class Daemon {
       token: s.token,
       reported: s.meta.reported,
       round: s.meta.round,
+      // НОВОЕ относительно ai-cyborg: размер pty. Приложение брало его из ответа `attach`, а здесь подключается клиент вкладки, и размер нужен раньше него.
+      ...s.size,
       exited: s.exited !== undefined,
       busy: !!s.owner && s.owner.open && s.owner.instance !== conn.instance,
     };

@@ -18,6 +18,7 @@ declare module '@cyborg-harness/contracts' {
     'cyborg.env': { 1: ManagedEnvironment };
     'cyborg.prelaunch': { 1: ProjectPrelaunch };
     'cyborg.remote-sessions': { 1: RemoteSessionsControl };
+    'session-notifications.outcome': { 1: SessionOutcomeNotices };
   }
 }
 
@@ -54,6 +55,8 @@ export type ProjectSettingsV11 = ProjectSettings & Required<Pick<ProjectSettings
  */
 export interface AgentExtended extends Agent {
   deleteHistory?(cwd: string, ids: readonly string[]): Promise<HistoryDeletion>;
+  /** Откуда последний ответ `history` по этому каталогу не собрался: вид называет их, чтобы пустой список не читался как «прошлых сессий нет». */
+  historyUnreachable?(cwd: string): Promise<readonly UnreachableHost[]>;
   /** Записи только названных сессий каталога, сколько бы свежих их ни обогнало: `history` ограничена последними. */
   namedHistory?(cwd: string, ids: readonly string[]): Promise<readonly HistoryEntry[]>;
   /** Название разговора и первый набранный запрос одной сессии; журнала нет - `null`. */
@@ -65,6 +68,21 @@ export interface AgentExtended extends Agent {
 export interface HistoryFacts {
   readonly title?: string;
   readonly task?: string;
+}
+
+export interface UnreachableHost {
+  readonly host: string;
+  readonly reason: string;
+}
+
+// ---------- session-notifications.outcome ----------
+
+/** Уведомление об итоге сессии (`remote:report` ai-cyborg): выключатель уведомлений и вкладка на виду действуют на него, как на «ждёт». */
+export interface SessionOutcomeNotices {
+  /** Держится, пока сессию не увидели. `sessionId` - живая вкладка; `null` - итог без вкладки. */
+  show(sessionId: string | null, title: string, body: string): Promise<void>;
+  /** Сессии ответили: итог о ней снимается. */
+  dismiss(sessionId: string): Promise<void>;
 }
 
 /** Что удалено и что нет - с причиной. */

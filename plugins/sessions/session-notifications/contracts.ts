@@ -3,6 +3,7 @@
 declare module '@cyborg-harness/contracts' {
   interface Contracts {
     'session-notifications.switch': { 1: NotificationsSwitch };
+    'session-notifications.outcome': { 1: SessionOutcomeNotices };
   }
 }
 
@@ -13,4 +14,15 @@ declare module '@cyborg-harness/contracts' {
 export interface NotificationsSwitch {
   /** Уведомления включены. */
   isOn(): Promise<boolean>;
+}
+
+/**
+ * Уведомление об итоге сессии (`remote:report` ai-cyborg): выключатель и вкладка на виду действуют на него, как на «ждёт». Зовёт `sessions`;
+ * копия типа для потребителя - в `@cyborg-plugins/contracts`.
+ */
+export interface SessionOutcomeNotices {
+  /** Держится, пока сессию не увидели. `sessionId` - живая вкладка; `null` - итог без вкладки. */
+  show(sessionId: string | null, title: string, body: string): Promise<void>;
+  /** Сессии ответили: итог о ней снимается. */
+  dismiss(sessionId: string): Promise<void>;
 }

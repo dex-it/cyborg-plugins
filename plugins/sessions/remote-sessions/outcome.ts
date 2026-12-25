@@ -207,7 +207,10 @@ export class Outcomes {
   }
 
   private done(sid: string, entry: Pending): void {
-    if (this.pending.get(sid) === entry) this.pending.delete(sid);
+    if (this.pending.get(sid) !== entry) return;
+    this.pending.delete(sid);
+    // Канал, державшийся ради этого итога, без вкладок больше не нужен.
+    if (!this.wanted(entry.alias)) this.deps.host(entry.alias).closeIfIdle();
   }
 
   private async collect(host: Host, sid: string, entry: Pending): Promise<void> {

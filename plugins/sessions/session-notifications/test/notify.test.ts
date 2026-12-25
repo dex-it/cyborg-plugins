@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { LayerStore } from '@cyborg-harness/core';
-import { memoryStore, startKernel } from '@cyborg-harness/testing';
+import { memoryStore, startKernel, type InlinePlugin } from '@cyborg-harness/testing';
+import type { SessionOutcomeNotices } from '../contracts.ts';
 import { HOME, activity, exited, fakeNotify, fakeSessions, rig, settle, waiting, waitFor } from './rig.ts';
 
 // Перенос test/notify.test.ts ai-cyborg (WaitNotifier) и сценария FR-10006: тот же набор утверждений на настоящем ядре тест-кита.
@@ -200,5 +201,58 @@ describe('уведомления о ждущих сессиях', () => {
     await k.waitForJournal({ kind: 'activated', pluginId: 'session-notifications' });
     assert.equal(k.menus.find((m) => m.pluginId === 'session-notifications')?.checked, true);
     assert.equal(notices.shown.length, 0);
+  });
+});
+
+describe('уведомление об итоге сессии (session-notifications.outcome)', () => {
+  const consumer: { outcomes?: SessionOutcomeNotices } = {};
+  const sessionsPlugin: InlinePlugin = {
+    manifest: { id: 'consumer', version: '1.0.0', engines: { cyborg: '^1' }, requires: { 'session-notifications.outcome': '^1' } },
+    module: {
+      activate(ctx) {
+        consumer.outcomes = ctx.contracts.get('session-notifications.outcome', 1) as unknown as SessionOutcomeNotices;
+      },
+    },
+  };
+  const outcomes = (): SessionOutcomeNotices => {
+    assert.ok(consumer.outcomes, 'контракт не взят');
+    return consumer.outcomes;
+  };
+
+  it('итог сессии без id слушается выключателя: выключенный не показывает и гасит показанный', async () => {
+    await using r = await rig({ extra: [sessionsPlugin] });
+    await outcomes().show(null, 'CC1 · dev1', 'ok: готово');
+    assert.deepEqual(r.notices.shown.map((n) => [n.title, n.body, n.closed]), [['CC1 · dev1', 'ok: готово', false]]);
+    await r.k.run('session-notifications.toggle', false);
+    assert.equal(r.notices.shown[0]!.closed, true);
+    await outcomes().show(null, 'CC2 · dev1', 'ok: ещё');
+    await outcomes().show('s1', 'CC3', 'ok: ещё');
+    assert.equal(r.notices.shown.length, 1);
+  });
+
+  it('итог вкладки на виду в окне в фокусе не показывается, о соседней - показывается', async () => {
+    const sessions = fakeSessions({ active: true });
+    await using r = await rig({ sessions, windowFocused: () => true, extra: [sessionsPlugin] });
+    sessions.select('a');
+    await settle();
+    await outcomes().show('a', 'CC1', 'ok: на виду');
+    await outcomes().show('b', 'CC2', 'ok: соседняя');
+    assert.deepEqual(r.notices.shown.map((n) => n.body), ['ok: соседняя']);
+  });
+
+  it('итог вкладки: «ждёт» после report_done его не заменяет, работа не снимает; снимают ответ и выход', async () => {
+    await using r = await rig({ extra: [sessionsPlugin] });
+    await outcomes().show('s1', 'CC1', 'ok: готово');
+    r.sessions.emit(waiting('s1'));
+    r.sessions.emit(activity('s1'));
+    await settle();
+    assert.deepEqual(r.notices.shown.map((n) => [n.body, n.closed]), [['ok: готово', false]]);
+    await outcomes().dismiss('s1');
+    assert.equal(r.notices.shown[0]!.closed, true);
+    r.sessions.emit(waiting('s1', 'Ждёт ответа'));
+    await waitFor('после снятия «ждёт» уведомляет снова', () => r.notices.shown.length === 2);
+    await outcomes().show('s2', 'CC2', 'failed: лимит');
+    r.sessions.emit(exited('s2'));
+    await waitFor('выход снимает', () => r.notices.shown[2]!.closed);
   });
 });

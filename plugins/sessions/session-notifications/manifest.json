@@ -3,7 +3,10 @@
   "id": "session-notifications",
   "version": "1.0.0",
   "engines": { "cyborg": "^1" },
-  "provides": { "session-notifications.switch": "1.0" },
+  "provides": {
+    "session-notifications.switch": "1.0",
+    "session-notifications.outcome": { "version": "1.0", "bundledOnly": ["show", "dismiss"] }
+  },
   "optional": { "cyborg.sessions": "^1" },
   "commands": {
     "session-notifications.toggle": { "args": ["boolean?"] },

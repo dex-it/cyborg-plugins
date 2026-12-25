@@ -1,7 +1,8 @@
 // Чем кончилась удалённая сессия: итог лимита и сбоя запуска, сон, выход claude без смотрящего терминала, поздняя уборка, вопрос человеку при подхвате.
 // Перенос test/remote-link.test.ts ai-cyborg (имена тестов прежние): настоящие `sessions`, `remote-sessions` и демон на подставном хосте.
 import assert from 'node:assert/strict';
-import { appendFileSync, rmSync } from 'node:fs';
+import { appendFileSync, realpathSync, rmSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { AgentEvent, PluginContext } from '@cyborg-harness/contracts';
 import type { InlinePlugin } from '@cyborg-harness/testing';
@@ -129,16 +130,21 @@ describe('итог лимита демона доходит до вызвавш�
     const told = await readOutcome('11111111-2222-3333-4444-555555555555', [{ type: 'exit', code: 1 }, { type: 'ended', reason: 'таймаут задачи' }]);
     assert.deepEqual(told.outcomes, [{ kind: 'ended', host: 'dev1', reason: 'таймаут задачи' }]);
     assert.deepEqual(told.sent, [{ type: 'ack', sid: '11111111-2222-3333-4444-555555555555' }]);
+    assert.equal(told.idle, 1, 'канал, державшийся ради итога, после доставки просят закрыть');
   });
 });
 
 /** `Outcomes` над подставным каналом: на `attach` вышедшей демон присылает названные сообщения. */
-async function readOutcome(sid: string, pushes: Omit<Msg, 'sid'>[]): Promise<{ outcomes: RemoteOutcome[]; sent: Record<string, unknown>[] }> {
+async function readOutcome(sid: string, pushes: Omit<Msg, 'sid'>[]): Promise<{ outcomes: RemoteOutcome[]; sent: Record<string, unknown>[]; idle: number }> {
+  let idle = 0;
   const outcomes: RemoteOutcome[] = [];
   const sent: Record<string, unknown>[] = [];
   const subject: Outcomes = new Outcomes({
     host: () =>
       ({
+        use: <T>(work: () => Promise<T>): Promise<T> => work(),
+        hold: () => () => undefined,
+        closeIfIdle: () => void idle++,
         ensure: async () => undefined,
         request: async (msg: Record<string, unknown>) => {
           if (msg.type === 'attach') for (const push of pushes) subject.message({ ...push, sid } as unknown as Msg);
@@ -151,7 +157,7 @@ async function readOutcome(sid: string, pushes: Omit<Msg, 'sid'>[]): Promise<{ o
   });
   await subject.found(sid, 'dev1');
   subject.dispose();
-  return { outcomes, sent };
+  return { outcomes, sent, idle };
 }
 
 /** Итог записан на хосте и claude вышел: демон выставляет `exited` чуть позже записи итога (после уборки и чтения вывода). */
@@ -327,6 +333,9 @@ describe('перезапуск вкладки: сон по просьбе сам
       host: () =>
         ({
           features: ['sleep'],
+          use: <T>(work: () => Promise<T>): Promise<T> => work(),
+          hold: () => () => undefined,
+          closeIfIdle: () => undefined,
           ensure: async () => undefined,
           request: async (msg: Record<string, unknown>) => {
             if (msg.type === 'sleep') throw new Error('хост не ответил');
@@ -396,6 +405,9 @@ describe('close_agent и уборка', () => {
     const service = new RemoteService({
       host: () =>
         ({
+          use: <T>(work: () => Promise<T>): Promise<T> => work(),
+          hold: () => () => undefined,
+          closeIfIdle: () => undefined,
           ensure: async () => undefined,
           request: (msg: Record<string, unknown>) => (msg.type === 'close' ? new Promise<Msg>((resolve, reject) => replies.push({ resolve, reject })) : Promise.resolve({ type: String(msg.type) })),
         }) as unknown as Host,
@@ -532,7 +544,9 @@ describe('подхват: вопрос человеку', () => {
       await watch.dispose();
       return events;
     };
-    assert.deepEqual(await seen(asking), [{ type: 'waiting', reason: 'Просит разрешение' }]);
-    assert.deepEqual(await seen(answered), [], 'устаревший asking не отзывается уведомлением');
+    // Каталог из прошлых событий восстанавливается у обеих, вопрос - только у той, где на него не ответили.
+    const clone = (sid: string): AgentEvent => ({ type: 'cwd', cwd: realpathSync(second.cyborg('work', sid, path.basename(first.repos?.work.dir ?? ''))) });
+    assert.deepEqual(await seen(asking), [clone(asking), { type: 'waiting', reason: 'Просит разрешение' }]);
+    assert.deepEqual(await seen(answered), [clone(answered)], 'устаревший asking не отзывается уведомлением');
   });
 });

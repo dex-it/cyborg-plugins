@@ -196,6 +196,12 @@ describe('daemon: события и вывод', () => {
     conn.receive({ type: 'resize', sid, cols: 100, rows: 30 } as Msg);
     await until(() => r.execs.some((e) => e.file === 'stty'));
     assert.deepEqual(r.execs.find((e) => e.file === 'stty')?.args, ['-F', '/dev/pts/7', 'rows', '30', 'cols', '100']);
+    // Новое окно берёт размер pty из list: вкладка подхваченной сессии открывается в нём.
+    const asker = client();
+    r.daemon.connect(asker).receive({ type: 'list', rid: 2 } as Msg);
+    await until(() => asker.of('list').length === 1);
+    const listed = (asker.of('list')[0].sessions as { cols?: number; rows?: number }[])[0];
+    assert.deepEqual([listed.cols, listed.rows], [100, 30]);
   });
 });
 
