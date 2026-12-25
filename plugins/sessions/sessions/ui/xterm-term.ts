@@ -11,6 +11,7 @@ import type { TermFactory } from './term-facade.ts';
 // Shift+Enter - перевод строки в запросе (FR-10003), копирование и вставка вне macOS на Ctrl+Shift+C и Ctrl+Shift+V. Буфер обмена у вида закрыт,
 // поэтому копирует и вставляет главная часть (`sessions.copy`, `sessions.paste-text`).
 
+// Свой список, а не `--cy-font-mono` (FR-5004): тема окна называет только `ui-monospace, monospace`, а знаки рамок и значки Claude Code есть не во всяком шрифте.
 const FONT = "'JetBrains Mono', 'SF Mono', Menlo, 'DejaVu Sans Mono', 'Ubuntu Mono', monospace";
 const mac = (): boolean => /Mac/i.test(navigator.platform);
 
@@ -24,7 +25,7 @@ function palette(tokens: ThemeTokens): ITheme {
 export const xtermFactory: TermFactory = (hooks, init) => {
   const openers: LinkOpeners = { openPath: hooks.openPath, openUrl: hooks.openUrl };
   const term = new Terminal({
-    fontFamily: init.tokens['--cy-font-mono'] ?? FONT,
+    fontFamily: FONT,
     fontSize: init.fontSize,
     scrollback: 10000,
     // Claude Code сам рисует выделение фоном ANSI blue, не меняя цвет текста - без поправки текст сливается с фоном.
