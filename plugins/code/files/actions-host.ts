@@ -20,6 +20,8 @@ export interface ActionsHostDeps {
   scope(): string;
   /** Корни показанного дерева. */
   roots(): readonly string[];
+  /** Репозитории всех проектов и каталоги живых сессий: «Удалить» не уносит ни их, ни каталог с ними внутри. */
+  keptDirs(): Promise<readonly string[]>;
   readonly remote: RemoteSide;
   changed(): void;
 }
@@ -160,12 +162,24 @@ export function registerActions(ctx: PluginContext, deps: ActionsHostDeps): { it
     const name = path.slice(parent.length === 1 ? 1 : parent.length + 1);
     const entries = await ctx.os.fs.list(parent).catch(() => []);
     if (!entries.some((e) => e.name === name)) throw new Error('Файл не найден');
+    await keep(parent, name);
     // `ctx.os.fs.trash` появился в ядре 1.0.0-rc.13 (cyborg-harness#289); на ядре без него ничего не удаляется.
     const fs = ctx.os.fs as { trash?: (target: string) => Promise<void> };
     if (typeof fs.trash !== 'function') throw new Error('корзина недоступна: это ядро ещё не отдаёт её плагинам');
     await fs.trash(path);
     deps.changed();
   });
+
+  /** Сравниваются физические пути; у самой цели раскрывается только родитель: в корзину идёт ссылка, а не то, на что она указывает. */
+  async function keep(parent: string, name: string): Promise<void> {
+    const real = (dir: string): Promise<string> => ctx.os.fs.realpath(dir).catch(() => dir);
+    const target = `${(await real(parent)).replace(/\/+$/, '')}/${name}`;
+    for (const dir of await deps.keptDirs()) {
+      const kept = await real(dir);
+      if (kept === target) throw new Error('Корень проекта или сессии не удаляется');
+      if (inside(kept, target)) throw new Error('Внутри есть корень проекта или сессии: каталог не удаляется');
+    }
+  }
 
   // Набор поставщика меняется (правка в окне «Кнопки») - вид перечитывает дерево.
   let subscription: { dispose(): unknown } | undefined;

@@ -68,7 +68,7 @@ const plugin: PluginModule = {
 
     let items: readonly TreeActionItem[] = [];
     const reply = (): ViewReply => ({ epoch, version, scope: current.id, auto: current.auto, switched: current.switched, scopes: current.infos, hint: current.hint, roots: live.views(), actions: items, mac: process.platform === 'darwin' });
-    const actions = registerActions(ctx, { scope: () => current.id, roots: () => live.views().map((r) => r.path), remote, changed: touch });
+    const actions = registerActions(ctx, { scope: () => current.id, roots: () => live.views().map((r) => r.path), keptDirs: () => scopes.keptDirs(), remote, changed: touch });
 
     async function ensure(requested: string | undefined): Promise<void> {
       const { infos, auto, switched } = await scopes.list();

@@ -2,6 +2,7 @@
 // (регресс ai-cyborg#131), доставка текста агенту, встроенные действия и границы «Удалить» (перенос `allowed-paths.test.ts`, `trashTarget`).
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -11,7 +12,7 @@ import type { TreeRowRequest } from '@cyborg-plugins/contracts';
 import type { InlinePlugin } from '@cyborg-harness/testing';
 import { BUILTIN_ITEMS, type TreeActionItem } from '../actions.ts';
 import type { Inspection } from '../actions-host.ts';
-import { files, repo, rig, until } from './kit.ts';
+import { fakeSessions, files, GIT_ENV, repo, rig, until } from './kit.ts';
 
 function plugin(id: string, contract: string, version: `${number}.${number}`, impl: object): InlinePlugin {
   return {
@@ -182,5 +183,36 @@ describe('действия дерева в главной части', () => {
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }
+  });
+
+  it('«Удалить» не уносит репозиторий другого проекта и каталог живой сессии внутри дерева, ни сами, ни вместе с каталогом выше', async () => {
+    using r = repo();
+    files(r.dir, { 'libs/other/a.txt': 'a', 'listed/one/a.txt': 'a', 'real/two/a.txt': 'a', 'spare/a.txt': 'a' });
+    // Корень сессии по событиям - корень git её каталога, поэтому это вложенный репозиторий.
+    files(r.dir, { 'moved/three/a.txt': 'a' });
+    execFileSync('git', ['init', '-q', path.join(r.dir, 'moved', 'three')], { env: GIT_ENV });
+    symlinkSync(path.join(r.dir, 'real'), path.join(r.dir, 'alias'));
+    const s = fakeSessions('1.4');
+    s.tabs = [
+      { id: 's1', title: 'CC-1', cwd: path.join(r.dir, 'listed', 'one') },
+      { id: 's2', title: 'CC-2', cwd: path.join(r.dir, 'alias', 'two') },
+    ];
+    const trashed: string[] = [];
+    const shell = { openPath: async () => undefined, openExternal: async () => undefined, trashItem: async (file: string) => void trashed.push(file) };
+    await using t = await rig({ sessions: s, os: { shell } });
+    const project = (id: string, dir: string) => ({ id, name: id, description: '', repos: [dir] });
+    await t.run('projects.save', { projects: [project('p1', r.dir), project('p2', path.join(r.dir, 'libs', 'other'))], lastProjectId: 'p1' });
+    await t.view();
+    s.emit('s3', { type: 'cwd', cwd: path.join(r.dir, 'moved', 'three') });
+    await until('сессия по событию', async () => (await t.view()).scopes.some((scope) => scope.id === 'session:s3'));
+    for (const kept of ['libs/other', 'listed/one', 'real/two', 'moved/three']) {
+      await assert.rejects(t.run('files.trash', path.join(r.dir, kept)), /Корень проекта или сессии не удаляется/, kept);
+      await assert.rejects(t.run('files.trash', path.join(r.dir, path.dirname(kept))), /Внутри есть корень проекта или сессии/, kept);
+    }
+    assert.deepEqual(trashed, []);
+    const free = path.join(r.dir, 'spare');
+    await t.run('files.trash', free);
+    await t.run('files.trash', path.join(r.dir, 'listed', 'one', 'a.txt'));
+    assert.deepEqual(trashed, [free, path.join(r.dir, 'listed', 'one', 'a.txt')]);
   });
 });

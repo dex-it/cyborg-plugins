@@ -46,6 +46,8 @@ export interface Scopes {
   list(): Promise<{ readonly infos: ScopeInfo[]; readonly auto: string; readonly switched: number }>;
   rootsOf(scope: string): Promise<Resolved>;
   state(scope: string): ScopeState;
+  /** Что «Удалить» не уносит: репозитории всех проектов и каталоги живых сессий. Не прочиталось - исключение. */
+  keptDirs(): Promise<string[]>;
   /** Репозитории проектов (для `switchable`): обновляются при каждом `rootsOf` и перемене проектов. */
   readonly projectRepos: ReadonlySet<string>;
   dispose(): void;
@@ -305,6 +307,16 @@ export function createScopes(ctx: PluginContext, changed: () => void, remote: Re
         states.set(scope, s);
       }
       return s;
+    },
+    async keptDirs() {
+      const p = projects();
+      const s = sessions();
+      const all = typeof p?.list === 'function' ? (await p.list()).flatMap((x) => x.repos) : [];
+      const tabs = typeof s?.list === 'function' ? await s.list() : [];
+      const live = [...tracks.values()].filter((t) => t.exited !== true && !remote.tabs.some((r) => r.id === t.id));
+      await Promise.all(live.map((t) => t.ready));
+      const own = tabs.filter((t) => t.remote === undefined).map((t) => t.cwd);
+      return [...new Set([...all, ...own, ...live.map((t) => t.root ?? '')])].filter((dir) => dir !== '');
     },
     get projectRepos() {
       return repos;
