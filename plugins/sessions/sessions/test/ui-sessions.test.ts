@@ -74,3 +74,53 @@ describe('вид «Сессии»: новая сессия и терминал',
     });
   });
 });
+
+describe('вид «Сессии»: бросок пути (FR-3002)', () => {
+  const transfer = (types: string[], files: object[] = []) => ({ types, files, getData: () => '', dropEffect: '' });
+
+  it('идущая сессия принимает, у завершённой курсор «нельзя», текст и вкладку зона не перехватывает (HA-0305)', async () => {
+    await using r = await rig();
+    await r.sessions.create({ cwd: r.repoA });
+    await mounted(r, async (m) => {
+      const term = await until(() => m.ui.terms[0], 'терминал создан');
+      await until(() => term.opened, 'терминал поставлен в узел');
+      const zone = m.root.findAll((e) => e.className === 'term-host')[0]!;
+      const [tab] = m.tabs();
+      for (const target of [zone, tab!]) {
+        const own = transfer(['Files']);
+        assert.equal(target.fire('dragover', { dataTransfer: own }).prevented, true);
+        assert.equal(own.dropEffect, 'copy');
+        for (const types of [['text/plain'], ['application/x-cyborg-tab']]) {
+          assert.equal(target.fire('dragover', { dataTransfer: transfer(types) }).prevented, false, types.join());
+        }
+      }
+      r.last().exit(0);
+      await until(() => tab!.getAttribute('data-state') === 'exited', 'сессия завершена');
+      for (const target of [zone, tab!]) {
+        const over = transfer(['Files']);
+        assert.equal(target.fire('dragover', { dataTransfer: over }).prevented, true);
+        assert.equal(over.dropEffect, 'none');
+        target.fire('drop', { dataTransfer: transfer(['Files'], [{ path: '/x/y' }]) });
+      }
+      await settle(50);
+      assert.deepEqual(term.pasted, []);
+    });
+    r.clean();
+  });
+
+  it('бросок на вкладку чужой сессии вставляет путь в неё и показывает её терминал (HA-0306)', async () => {
+    await using r = await rig();
+    await r.sessions.create({ cwd: r.repoA });
+    await r.sessions.create({ cwd: r.repoB });
+    await mounted(r, async (m) => {
+      await until(() => m.ui.terms.length === 2 && m.ui.terms.every((t) => t.opened), 'два терминала');
+      const [first, second] = m.tabs();
+      assert.equal(second!.getAttribute('aria-selected'), 'true');
+      m.ui.drop.value = { from: 'files', path: `${r.repoA}/a b.txt` };
+      first!.fire('drop', { dataTransfer: transfer(['Files']) });
+      await until(() => first!.getAttribute('aria-selected') === 'true', 'вкладка выбрана');
+      assert.deepEqual(m.ui.terms.flatMap((t) => t.pasted), [`'${r.repoA}/a b.txt' `]);
+    });
+    r.clean();
+  });
+});

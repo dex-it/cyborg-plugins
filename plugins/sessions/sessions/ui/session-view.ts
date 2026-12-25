@@ -2,7 +2,7 @@ import { commandBars } from './command-bar.ts';
 import type { Disposable, UiContext, UiTerminal } from '@cyborg-harness/contracts';
 import { cy, el } from './dom.ts';
 import { returnTarget, staleTitle, tabTooltip, type TabInfo } from '../tab-info.ts';
-import { dropIntoSession, TREE_PATH_MIME } from './drop-path.ts';
+import { acceptsDrop, dropIntoSession, TREE_PATH_MIME } from './drop-path.ts';
 import { DEFAULT_FONT_SIZE, stepFontSize, WheelStepper } from './font-size.ts';
 import { neighborAfterClose } from './neighbor.ts';
 import { OutputGate } from './output-gate.ts';
@@ -12,7 +12,7 @@ import { SideDialog } from './side-dialog.ts';
 import type { SideAnswer } from '../side-question.ts';
 import { remoteTab } from './remote-paste.ts';
 import { NO_OFFER, type Offer } from './suggested.ts';
-import { bindTabDrag, bindTablist, markTab, selectTab } from './tabs.ts';
+import { bindTabDrag, bindTablist, markTab, selectTab, TAB_DRAG_MIME } from './tabs.ts';
 import type { TermFacade, TermFactory } from './term-facade.ts';
 import { DecModes } from './term-modes.ts';
 import { applyOrder, ViewMemory } from './view-memory.ts';
@@ -236,27 +236,42 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       (event as Event).stopPropagation();
       void closeTab(pane);
     });
-    // Бросок пути на терминал (FR-3002): путь строки дерева отдаёт ядро (`ctx.drag.drop`), путь файла ОС - `ctx.drag.pathForFile` (FR-3004, ядро rc.16);
-    // в терминал они идут в кавычках оболочки (FR-3003), вне зоны терминала ничего не происходит (FR-3005).
-    host.addEventListener('dragover', (event) => {
-      const types = Array.from((event as DragEvent).dataTransfer?.types ?? []);
-      if (!types.includes('application/x-cyborg-tab')) (event as Event).preventDefault();
+    bindPathDrop(host, pane);
+    bindPathDrop(tab, pane);
+    describeTab(pane);
+    return pane;
+  }
+
+  // ---------- бросок пути ----------
+  const exited = (pane: Pane): boolean => pane.info.state === 'exited' || pane.exitCode !== undefined;
+
+  /**
+   * Бросок пути на терминал или на вкладку сессии (FR-3002): путь строки дерева отдаёт ядро (`ctx.drag.drop`), путь файла ОС - `ctx.drag.pathForFile`
+   * (FR-3004, ядро rc.16); в терминал они идут в кавычках оболочки (FR-3003), вне этих зон ничего не происходит (FR-3005). Перетаскивание без файла и пути
+   * дерева (текст, вкладка) зона не перехватывает; над завершённой сессией курсор «нельзя».
+   */
+  function bindPathDrop(zone: HTMLElement, pane: Pane): void {
+    zone.addEventListener('dragover', (event) => {
+      const data = (event as DragEvent).dataTransfer;
+      if (!data || !acceptsDrop(Array.from(data.types ?? []))) return;
+      (event as Event).preventDefault();
+      data.dropEffect = exited(pane) ? 'none' : 'copy';
     });
-    host.addEventListener('drop', (event) => {
+    zone.addEventListener('drop', (event) => {
+      const data = (event as DragEvent).dataTransfer;
+      if (data?.types && Array.from(data.types).includes(TAB_DRAG_MIME)) return;
       (event as Event).preventDefault();
       // `dataTransfer` после обработчика пуст, поэтому файлы берутся сразу. Перетаскивание из дерева ядро ведёт настоящим файлом, так что `files` есть и у него:
       // путь строки дерева главнее.
-      const files = (event as DragEvent).dataTransfer?.files;
+      const files = data?.files;
       const paths = typeof ctx.drag.pathForFile === 'function' ? Array.from(files ?? [], (file) => ctx.drag.pathForFile(file)) : [];
       void ctx.drag.drop().then((dropped) => {
         if (!pane.term) return;
-        const data = { types: [TREE_PATH_MIME], getData: () => dropped?.path ?? '', files: [] as unknown as FileList };
+        const tree = { types: [TREE_PATH_MIME], getData: () => dropped?.path ?? '', files: [] as unknown as FileList };
         const os = { types: ['Files'], getData: () => '', files: paths as unknown as FileList };
-        dropIntoSession({ exited: pane.info.state === 'exited', term: pane.term }, dropped ? data : os, (path) => path as unknown as string, () => select(pane.doc));
+        dropIntoSession({ exited: exited(pane), term: pane.term }, dropped ? tree : os, (path) => path as unknown as string, () => select(pane.doc));
       }, () => undefined);
     });
-    describeTab(pane);
-    return pane;
   }
 
   // ---------- кнопки модели ----------

@@ -58,7 +58,7 @@ export function bindTablist(list: HTMLElement, label: string): void {
 }
 
 // Свой тип данных: вкладка не принимается зонами броска пути (acceptsDrop), и терминал её не вставит.
-const TAB_DRAG_MIME = 'application/x-cyborg-tab';
+export const TAB_DRAG_MIME = 'application/x-cyborg-tab';
 let dragged: HTMLElement | null = null;
 
 /** Перестановка вкладок с draggable мышью внутри списка; порядок в данных и в DOM меняет onMove(перетащенная, цель). */
