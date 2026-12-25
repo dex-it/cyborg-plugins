@@ -181,7 +181,7 @@ export function uiRig(r: Rig, view: string, options: UiOptions = {}): UiRig {
   };
 
   const projects = {
-    selected: async () => (r.projects.selectedName === null ? null : { id: 'p1', name: r.projects.selectedName, description: '', repos: [...r.projects.repos] }),
+    selected: async () => (r.projects.selectedName === null ? null : { id: r.projects.selectedId, name: r.projects.selectedName, description: '', repos: [...r.projects.repos] }),
     list: async () => [{ id: 'p1', name: 'Проект', description: '', repos: [...r.projects.repos] }],
   };
   const ctx = {

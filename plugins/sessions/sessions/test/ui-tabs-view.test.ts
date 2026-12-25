@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { InlinePlugin } from '@cyborg-harness/testing';
 import { until, type FakeElement } from './dom.ts';
-import { rig, type Rig } from './kit.ts';
+import { rig, type ProjectsFake, type Rig } from './kit.ts';
 import { labelOf, mounted, titleOf } from './ui-kit.ts';
 
 const task = (key: string, title: string, status = 'открыта') => ({ key, title, status, url: `https://tracker/${key}` });
@@ -185,6 +185,62 @@ describe('вид «Сессии»: порядок вкладок, закрыти
       assert.equal(r.kernel.window.dialog, undefined);
       assert.equal(a.getAttribute('aria-selected'), 'true', 'сосед слева');
       assert.equal(r.kernel.documents.length, 1, 'документ закрытой вкладки убран из окна');
+    });
+  });
+});
+
+describe('вид «Сессии»: вкладки выбранного проекта (FR-10011)', () => {
+  it('полоса и сосед после закрытия - по проекту; смена проекта включает его вкладку, без вкладок - пустой экран; показ чужой сессии переключает проект', async () => {
+    let fake: ProjectsFake | undefined;
+    const choose = (id: string): void => {
+      fake!.selectedId = id;
+      fake!.select(id);
+    };
+    const projectsPlugin: InlinePlugin = {
+      manifest: { id: 'projects', version: '1.0.0', engines: { cyborg: '^1' }, commands: { 'projects.select': { args: ['string'], callers: 'plugins' } } },
+      module: {
+        activate(ctx) {
+          ctx.commands.register('projects.select', (id) => choose(String(id)));
+          return undefined;
+        },
+      },
+    };
+    await using r = await rig({ extra: [projectsPlugin] });
+    fake = r.projects;
+    r.projects.others.push({ id: 'p2', repos: [r.repoB] });
+    const first = await r.sessions.create({ cwd: r.repoA });
+    await r.sessions.create({ cwd: r.repoA });
+    choose('p2');
+    await r.sessions.create({ cwd: r.repoB });
+    choose('p1');
+    await mounted(r, async (m) => {
+      const visible = (): string[] => m.tabs().filter((t) => !t.hidden).map(labelOf);
+      const selected = (): string[] => m.tabs().filter((t) => t.getAttribute('aria-selected') === 'true').map(labelOf);
+      await until(() => m.tabs().length === 3, 'три вкладки');
+      assert.deepEqual(visible(), ['Claude Code 1 · repo-a', 'Claude Code 2 · repo-a']);
+      assert.deepEqual(selected(), ['Claude Code 2 · repo-a']);
+      m.tabs()[0]!.fire('click');
+
+      choose('p2');
+      await until(() => visible().join() === 'Claude Code 3 · repo-b', 'полоса проекта p2');
+      assert.deepEqual(selected(), ['Claude Code 3 · repo-b']);
+      choose('p1');
+      await until(() => visible().length === 2, 'полоса проекта p1');
+      assert.deepEqual(selected(), ['Claude Code 1 · repo-a'], 'возврат на последнюю вкладку проекта');
+
+      // Закрытие последней вкладки проекта не уводит в чужой.
+      choose('p2');
+      await until(() => selected().join() === 'Claude Code 3 · repo-b', 'вкладка p2');
+      m.tabs()[2]!.byClass('close')[0]!.fire('click');
+      await m.ui.answer('yes');
+      await until(() => m.tabs().length === 2, 'вкладка закрыта');
+      assert.deepEqual([visible(), selected()], [[], []]);
+      assert.equal(m.root.find('empty').hidden, false, 'пустой экран проекта');
+
+      await r.sessions.reveal(first.sessionId);
+      await until(() => selected().join() === 'Claude Code 1 · repo-a', 'показ сессии другого проекта');
+      assert.equal(r.projects.selectedId, 'p1');
+      assert.equal(m.root.find('empty').hidden, true);
     });
   });
 });

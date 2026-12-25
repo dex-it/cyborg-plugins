@@ -61,7 +61,7 @@ export interface Bridge {
   nudge(): void;
   /** Сессию открыли командой (в том числе из вида «Сессии проекта»): вкладки перечитываются, новая показывается. */
   opened(sessionId: string): void;
-  /** Выбранный проект сменился: вид «Сессии проекта» перечитывает историю. */
+  /** Выбранный проект сменился: вид «Сессии» перечитывает вкладки, «Сессии проекта» - историю. */
   projectChanged(): void;
   tabs(): Promise<TabInfo[]>;
   /** Вкладку закрыл человек в окне или вид: процесс завершается, метки уходят. */
@@ -158,6 +158,7 @@ export function createBridge(
           title: composeTitle(doc.title, {}, await placeOf(agent, cwd, cwd === null ? addDirs : [cwd, ...addDirs], data.project)),
           agent,
           cwd,
+          ...(typeof data.project === 'string' && { project: data.project }),
           state: 'exited',
           labels: {},
           previous: true,
@@ -179,6 +180,7 @@ export function createBridge(
         title: composeTitle(tab.title, labels, place),
         agent: tab.agent,
         cwd: r.cwd ?? tab.dirs[0] ?? null,
+        ...(tab.project !== undefined && { project: tab.project }),
         state,
         ...(state === 'waiting' && r.reason !== undefined && { reason: r.reason }),
         labels,
@@ -208,13 +210,23 @@ export function createBridge(
     nudge();
   }
 
+  /** Показ сессии другого проекта переключает выбранный проект (session:reveal ai-cyborg): иначе её вкладки в полосе нет. */
+  async function selectProjectOf(projectId: string | undefined): Promise<void> {
+    if (projectId === undefined) return;
+    const selected = await ctx.contracts.get('cyborg.projects', 1)?.selected().catch(() => null);
+    if (selected?.id === projectId) return;
+    await ctx.commands.run('projects.select', projectId).catch((error: unknown) => ctx.log(`проект ${projectId} не выбран: ${messageOf(error)}`, 'warn'));
+  }
+
   function decorate(contract: SessionsV12): SessionsV12 {
     return {
       ...contract,
       async reveal(sessionId) {
         await contract.reveal(sessionId);
         const tab = registry.get(sessionId);
-        if (tab) post({ type: 'reveal', doc: tab.doc });
+        if (!tab) return;
+        await selectProjectOf(tab.project);
+        post({ type: 'reveal', doc: tab.doc });
       },
       async create(request) {
         const handle = await contract.create(request);
@@ -236,7 +248,8 @@ export function createBridge(
     const tab = registry.get(sessionId);
     if (tab) post({ type: 'reveal', doc: tab.doc });
   };
-  const projectChanged = (): void => void history.post({ changed: true }).catch(() => undefined);
+  // Полоса вкладок и «Сессии проекта» - по выбранному проекту: оба вида перечитывают.
+  const projectChanged = (): void => nudge();
   return { decorate, nudge, opened, projectChanged, tabs, closeTab };
 }
 

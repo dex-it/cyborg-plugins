@@ -49,6 +49,8 @@ export interface ProjectsFake {
   setRoots(roots: string[]): Promise<void>;
   /** Название выбранного проекта; `null` - проект не выбран (по умолчанию выбран «Проект»). */
   selectedName: string | null;
+  /** id выбранного проекта, пока он выбран. */
+  selectedId: string;
   /** Выбрать проект или снять выбор: подписчики `onChange` получают событие. */
   select(name: string | null): void;
 }
@@ -61,9 +63,10 @@ export function fakeProjects(initial: readonly string[]): ProjectsFake {
     others: [],
     setRoots: async () => undefined,
     selectedName: 'Проект',
+    selectedId: 'p1',
     select(name) {
       state.selectedName = name;
-      for (const listener of listeners) listener({ type: 'selected', projectId: name === null ? null : 'p1' });
+      for (const listener of listeners) listener({ type: 'selected', projectId: name === null ? null : state.selectedId });
     },
     plugin: {
       manifest: { id: 'fake-projects', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'cyborg.projects': '1.0' }, permissions: { 'security.roots': true } },
@@ -74,7 +77,7 @@ export function fakeProjects(initial: readonly string[]): ProjectsFake {
           state.setRoots = async (roots) => void (await ctx.os.security?.setRoots(roots));
           ctx.contracts.provide('cyborg.projects', '1.0', {
             list: async () => [{ id: 'p1', name: 'Проект', description: '', repos: [...state.repos] }, ...state.others.map((p) => ({ id: p.id, name: p.id, description: '', repos: [...p.repos] }))],
-            selected: async () => (state.selectedName === null ? null : { id: 'p1', name: state.selectedName, description: '', repos: [...state.repos] }),
+            selected: async () => (state.selectedName === null ? null : { id: state.selectedId, name: state.selectedName, description: '', repos: [...(state.others.find((p) => p.id === state.selectedId)?.repos ?? state.repos)] }),
             hasSelected: async () => state.selectedName !== null,
             roots: async () => [],
             onChange: (listener) => {

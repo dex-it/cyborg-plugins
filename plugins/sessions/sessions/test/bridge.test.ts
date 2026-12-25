@@ -25,7 +25,7 @@ test('sessions.tabs: состояние, каталог, метки и заго�
   const proc = r.last();
   let tabs = (await r.run('sessions.tabs')) as TabInfo[];
   assert.equal(tabs.length, 1);
-  assert.deepEqual(tabs[0], { doc: r.kernel.documents[0]?.id, sessionId: first.sessionId, title: 'Claude Code 1 · repo-a', agent: 'agent-claude-code', cwd: r.repoA, state: 'starting', labels: {}, previous: false });
+  assert.deepEqual(tabs[0], { doc: r.kernel.documents[0]?.id, sessionId: first.sessionId, title: 'Claude Code 1 · repo-a', agent: 'agent-claude-code', cwd: r.repoA, project: 'p1', state: 'starting', labels: {}, previous: false });
   await r.armed(proc);
   await r.hook(proc, { hook_event_name: 'PostToolUse', cwd: '/moved', tool_name: 'EnterWorktree' });
   await r.hook(proc, { hook_event_name: 'Notification', notification_type: 'agent_needs_input' });

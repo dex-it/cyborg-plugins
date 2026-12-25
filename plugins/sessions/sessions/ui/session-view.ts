@@ -98,6 +98,11 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
   const offers = new Map<string, Offer>();
   let order: string[] = [];
   let active: string | null = null;
+  /** Выбранный проект (FR-10011): `undefined` - плагина проектов нет и показано всё, `null` - проект не выбран. */
+  let project: string | null | undefined;
+  let synced = false;
+  /** Последняя выбранная вкладка каждого проекта: на неё возвращает смена проекта. */
+  const lastOf = new Map<string, string>();
   let fontSize = memory.fontSize;
   let disposed = false;
 
@@ -156,6 +161,13 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
   );
 
   // ---------- вкладки ----------
+  /** Вкладки выбранного проекта в порядке полосы; остальные скрыты, их терминалы живут дальше. */
+  const inProject = (pane: Pane): boolean => project === undefined || pane.info.project === undefined || pane.info.project === project;
+  const shown = (): string[] => order.filter((doc) => {
+    const pane = panes.get(doc);
+    return pane !== undefined && inProject(pane);
+  });
+
   const hide = (pane: Pane): void => {
     pane.body.hidden = pane.doc !== active;
   };
@@ -165,11 +177,13 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     // Выбор вкладки - `cyborg.sessions.active` для дерева и поиска.
     void run('sessions.active', ...(active === null ? [] : [active])).catch(() => undefined);
     for (const pane of panes.values()) {
+      pane.tab.hidden = !inProject(pane);
       selectTab(pane.tab, pane.doc === active);
       hide(pane);
     }
-    empty.hidden = panes.size > 0;
+    empty.hidden = shown().length > 0;
     const pane = active === null ? undefined : panes.get(active);
+    if (pane?.info.project !== undefined) lastOf.set(pane.info.project, pane.doc);
     // FR-10009: вкладка выбранной сессии прокручивается в видимую часть полосы минимальным сдвигом.
     pane?.tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     if (pane?.term) {
@@ -368,7 +382,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
 
   async function closeTab(pane: Pane): Promise<void> {
     if (pane.info.state !== 'exited' && !pane.info.previous && !(await ask('Сессия ещё работает', 'Завершить её и закрыть вкладку?', 'Завершить'))) return;
-    const next = active === pane.doc ? neighborAfterClose(order, pane.doc) : active;
+    const next = active === pane.doc ? neighborAfterClose(shown(), pane.doc) : active;
     try {
       await run('sessions.close-tab', pane.doc);
     } catch (error) {
@@ -516,7 +530,17 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     return refreshing;
   }
 
+  async function selectedProject(): Promise<string | null | undefined> {
+    try {
+      const projects = await ctx.contracts.get('cyborg.projects', 1);
+      return projects ? ((await projects.selected())?.id ?? null) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   async function sync(): Promise<void> {
+    const current = await selectedProject();
     let tabs: TabInfo[];
     try {
       tabs = (await run('sessions.tabs')) as TabInfo[];
@@ -561,8 +585,16 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       showNotice(pane);
       void attach(pane);
     }
-    if (active === null || !panes.has(active)) select(order[order.length - 1] ?? null);
-    else select(active);
+    // Первое чтение - не смена проекта: выбирается последняя вкладка, как и раньше.
+    const switched = synced && current !== project;
+    synced = true;
+    project = current;
+    const visible = shown();
+    if (active !== null && visible.includes(active)) select(active);
+    else {
+      const last = switched && typeof project === 'string' ? lastOf.get(project) : undefined;
+      select(last !== undefined && visible.includes(last) ? last : (visible[switched ? 0 : visible.length - 1] ?? null));
+    }
   }
 
   bindTabDrag(strip, (from, to) => {
