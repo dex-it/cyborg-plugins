@@ -9,12 +9,15 @@ export interface FakeEvent {
   stopped: boolean;
   preventDefault(): void;
   stopPropagation(): void;
+  stopImmediatePropagation(): void;
   [key: string]: unknown;
 }
 type Handler = (event: FakeEvent) => void;
 
 const FRAGMENT = '#FRAGMENT';
 const doc: { activeElement: FakeElement | null } = { activeElement: null };
+/** Слушатели `document` (захват): получают событие любого элемента раньше него самого. */
+const documentListeners = new Map<string, Handler[]>();
 
 /** Простые селекторы: `[role="treeitem"]`, `.класс`, `.класс.другой`, `тег`. */
 function matches(element: FakeElement, selector: string): boolean {
@@ -135,10 +138,11 @@ export class FakeElement {
   }
   click(): void {
     this.clicks++;
-    this.fire('click');
+    this.fire('click', { detail: 0 });
   }
   /** Событие на элементе с всплытием к родителям, как от настоящего DOM. */
   fire(type: string, extra: Record<string, unknown> = {}): FakeEvent {
+    let immediate = false;
     const event: FakeEvent = {
       type,
       target: this,
@@ -150,13 +154,18 @@ export class FakeElement {
       stopPropagation() {
         this.stopped = true;
       },
+      stopImmediatePropagation() {
+        this.stopped = true;
+        immediate = true;
+      },
       ...extra,
     };
     const chain: FakeElement[] = [];
     for (let e: FakeElement | undefined = this; e; e = e.parent) chain.push(e);
     // Захват - от корня к цели, затем всплытие от цели к корню.
-    for (const e of [...chain].reverse()) if (!event.stopped) for (const h of e.captures.get(type) ?? []) h(event);
-    for (const e of chain) if (!event.stopped) for (const h of e.listeners.get(type) ?? []) h(event);
+    for (const h of documentListeners.get(type) ?? []) h(event);
+    for (const e of [...chain].reverse()) if (!event.stopped) for (const h of e.captures.get(type) ?? []) if (!immediate) h(event);
+    for (const e of chain) if (!event.stopped) for (const h of e.listeners.get(type) ?? []) if (!immediate) h(event);
     return event;
   }
   /** Поиск по id в поддереве. */
@@ -176,10 +185,14 @@ export class FakeElement {
 /** Подменяет `document` на время `body`. */
 export async function withDocument<T>(body: () => Promise<T>): Promise<T> {
   doc.activeElement = null;
+  documentListeners.clear();
   const document = {
     createElement: (tag: string) => new FakeElement(tag),
     createDocumentFragment: () => new FakeElement(FRAGMENT),
     hasFocus: () => true,
+    addEventListener: (type: string, handler: Handler) => void documentListeners.set(type, [...(documentListeners.get(type) ?? []), handler]),
+    removeEventListener: (type: string, handler: Handler) => void documentListeners.set(type, (documentListeners.get(type) ?? []).filter((h) => h !== handler)),
+    defaultView: new FakeElement('window'),
     get activeElement() {
       return doc.activeElement;
     },

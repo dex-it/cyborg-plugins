@@ -23,12 +23,25 @@ const LABEL: Readonly<Record<string, string>> = {
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** Строка дерева как источник перетаскивания (FR-3001): перетаскивание ведёт ядро (`ctx.drag`), Chromium не пускает его из фрейма в фрейм другого процесса. */
+/**
+ * Строка дерева как источник перетаскивания (FR-3001): перетаскивание ведёт ядро (`ctx.drag`), Chromium не пускает его из фрейма в фрейм другого процесса.
+ * Начатое перетаскивание клика не вызывает: свой `dragstart` отменён, и отпускание на той же строке Chromium считает кликом. Зовётся раньше, чем строка получает свой обработчик клика.
+ */
 export function makeDraggable(row: HTMLElement, path: string, ctx: Pick<UiContext, 'drag'>): void {
+  let dragged = false;
   row.draggable = true;
+  row.addEventListener('mousedown', () => {
+    dragged = false;
+  });
   row.addEventListener('dragstart', (event) => {
     event.preventDefault();
+    dragged = true;
     ctx.drag.start(path);
+  });
+  row.addEventListener('click', (event) => {
+    // `detail` 0 - клик с клавиатуры (`row.click()`), перетаскивания перед ним не было.
+    if (dragged && (event as MouseEvent).detail !== 0) event.stopImmediatePropagation();
+    dragged = false;
   });
 }
 
@@ -59,6 +72,15 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   menu.addEventListener('keydown', (event) => {
     if ((event as KeyboardEvent).key === 'Escape') closeMenu(menuAnchor);
   });
+  // Клик мимо закрывает меню веток, фокус не возвращается. Клик в другом виде или терминале до документа фрейма не доходит - фрейм лишь теряет фокус.
+  const outside = (event: Event): void => {
+    if (!menu.hidden && !menu.contains(event.target as Node)) closeMenu(null);
+  };
+  const away = (): void => {
+    if (!menu.hidden) closeMenu(null);
+  };
+  document.addEventListener('click', outside, true);
+  document.defaultView?.addEventListener('blur', away);
 
   /** Что человек выбрал сам: область (пусто - по умолчанию) и открытый файл. */
   let pinned = '';
@@ -295,6 +317,8 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       say(messageOf(e));
       return;
     }
+    // Пока ждали ветки, меню закрыли или открыли заново.
+    if (!list.isConnected) return;
     const all = [...branches.local.map((name) => ({ name, remote: false })), ...branches.remote.map((name) => ({ name, remote: true }))];
     let shown = all;
     const pick = async (name: string): Promise<void> => {
@@ -356,6 +380,8 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   return {
     dispose: () => {
       disposed = true;
+      document.removeEventListener('click', outside, true);
+      document.defaultView?.removeEventListener('blur', away);
       channel.dispose();
       visible.dispose();
       root.replaceChildren();

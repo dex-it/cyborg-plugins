@@ -119,6 +119,49 @@ describe('меню ветки (FR-7005)', () => {
     });
   });
 
+  it('клик мимо меню и уход фокуса из фрейма закрывают его без возврата фокуса; клик внутри меню не закрывает (FR-7005)', async () => {
+    using r = repo({ branches: ['feature'] });
+    await using t = await rig();
+    await t.setProject([r.dir]);
+    await withDocument(async () => {
+      const v = await show(t);
+      const button = v.branchButton();
+      assert.ok(button);
+      button.fire('click');
+      await until(() => v.items().length === 2, 'ветки показаны');
+      v.menu.querySelectorAll('.menu-filter')[0]?.fire('click');
+      v.menu.querySelectorAll('.menu-title')[0]?.fire('click');
+      assert.equal(v.menu.hidden, false);
+      const focused = button.focused;
+      v.root.find('bar').fire('click');
+      assert.equal(v.menu.hidden, true);
+      assert.equal(button.focused, focused, 'фокус на кнопку не возвращается');
+      button.fire('click');
+      await until(() => v.items().length === 2, 'меню открыто снова');
+      (document.defaultView as unknown as FakeElement).fire('blur');
+      assert.equal(v.menu.hidden, true);
+      v.view.dispose();
+    });
+  });
+
+  it('меню, закрытое до ответа со списком веток, не открывается ответом', async () => {
+    using r = repo({ branches: ['feature'] });
+    await using t = await rig();
+    await t.setProject([r.dir]);
+    await withDocument(async () => {
+      const v = await show(t);
+      const button = v.branchButton();
+      assert.ok(button);
+      button.fire('click');
+      v.root.find('bar').fire('click');
+      await until(() => v.ui.commands.some((c) => c.name === 'files.branches'), 'ветки спрошены');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(v.menu.hidden, true);
+      assert.deepEqual(v.items(), []);
+      v.view.dispose();
+    });
+  });
+
   it('отказ при работающей сессии приходит от cyborg.git.switch и показан в меню: ветка не сменилась, меню остаётся; сессия вышла - смена проходит', async () => {
     using r = repo({ branches: ['feature'] });
     const sessions = fakeSessions();

@@ -2,6 +2,7 @@
 // клики, отметки git, ветка и её смена (FR-7005), строка дерева как источник перетаскивания (FR-3001), гонка клика и обновления (FR-4007). Настоящий фрейм, CSP и элементы cy-* проверяет окно приложения.
 
 import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import type { Disposable, UiContext } from '@cyborg-harness/contracts';
 import { rowKey } from '../ui/tree-keys.ts';
@@ -293,6 +294,50 @@ describe('строка дерева - источник перетаскиван�
       m.rowByName('a').fire('dragstart');
       m.rows()[0]?.fire('dragstart');
       assert.deepEqual(m.ui.drag.started, [`${r.dir}/f.txt`, `${r.dir}/a`, r.dir]);
+      m.view.dispose();
+    });
+  });
+
+  it('клик по строке после начатого перетаскивания не срабатывает, следующий клик и клик с клавиатуры работают (HA-0301)', async () => {
+    using r = repo();
+    sample(r);
+    await using t = await rig();
+    await t.setProject([r.dir]);
+    await withDocument(async () => {
+      const m = await show(t);
+      const opened = () => m.ui.commands.filter((c) => c.name === 'files.open' || c.name === 'files.expand' || c.name === 'files.toggle-root');
+      for (const row of [m.rowByName('f.txt'), m.rowByName('a'), m.rows()[0]!]) {
+        row.fire('mousedown');
+        row.fire('dragstart');
+        row.fire('click', { detail: 1 });
+      }
+      await m.settle();
+      assert.deepEqual(opened(), [], 'ни файл не открыт, ни каталог не раскрыт, ни корень не свёрнут');
+      const file = m.rowByName('f.txt');
+      file.fire('mousedown');
+      file.fire('click', { detail: 1 });
+      await until(() => opened().length === 1, 'обычный клик открывает файл');
+      file.fire('mousedown');
+      file.fire('dragstart');
+      file.click();
+      await until(() => opened().length === 2, 'клик с клавиатуры после перетаскивания открывает файл');
+      m.view.dispose();
+    });
+  });
+
+  it('удалённый в git файл - строка с отметкой D: перетаскивается со своим абсолютным путём', async () => {
+    using r = repo({ files: { 'gone.txt': 'g\n' } });
+    rmSync(`${r.dir}/gone.txt`);
+    await using t = await rig();
+    await t.setProject([r.dir]);
+    await withDocument(async () => {
+      const m = await show(t);
+      await until(() => m.rows().some((x) => m.name(x) === 'gone.txt'), 'удалённый файл показан строкой');
+      const row = m.rowByName('gone.txt');
+      assert.equal(row.dataset.deleted, '1');
+      assert.equal(row.draggable, true);
+      assert.equal(row.fire('dragstart').prevented, true);
+      assert.deepEqual(m.ui.drag.started, [`${r.dir}/gone.txt`]);
       m.view.dispose();
     });
   });
