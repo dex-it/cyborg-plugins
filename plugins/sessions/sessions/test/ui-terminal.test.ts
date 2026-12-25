@@ -43,11 +43,15 @@ describe('вид «Сессии»: размер шрифта (FR-10001, ключ
       await until(() => m.ui.terms.length === 1, 'терминал');
       assert.equal(m.ui.terms[0]?.fontSize, 18);
     }, { state: { fontSize: 18 } });
-    await mounted(r, async (m) => {
+    await using junk = await rig();
+    await junk.sessions.create({ cwd: junk.repoA });
+    await mounted(junk, async (m) => {
       await until(() => m.ui.terms.length === 1, 'терминал');
       assert.equal(m.ui.terms[0]?.fontSize, 13);
     }, { state: { fontSize: 99, order: 'мусор', modes: 5 } });
-    await mounted(r, async (m) => {
+    await using broken = await rig();
+    await broken.sessions.create({ cwd: broken.repoA });
+    await mounted(broken, async (m) => {
       await until(() => m.ui.terms.length === 1, 'терминал');
       wheel(m.root, -100);
       assert.equal(m.ui.terms[0]?.fontSize, 14);

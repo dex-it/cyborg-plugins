@@ -5,6 +5,11 @@
       "type": "integer",
       "minimum": 1
     },
+    "fontSize": {
+      "type": "integer",
+      "minimum": 8,
+      "maximum": 32
+    },
     "stale": {
       "type": "object",
       "additionalProperties": {

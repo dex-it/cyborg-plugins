@@ -6,6 +6,7 @@ import { createDelegate } from './delegate.ts';
 import { createEnvRestart } from './env-restart.ts';
 import { createInput } from './input.ts';
 import { createLauncher } from './launcher.ts';
+import { provideFontSize } from './font-size-contract.ts';
 import { keptState } from './kept-state.ts';
 import { numberInTitle, Numbers } from './numbers.ts';
 import { Registry } from './registry.ts';
@@ -47,6 +48,7 @@ const plugin: PluginModule = {
       setBuiltin: (name, enabled) => delegate.setBuiltin(name, enabled),
     };
     ctx.contracts.provide('cyborg.sessions', CONTRACT_VERSION, sessions);
+    provideFontSize(ctx, kept);
     registerCommands(ctx, registry, launcher, input, bridge.opened);
     envRestart.bind(launcher, bridge);
     delegate.registerCommands();

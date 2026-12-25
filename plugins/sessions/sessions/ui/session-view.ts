@@ -3,7 +3,7 @@ import type { Disposable, UiContext, UiTerminal } from '@cyborg-harness/contract
 import { cy, el } from './dom.ts';
 import { returnTarget, staleTitle, tabTooltip, type TabInfo } from '../tab-info.ts';
 import { acceptsDrop, dropIntoSession, TREE_PATH_MIME } from './drop-path.ts';
-import { DEFAULT_FONT_SIZE, stepFontSize, WheelStepper } from './font-size.ts';
+import { DEFAULT_FONT_SIZE, stepFontSize, WheelStepper, parseFontSize } from './font-size.ts';
 import { neighborAfterClose } from './neighbor.ts';
 import { OutputGate } from './output-gate.ts';
 import { moveItem } from './reorder.ts';
@@ -632,10 +632,13 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
   create.addEventListener('click', () => void newSession());
 
   // ---------- размер шрифта ----------
+  /** Размер общий с соседними плагинами: главная часть хранит его и отдаёт контрактом `sessions.font-size`. */
+  const reportFontSize = (size: number): void => void ctx.commands.run('sessions.font-size', size).catch(() => undefined);
   function setFontSize(size: number): void {
     if (size === fontSize) return;
     fontSize = size;
     memory.setFontSize(size);
+    reportFontSize(size);
     for (const pane of panes.values()) pane.term?.setFontSize(size);
     if (active !== null) fit(panes.get(active));
   }
@@ -668,8 +671,19 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
       if (typeof sessionId === 'string' && Array.isArray(actions)) receiveOffer(sessionId, { actions: actions as Offer['actions'], ready: ready === true });
     } else if (type === 'new-session') void newSession();
     else if (type === 'font-reset') setFontSize(DEFAULT_FONT_SIZE);
+    else if (type === 'font') setFontSize(parseFontSize((message as { size?: unknown }).size));
     else if (type === 'bar') bars.refresh();
   });
+  const remembered = fontSize;
+  void ctx.commands.run('sessions.font-size').then(
+    (saved) => {
+      // Пока шёл ответ, человек мог уже крутить колесо: его размер главнее сохранённого.
+      if (fontSize !== remembered) return;
+      if (typeof saved === 'number') setFontSize(parseFontSize(saved));
+      else reportFontSize(fontSize);
+    },
+    () => undefined,
+  );
   const visible = ctx.onVisibilityChange((shown) => {
     if (shown && active !== null) fit(panes.get(active));
     bars.refresh();

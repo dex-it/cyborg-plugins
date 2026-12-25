@@ -12,7 +12,7 @@
 
 ## Члены только для плагинов поставки
 
-Члены, действующие в сессии агента или с данными человека, поставщики помечают `provides.<контракт>.bundledOnly`: плагину не из поставки ядро отвечает `PermissionDenied`. Помечены `create`, `send`, `paste`, `setLabels`, `adoptRemote`, `setBuiltin` у `cyborg.sessions`; `press`, `draft`, `shown` у `cyborg.session-bar`; `run` у `cyborg.tree-actions`; `call` у всех поставщиков `cyborg.agent-tool`; всё, кроме `facts`, у `cyborg.agent` поставщиков `agent-claude-code` (включая члены `AgentExtended`) и `remote-sessions`; `save` у `cyborg.project-settings` поставщиков `trackers` и `remote-sessions`; все члены `cyborg.remote-sessions`; `writeProjectFile` у `cyborg.projects`; `snapshot` у `cyborg.env`. Перечень сверяет `scripts/test/bundled-only.test.ts`.
+Члены, действующие в сессии агента или с данными человека, поставщики помечают `provides.<контракт>.bundledOnly`: плагину не из поставки ядро отвечает `PermissionDenied`. Помечены `create`, `send`, `paste`, `setLabels`, `adoptRemote`, `setBuiltin` у `cyborg.sessions`; `press`, `draft`, `shown` у `cyborg.session-bar`; `run` у `cyborg.tree-actions`; `call` у всех поставщиков `cyborg.agent-tool`; всё, кроме `facts`, у `cyborg.agent` поставщиков `agent-claude-code` (включая члены `AgentExtended`) и `remote-sessions`; `save` у `cyborg.project-settings` поставщиков `trackers` и `remote-sessions`; все члены `cyborg.remote-sessions`; `writeProjectFile` у `cyborg.projects`; `snapshot` у `cyborg.env`; `set` у `sessions.font-size`. Перечень сверяет `scripts/test/bundled-only.test.ts`.
 
 ## Как подключать
 
@@ -44,6 +44,7 @@ import type { SessionBar } from '@cyborg-plugins/contracts';
 | `cyborg.agent` 1.2 | many | `sessions` | `agent-claude-code` | типы ядра и необязательные `deleteHistory`, `namedHistory`, `historyFacts`, `setBuiltin` (`AgentExtended`): удаление и сведения прошлых сессий, переключатель встроенного мода |
 | `cyborg.git` 1.2 | one | `git` | `git` | `status`, `onChange` (типы ядра), `root`, `branch`, `headContent`, `branches`, `switch`, `remotes`, `files` (`GitV11`) и `grep`, `changes` (`GitV12`, поиск) |
 | `cyborg.remote-sessions` 1 | one | `sessions`, `files`, `viewer`, `search`, `command-buttons` | `remote-sessions` | `hosts`, `links`, `prepare`, `createTask`, `report`, `close`, `sleep`, `outcome`, `fs`, `search` (все только плагинам поставки) |
+| `sessions.font-size` 1 | one | `files`, `viewer` | `sessions` | `get`, `set` (только плагинам поставки), `onChange`: общий размер шрифта (FR-10001) |
 
 Отличия от проектной модели `plugins/planned-contracts.json` и от каталога контрактов ядра:
 

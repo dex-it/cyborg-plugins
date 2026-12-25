@@ -40,7 +40,10 @@ describe('плагин sessions', () => {
   });
 
   it('манифест: версия контракта, потребляемые контракты, закреплённый запуск и запрет всех шести опасных флагов', () => {
-    assert.deepEqual(manifest.provides, { 'cyborg.sessions': { version: '1.4', bundledOnly: ['create', 'send', 'paste', 'setLabels', 'adoptRemote', 'setBuiltin'] } });
+    assert.deepEqual(manifest.provides, {
+      'cyborg.sessions': { version: '1.4', bundledOnly: ['create', 'send', 'paste', 'setLabels', 'adoptRemote', 'setBuiltin'] },
+      'sessions.font-size': { version: '1.0', bundledOnly: ['set'] },
+    });
     assert.deepEqual(Object.keys(manifest.consumes).toSorted(), ['cyborg.agent', 'cyborg.agent-tool', 'cyborg.git', 'cyborg.prelaunch', 'cyborg.remote-sessions', 'cyborg.session-bar', 'cyborg.session-prompt', 'session-notifications.outcome']);
     assert.deepEqual(manifest.permissions['fs.read'], ['workspace'], 'рабочий каталог pty проверяется как чтение; сам плагин файлов не читает');
     assert.deepEqual(manifest.permissions['fs.write'], ['workspace'], 'нужен проверке ядра члена агента deleteHistory (guard fs.write); сам плагин файлов не пишет');

@@ -26,6 +26,8 @@ export type MainMessage =
   | { readonly type: 'new-session' }
   /** Сочетание клавиш: размер шрифта по умолчанию. */
   | { readonly type: 'font-reset' }
+  /** Размер шрифта изменил другой плагин (`sessions.font-size`). */
+  | { readonly type: 'font'; readonly size: number }
   /** Кнопки полосы изменились: вид перечитает `sessions.bar`. */
   | { readonly type: 'bar' };
 

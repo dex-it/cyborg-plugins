@@ -34,6 +34,8 @@ const CLOSED: Readonly<Record<string, readonly string[]>> = {
   'cyborg.project-settings': ['save'],
   // Уведомление от имени приложения с переходом в сессию.
   'session-notifications.outcome': ['dismiss', 'show'],
+  // Размер шрифта окна меняют только виды плагинов поставки.
+  'sessions.font-size': ['set'],
   // Действия на SSH-хостах и чтение с них.
   'cyborg.remote-sessions': ['close', 'createTask', 'fs', 'hosts', 'links', 'outcome', 'prepare', 'report', 'search', 'sleep'],
 };

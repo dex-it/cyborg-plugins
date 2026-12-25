@@ -19,6 +19,7 @@ declare module '@cyborg-harness/contracts' {
     'cyborg.prelaunch': { 1: ProjectPrelaunch };
     'cyborg.remote-sessions': { 1: RemoteSessionsControl };
     'session-notifications.outcome': { 1: SessionOutcomeNotices };
+    'sessions.font-size': { 1: SessionFontSize };
   }
 }
 
@@ -73,6 +74,20 @@ export interface HistoryFacts {
 export interface UnreachableHost {
   readonly host: string;
   readonly reason: string;
+}
+
+// ---------- sessions.font-size ----------
+
+/**
+ * `sessions.font-size` 1, кратность one, поставщик `sessions`: общий размер шрифта терминалов, просмотра файлов и дерева (FR-10001 ai-cyborg), целое 8..32, по умолчанию 13.
+ * Размер хранит поставщик; вид с колесом вне «Сессий» меняет его через `set`, а не держит свой.
+ */
+export interface SessionFontSize {
+  get(): Promise<number>;
+  /** Не целое или вне 8..32 - отказ. Только плагинам поставки. */
+  set(size: number): Promise<void>;
+  /** Слушатель получает новый размер после любого изменения, включая колесо и Ctrl+0 (Cmd+0) в «Сессиях». */
+  onChange(listener: (size: number) => void): Subscription;
 }
 
 // ---------- session-notifications.outcome ----------
