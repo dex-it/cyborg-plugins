@@ -120,6 +120,8 @@ export interface Card {
   /** Данных ещё нет: «Загрузка…». */
   pending: boolean;
   sections: Section[];
+  /** Задачи, раскрытые человеком: окно, открытое заново, раскрывает их же (HA-1109). */
+  expanded: string[];
 }
 
 export interface CardInput {
@@ -129,6 +131,8 @@ export interface CardInput {
   now: number;
   /** Открыта ли сессия по ключу MR либо `jira:KEY` (кнопка ведёт к ней). */
   hasSession(key: string): boolean;
+  /** Ключи раскрытых задач. */
+  expanded?: ReadonlySet<string>;
 }
 
 /** Уровень проекта: по MR, а у проекта без источников кода - по списку Jira (FR-11004). */
@@ -228,7 +232,7 @@ function mrSection(id: MrSection['id'], title: string, mrs: Mr[], empty: string,
 export function buildCard(input: CardInput): Card {
   const { project, data } = input;
   const level = levelOfProject(project, data);
-  const card: Card = { project: project?.name ?? 'Статус', level, summary: '', notes: [], updated: data ? `обновлено ${ago(data.at, input.now)}` : '', loading: input.loading, pending: false, sections: [] };
+  const card: Card = { project: project?.name ?? 'Статус', level, summary: '', notes: [], updated: data ? `обновлено ${ago(data.at, input.now)}` : '', loading: input.loading, pending: false, sections: [], expanded: [...(input.expanded ?? [])] };
   if (!project || !hasStatusSources(project)) {
     card.notes.push({ text: 'У проекта нет источников: включите GitHub, GitLab или Jira в свойствах проекта.', error: false });
     return card;

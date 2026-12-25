@@ -19,6 +19,8 @@ export const STATUS_COMMANDS = {
   reload: 'trackers.status.reload',
   /** Детали раскрытой задачи Jira. */
   details: 'trackers.status.details',
+  /** Задача раскрыта либо свёрнута: помнится, пока карточка закрыта. */
+  expand: 'trackers.status.expand',
   /** Начать сессию по MR (`review`, `rework`, `ci`) либо задаче Jira. */
   start: 'trackers.status.start',
   /** Открыть MR или задачу Jira в браузере. */
@@ -95,6 +97,8 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
   let visible = true;
   let keys: ReadonlySet<string> = new Set();
   const starting = new Set<string>();
+  /** Раскрытые задачи выбранного проекта (HA-1109). */
+  const expanded = new Set<string>();
 
   const hub = new StatusHub({
     sources: host.sources,
@@ -117,7 +121,7 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
     const data = snapshot();
     return {
       indicator: indicatorOf(current, data),
-      card: buildCard({ project: current, data, loading: hub.loading(), now: env.now(), hasSession: (key) => keys.has(key) }),
+      card: buildCard({ project: current, data, loading: hub.loading(), now: env.now(), hasSession: (key) => keys.has(key), expanded }),
     };
   };
   const post = (view: string, message: ToStatusView | ToCardView): void => void env.channel(view).post(message).catch((error: unknown) => env.log(`вид ${view} не принял сообщение: ${messageOf(error)}`, 'warn'));
@@ -146,12 +150,14 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
   }
 
   async function projectChanged(): Promise<void> {
+    const before = current?.id;
     try {
       current = await host.project();
     } catch (error) {
       env.log(`проект для «Статуса» не прочитан: ${messageOf(error)}`, 'warn');
       current = null;
     }
+    if (current?.id !== before) expanded.clear();
     if (active) hub.projectChanged();
   }
 
@@ -207,6 +213,11 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
     if (!issue || !current) return { error: 'Задачи нет в последнем списке: обновите карточку.' };
     const result = await host.jiraDetails(current.id, issue.key).catch((error: unknown): JiraDetailsResult => ({ problem: 'error', error: messageOf(error) }));
     return 'details' in result ? { view: issueDetailView(result.details, env.now()) } : { error: result.error };
+  });
+  env.reg(STATUS_COMMANDS.expand, (key, open) => {
+    if (open !== true) return void expanded.delete(String(key));
+    const issue = issueByKey(key);
+    if (issue) expanded.add(issue.key);
   });
   // Второй аргумент - ключ записи или `{ key, button }` у своей кнопки запуска; намерение своей кнопки MR выбирает главная часть.
   env.reg(STATUS_COMMANDS.start, async (kind, target, intent): Promise<void> => {

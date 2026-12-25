@@ -198,6 +198,58 @@ describe('Вид «Статус»: окно карточки', () => {
     });
   });
 
+  it('HA-1109: раскрытая задача сообщается главной части и раскрывается в заново открытом окне', async () => {
+    await withPage(async () => {
+      const { card } = buildData();
+      const view = issueDetailView({ issue: issue('SMK-1', { description: 'Описание из Jira' }), comments: [], total: 0 }, NOW);
+      const c = fakeCtx({ data: card, answer: (call) => (call.name === 'trackers.status.details' ? { view } : undefined) });
+      const root = new FakeElement('div');
+      mountCard(asRoot(root), c.ctx);
+      const key = (): FakeElement | undefined => root.byClass('status-link').find((e) => e.text === 'SMK-1');
+      key()?.click();
+      key()?.click();
+      assert.deepEqual(c.calls.filter((x) => x.name === 'trackers.status.expand').map((x) => x.args), [['SMK-1', true], ['SMK-1', false]]);
+      const again = new FakeElement('div');
+      mountCard(asRoot(again), fakeCtx({ data: { ...card, expanded: ['SMK-1'] }, answer: (call) => (call.name === 'trackers.status.details' ? { view } : undefined) }).ctx);
+      await settle();
+      assert.match(again.text, /Описание из Jira/);
+    });
+  });
+
+  it('HA-1109: «Обновить» сбрасывает детали и ошибки открытия и перечитывает раскрытые после выборки; ответ прежнего запроса отбрасывается', async () => {
+    await withPage(async () => {
+      const { card } = buildData();
+      const detail = (text: string) => ({ view: issueDetailView({ issue: issue('SMK-1', { description: text }), comments: [], total: 0 }, NOW) });
+      let finishReload = (): void => undefined;
+      let late = (_answer: unknown): void => undefined;
+      let requests = 0;
+      const c = fakeCtx({
+        data: card,
+        answer: (call) => {
+          if (call.name === 'trackers.status.details') return ++requests === 1 ? new Promise((go) => (late = go)) : detail('Свежее описание');
+          if (call.name === 'trackers.status.reload') return new Promise<void>((go) => (finishReload = go));
+          return call.name === 'trackers.status.browse' ? { error: 'нет права' } : undefined;
+        },
+      });
+      const root = new FakeElement('div');
+      mountCard(asRoot(root), c.ctx);
+      root.byClass('status-link').find((e) => e.text === 'SMK-1')?.click();
+      root.findAll((e) => e.text === 'Открыть в Jira' && e.tagName === 'CY-BUTTON')[0]?.click();
+      await settle();
+      root.findAll((e) => e.text === 'Обновить' && e.tagName === 'CY-BUTTON')[0]?.click();
+      assert.equal(requests, 1, 'детали перечитываются после выборки, а не вместе с ней');
+      late(detail('Старое описание'));
+      await settle();
+      assert.doesNotMatch(root.text, /Старое описание/);
+      finishReload();
+      await settle();
+      await settle();
+      assert.equal(requests, 2);
+      assert.match(root.text, /Свежее описание/);
+      assert.doesNotMatch(root.text, /Браузер не открылся/);
+    });
+  });
+
   it('FR-11008, FR-11009: «Начать» и кнопки MR шлют команду запуска и закрывают окно; отказ остаётся в карточке, окно открыто', async () => {
     await withPage(async () => {
       const { card } = buildData();

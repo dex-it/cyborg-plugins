@@ -191,6 +191,27 @@ describe('Статус: большая карточка (HA-1113)', () => {
   });
 });
 
+describe('Статус: раскрытые задачи (HA-1109)', () => {
+  it('помнятся между открытиями карточки, принимаются только из списка, сбрасываются сменой проекта', async () => {
+    const r = await rig({ issues: [issue('DEX-1')] });
+    const expanded = async (): Promise<string[]> => (await r.run<CardState>(STATUS_COMMANDS.card)).card.expanded;
+    await r.run(STATUS_COMMANDS.expand, 'DEX-1', true);
+    await r.run(STATUS_COMMANDS.expand, 'OTHER-1', true);
+    await r.part.projectChanged();
+    await settle();
+    assert.deepEqual(await expanded(), ['DEX-1'], 'тот же проект - раскрытое на месте');
+    await r.run(STATUS_COMMANDS.open);
+    assert.deepEqual((r.modals[0]?.data as { expanded: string[] }).expanded, ['DEX-1']);
+    await r.run(STATUS_COMMANDS.expand, 'DEX-1', false);
+    assert.deepEqual(await expanded(), []);
+    await r.run(STATUS_COMMANDS.expand, 'DEX-1', true);
+    r.state.project = project({ id: 'p2' });
+    await r.part.projectChanged();
+    await settle();
+    assert.deepEqual(await expanded(), []);
+  });
+});
+
 describe('Статус: таймер по видимости окна (HA-1112)', () => {
   it('пока окно на виду, таймер опрашивает (фокус не нужен); свёрнутое не опрашивается; возврат на экран обновляет данные старше 5 минут', async () => {
     const r = await rig({ mrs: [mr()] });

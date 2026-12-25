@@ -37,6 +37,7 @@
     "trackers.status.window": { "args": ["boolean"] },
     "trackers.status.reload": {},
     "trackers.status.details": { "args": ["any"] },
+    "trackers.status.expand": { "args": ["any", "boolean"] },
     "trackers.status.start": { "args": ["string", "any", "string?"] },
     "trackers.status.browse": { "args": ["string", "any"] }
   },

@@ -7,7 +7,7 @@ import { NO_LAUNCH, ownButtons, readLaunch } from './launch.ts';
 
 // Вид `status-card` (окно, Escape принадлежит виду): карточка «Статус» (FR-11002, FR-11005..FR-11009; src/renderer/status.ts ai-cyborg, `render`).
 // Карточку целиком строит главная часть (`buildCard`), вид только рисует её через textContent и шлёт команды: «Обновить», детали задачи, «Начать» и кнопки MR, открыть в браузере.
-// Состояние вида - какие задачи раскрыты и их детали; данные приходят сообщением `card` при каждой перемене снимка. Нажатие вне карточки и Escape закрывают окно.
+// Состояние вида - детали раскрытых задач (какие раскрыты, помнит главная часть); данные приходят сообщением `card` при каждой перемене снимка. Нажатие вне карточки и Escape закрывают окно.
 
 type DetailState = IssueDetailView | 'loading' | { error: string };
 
@@ -17,6 +17,11 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   const expanded = new Set<string>();
   const details = new Map<string, DetailState>();
   const errors = new Map<string, string>();
+  /** Номер последнего запроса деталей задачи: запоздавший ответ, в том числе запрошенный до «Обновить», отбрасывается. */
+  const asked = new Map<string, number>();
+  let asks = 0;
+  /** Раскрытое в прошлый раз берётся из первой карточки с данными. */
+  let restored = false;
   let failure = '';
   let disposed = false;
   let launch = NO_LAUNCH;
@@ -50,17 +55,53 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       render();
     });
 
+  function load(key: string): void {
+    const ticket = ++asks;
+    asked.set(key, ticket);
+    details.set(key, 'loading');
+    const settle = (next: DetailState): void => {
+      if (disposed || asked.get(key) !== ticket) return;
+      details.set(key, next);
+      render();
+    };
+    void run('trackers.status.details', key).then(
+      (answer) => settle('view' in (answer as DetailsAnswer) ? (answer as { view: IssueDetailView }).view : { error: (answer as { error: string }).error }),
+      (error: unknown) => settle({ error: messageOf(error) }),
+    );
+  }
+
   function toggle(row: IssueRow): void {
-    if (expanded.delete(row.key)) return render();
-    expanded.add(row.key);
-    if (!details.has(row.key)) {
-      details.set(row.key, 'loading');
-      void run('trackers.status.details', row.key)
-        .then((answer) => details.set(row.key, 'view' in (answer as DetailsAnswer) ? (answer as { view: IssueDetailView }).view : { error: (answer as { error: string }).error }))
-        .catch((error: unknown) => details.set(row.key, { error: messageOf(error) }))
-        .finally(() => !disposed && render());
-    }
+    const open = !expanded.has(row.key);
+    void run('trackers.status.expand', row.key, open)?.catch(fail);
+    if (open) {
+      expanded.add(row.key);
+      if (!details.has(row.key)) load(row.key);
+    } else expanded.delete(row.key);
     render();
+  }
+
+  function restore(): void {
+    if (restored || disposed || !card || card.pending) return;
+    restored = true;
+    for (const key of card.expanded) {
+      expanded.add(key);
+      load(key);
+    }
+  }
+
+  /** «Обновить»: загруженные детали и ошибки открытия сбрасываются, раскрытые задачи перечитываются по свежему списку. */
+  function reloadCard(): void {
+    details.clear();
+    errors.clear();
+    asked.clear();
+    render();
+    void run('trackers.status.reload')
+      .catch(fail)
+      .finally(() => {
+        if (disposed) return;
+        for (const key of expanded) load(key);
+        render();
+      });
   }
 
   function detailsBox(row: IssueRow): HTMLElement {
@@ -186,7 +227,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     dot.dataset.level = card.level;
     title.append(dot, el('span', { textContent: card.project }));
     const reload = cy('cy-button', { textContent: reloadLabel(card.loading), disabled: card.loading });
-    reload.addEventListener('click', () => void run('trackers.status.reload').catch(fail));
+    reload.addEventListener('click', reloadCard);
     head.append(title, el('span', { className: 'card-spacer' }), el('span', { className: 'card-time', textContent: card.updated }), reload);
     const content = el('div', { className: 'card-body' });
     if (card.pending) content.append(el('p', { className: 'status-note', textContent: 'Загрузка…' }));
@@ -207,6 +248,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       const next = (state as CardState | undefined)?.card;
       if (disposed || mine !== version || !next) return;
       card = next;
+      restore();
       render();
     }, fail);
   };
@@ -217,6 +259,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     if (!m.card) return fetchCard();
     version++;
     card = m.card;
+    restore();
     render();
   });
   // Escape принадлежит виду (`escape: 'view'`): закрывает окно; клик вне карточки - тоже.
@@ -228,6 +271,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   };
   document.addEventListener('keydown', onKey);
   document.addEventListener('click', onOutside);
+  restore();
   render();
   loadLaunch();
   // Выборка могла кончиться между открытием окна и подпиской - то сообщение никто не получил, поэтому состояние спрашивается заново.
