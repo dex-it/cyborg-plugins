@@ -1,9 +1,10 @@
 // Перенос openablePath из test/term-links.test.ts ai-cyborg. Форму пути проверяет плагин (open-link.ts), а «существует» и «не запускается» - шлюз ядра при `shell.openPath`,
 // поэтому утверждения проверяются сквозь команду `sessions.open-path` на настоящем шлюзе: открытое видно по обращению к системной программе открытия.
 import assert from 'node:assert/strict';
-import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, realpath, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import type { InlinePlugin } from '@cyborg-harness/testing';
 import { rig } from './kit.ts';
 
 // Расширения, открытие которых - запуск программы: LAUNCHERS из src/main/open-path.ts ai-cyborg, весь список.
@@ -34,14 +35,44 @@ describe('открытие пути из вывода сессии (openablePath
   });
 
   // Расхождение с ai-cyborg (пробел, не решение плагина): там открывалось всё неисполняемое. Ядро в области записи плагина (`fs.write: workspace`
-  // нужен только ради `history.delete`) открывает одни документы, поэтому каталог и исходник репозитория проекта не открываются.
-  it('в репозитории проекта каталог и исходник не открываются: ядро пускает только документ', async () => {
+  // нужен только ради члена агента `deleteHistory`) открывает одни документы, поэтому каталог репозитория не открывается, а исходник идёт в просмотр (ниже).
+  it('в репозитории проекта без плагина просмотра каталог и исходник не открываются: ядро пускает только документ', async () => {
     const s = sink();
     await using r = await rig({ os: s.os });
     const source = path.join(r.repoA, 'a.ts');
     await writeFile(source, '');
     for (const target of [r.repoA, source]) await assert.rejects(r.run('sessions.open-path', target), /открывается только документ/, target);
     assert.deepEqual(s.opened, []);
+  });
+
+  it('исходник репозитория идёт во встроенный просмотр, а не в программу системы; каталог, файл вне репозитория и отсутствующий - отказ (FR-10012, FR-10013)', async () => {
+    const viewed: unknown[] = [];
+    const viewer: InlinePlugin = {
+      manifest: { id: 'viewer', version: '1.0.0', engines: { cyborg: '^1' }, commands: { 'viewer.open': { args: ['record'], callers: 'plugins' } } },
+      module: {
+        activate(ctx) {
+          ctx.commands.register('viewer.open', async (request) => {
+            const target = (request as { path: string }).path;
+            if (!(await stat(target)).isFile()) throw new Error('не файл');
+            viewed.push(request);
+          });
+          return undefined;
+        },
+      },
+    };
+    const s = sink();
+    await using r = await rig({ os: s.os, extra: [viewer] });
+    const source = path.join(r.repoA, 'a.ts');
+    const script = path.join(r.repoB, 'b.sh');
+    const outside = path.join(r.home, 'c.ts');
+    for (const file of [source, script, outside]) await writeFile(file, '');
+    await r.run('sessions.open-path', source);
+    await r.run('sessions.open-path', script);
+    assert.deepEqual(viewed, [{ path: source }, { path: script }]);
+    for (const target of [r.repoA, path.join(r.repoA, 'нет.ts')]) await assert.rejects(r.run('sessions.open-path', target), target);
+    await assert.rejects(r.run('sessions.open-path', path.join(r.home, 'x.sh')), 'нет такого');
+    assert.equal(viewed.length, 2);
+    assert.deepEqual(s.opened.filter((p) => p.startsWith(r.repoA) || p.startsWith(r.repoB)), [], 'программа по умолчанию для исходников не запускалась');
   });
 
   it('нет файла, относительный путь и не строка - отказ с причиной', async () => {

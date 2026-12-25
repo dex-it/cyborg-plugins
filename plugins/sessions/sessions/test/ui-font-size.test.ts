@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { describe, it, test } from 'node:test';
 import { DEFAULT_FONT_SIZE, parseFontSize, stepFontSize, WHEEL_IDLE_MS, WHEEL_STEP_PX, WheelStepper } from '../ui/font-size.ts';
 
 describe('stepFontSize', () => {
@@ -77,4 +78,11 @@ describe('WheelStepper', () => {
     assert.equal(w.push(-60, 20), -1);
     assert.ok(WHEEL_STEP_PX > 0);
   });
+});
+
+// xterm-term.ts в Node не исполняется (настоящий xterm.js требует окна), поэтому сверяется его код.
+test('шрифт терминала - свой список с запасными для Linux, а не токен темы окна (FR-5004)', async () => {
+  const source = await readFile(new URL('../ui/xterm-term.ts', import.meta.url), 'utf8');
+  assert.match(source, /^const FONT = "'JetBrains Mono', 'SF Mono', Menlo, 'DejaVu Sans Mono', 'Ubuntu Mono', monospace";$/m);
+  assert.match(source, /fontFamily: FONT,/);
 });

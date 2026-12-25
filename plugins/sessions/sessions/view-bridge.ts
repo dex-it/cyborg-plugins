@@ -296,8 +296,27 @@ function registerViewCommands(ctx: PluginContext, launcher: Launcher, hooks: Hoo
     const target = openablePath(value, ctx.os.paths.home);
     if ('error' in target) throw new Error(target.error);
     if (!ctx.os.shell?.openPath) throw new Error('открывать файлы в системе нельзя: нет права shell');
-    await ctx.os.shell.openPath(target.path);
+    try {
+      await ctx.os.shell.openPath(target.path);
+    } catch (refusal) {
+      if (!(await openSource(target.path))) throw refusal;
+    }
   });
+  /**
+   * Исходник репозитория проекта ядро программой системы не открывает - он идёт во встроенный просмотр (FR-10012, FR-10013): показ ничего не запускает.
+   * `false` - путь вне репозиториев, каталог или просмотра нет: остаётся отказ ядра.
+   */
+  async function openSource(path: string): Promise<boolean> {
+    const projects = (await ctx.contracts.get('cyborg.projects', 1)?.list().catch(() => [])) ?? [];
+    if (!projects.some((p) => p.repos.some((repo) => inside(path, repo)))) return false;
+    return Promise.resolve(ctx.commands.run('viewer.open', { path })).then(
+      () => true,
+      (error: unknown) => {
+        ctx.log(`просмотр ${path} не открыт: ${messageOf(error)}`, 'warn');
+        return false;
+      },
+    );
+  }
   ctx.commands.register('sessions.open-url', async (value) => {
     const url = webUrl(value);
     if (url === null) throw new Error('Открываются только ссылки http и https');
