@@ -179,6 +179,12 @@ describe('проверка файлов', () => {
     assert.equal(view.count, 1);
   });
 
+  it('проект без репозиториев: пробелов нет - «✓», как в ai-cyborg (HA-2005)', async () => {
+    await using f = await fixture({ repos: 0 });
+    const view = await f.view();
+    assert.deepEqual([view.level, view.count, view.repos.length], ['clear', 0, 0]);
+  });
+
   it('проект из двух репозиториев: главный не отмечен - «–»; после отметки проектные только в главном, указатель обязателен', async () => {
     await using f = await fixture({ repos: 2 });
     const [a, b] = f.dirs as [string, string];

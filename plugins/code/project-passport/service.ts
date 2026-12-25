@@ -142,8 +142,8 @@ export class PassportService {
       repos.push({ repo, main: isMain, pointerOk: ok });
     }
     const count = capabilities.filter((c) => c.gap).length + pointerGaps;
-    // Проект без репозиториев и проект из нескольких без отметки не проверены, а не «чисты».
-    const level = count > 0 ? 'gaps' : project.repos.length === 0 || (project.repos.length > 1 && !main) ? 'unchecked' : 'clear';
+    // Проект из нескольких репозиториев без отметки главного не проверен, а не «чист»; у проекта без репозиториев пробелов нет («✓», HA-2005).
+    const level = count > 0 ? 'gaps' : project.repos.length > 1 && !main ? 'unchecked' : 'clear';
     return { projectId: project.id, level, count, repos, mainRepo: main, capabilities, problems: [...new Set(problems)] };
   }
 

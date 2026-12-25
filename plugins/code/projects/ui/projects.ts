@@ -137,7 +137,8 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   const visible = ctx.onVisibilityChange((v) => {
     if (v) void reload();
   });
-  root.append(problem, list, badges, empty, bar, error);
+  // Точка паспорта - перед списком проектов (HA-2005): значки выбранного проекта.
+  root.append(problem, badges, list, empty, bar, error);
   void reload();
   return {
     dispose: () => {

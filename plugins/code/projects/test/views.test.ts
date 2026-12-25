@@ -79,6 +79,19 @@ describe('вид «Проекты»', () => {
     });
   });
 
+  it('значки выбранного проекта стоят перед списком проектов (HA-2005)', async () => {
+    await using t = await rig();
+    await t.kernel.waitForJournal({ kind: 'activated', pluginId: 'projects' });
+    await withDocument(async () => {
+      const { mount } = await import('../ui/projects.ts');
+      const root = new FakeElement('div');
+      const view = mount(asRoot(root), context(t.kernel, 'projects').ctx);
+      const order = root.children.map((c) => c.id);
+      assert.ok(order.indexOf('badges') >= 0 && order.indexOf('badges') < order.indexOf('projects'), order.join(', '));
+      view.dispose();
+    });
+  });
+
   it('«Удалить» спрашивает через слой диалогов ядра: «Отмена» оставляет проект, «Удалить» убирает', async () => {
     await using t = await rig();
     await t.kernel.waitForJournal({ kind: 'activated', pluginId: 'projects' });
