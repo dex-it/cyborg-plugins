@@ -173,7 +173,8 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   unsetButton.title = 'Снять унаследованную переменную';
   const adder = el('div', 'env-new');
   adder.append(field, add, unsetButton);
-  const close = button('Закрыть', () => void ctx.modal?.close().catch(() => undefined));
+  const closeWindow = (): void => void ctx.modal?.close().catch(() => undefined);
+  const close = button('Закрыть', closeWindow);
   close.id = 'env-close';
   const actions = el('div', 'actions');
   actions.append(close);
@@ -437,6 +438,16 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     return row;
   }
 
+  // Окно открыто с `escape: 'view'`: Escape приходит виду; список имён и строка «+ значение» гасят своё событие сами.
+  // Фокус снимается до закрытия: `change` сохраняет набранное в поле, как при закрытии `<dialog>` в ai-cyborg.
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+    e.preventDefault();
+    (document.activeElement as HTMLElement | null)?.blur();
+    closeWindow();
+  };
+  document.addEventListener('keydown', onKey);
+
   // Главная часть сообщает об изменении без данных: состояние вид читает командой.
   const listener = ctx.channel.onMessage(() => void refresh().catch((e: unknown) => showError(messageOf(e))));
   void (async () => {
@@ -452,6 +463,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   return {
     dispose: () => {
       disposed = true;
+      document.removeEventListener('keydown', onKey);
       listener.dispose();
       revealed.clear();
       outputs.clear();

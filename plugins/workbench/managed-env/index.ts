@@ -163,7 +163,7 @@ const plugin: PluginModule = {
 
     const reg = (name: string, handler: (...args: unknown[]) => unknown): void => void ctx.subscriptions.add(ctx.commands.register(`managed-env.${name}`, handler));
     reg('open', async () => {
-      await ctx.views.modal('env', { title: 'Окружение', size: { width: 820, height: 640 } });
+      await ctx.views.modal('env', { title: 'Окружение', size: { width: 820, height: 640 }, escape: 'view' });
       await commands.commit();
     });
     reg('view', () => env.view());

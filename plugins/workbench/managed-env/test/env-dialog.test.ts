@@ -274,3 +274,48 @@ describe('окно «Окружение»: команда перед запус�
     }, null, { view: { project: PROJECT, problem: 'Файл повреждён' }, refuse: 'Команда длиннее 64 КиБ' });
   });
 });
+
+describe('окно «Окружение»: Escape (FR-21014)', () => {
+  const literal = { candidates: [{ id: 'cccccccc', kind: 'literal' as const, value: 'v' }], choice: { kind: 'selected' as const, candidate: 'cccccccc' }, status: { kind: 'idle' } as EnvVarView['status'] };
+
+  it('закрывает окно; набранное в поле сначала сохраняется', () =>
+    open(variable(literal), async ({ body, calls, closed }) => {
+      const input = body().find((n) => n.getAttribute('aria-label') === 'Значение TOKEN')!;
+      input.focus();
+      // Браузер шлёт `change` при уходе фокуса из изменённого поля.
+      input.addEventListener('blur', () => void input.fire('change'));
+      input.value = 'новое';
+      input.fire('keydown', { key: 'Escape' });
+      assert.equal(closed(), 1);
+      const saved = calls.find(([name]) => name === 'managed-env.save');
+      assert.equal((saved?.[1] as { candidates: { value: string }[] }[])[0]?.candidates[0]?.value, 'новое');
+    }));
+
+  it('список имён и строка «+ значение» забирают свой Escape: окно остаётся', () =>
+    open(variable(literal), ({ root, body, closed }) => {
+      const name = root.find('env-new-name');
+      name.value = 'ZZ';
+      name.fire('input');
+      assert.equal(root.find('env-names').hidden, false);
+      name.fire('keydown', { key: 'Escape' });
+      assert.equal(root.find('env-names').hidden, true);
+      body().find((n) => n.textContent === '+ значение')!.fire('click');
+      body().find((n) => n.getAttribute('aria-label') === 'Новое значение TOKEN')!.fire('keydown', { key: 'Escape' });
+      assert.equal(closed(), 0);
+      name.fire('keydown', { key: 'Escape' });
+      assert.equal(closed(), 1);
+    }));
+
+  it('другие клавиши, ввод IME и закрытое окно вида не закрывают', () => {
+    let after: (() => void) | undefined;
+    return open(variable(literal), ({ root, closed }) => {
+      root.fire('keydown', { key: 'Enter' });
+      root.fire('keydown', { key: 'Escape', isComposing: true });
+      assert.equal(closed(), 0);
+      after = () => {
+        root.fire('keydown', { key: 'Escape' });
+        assert.equal(closed(), 0);
+      };
+    }).then(() => after?.());
+  });
+});

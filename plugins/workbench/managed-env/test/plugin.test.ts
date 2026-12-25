@@ -74,6 +74,13 @@ describe('managed-env на ядре', () => {
     await until(async () => (await r.run()) === 'выбрано|нет|от приложения');
   });
 
+  // На этом держится пометка COLORTERM: ядро ставит свой `COLORTERM` под окружение, выбранный в «Окружении» сильнее.
+  it('выбранный COLORTERM доходит до pty локальной сессии', async (t) => {
+    const r = await start(t, [{ name: 'COLORTERM', candidates: [literal(1, '24bit')], choice: selected(1) }]);
+    await r.ctx.os.pty?.spawn({ program: '/bin/sh', args: ['-c', 'true'], cols: 80, rows: 24 });
+    assert.equal(r.kernel.pty.procs.at(-1)?.options.env.COLORTERM, '24bit');
+  });
+
   it('запуск другого плагина ждёт вычисления выражений при старте', async (t) => {
     const gate = path.join(tempDir(t), 'gate');
     const r = await start(t, [{ name: 'ENVT_SECRET', candidates: [expr(1, `while [ ! -e '${gate}' ]; do sleep 0.05; done; echo готово`)], choice: selected(1) }]);
@@ -139,6 +146,7 @@ describe('managed-env на ядре', () => {
     assert.equal(item?.accelerator, 'CmdOrCtrl+Shift+E');
     const done = r.kernel.runMenuItem('managed-env', 'env');
     await until(() => !!r.kernel.window.modal);
+    assert.equal(r.kernel.window.modal?.escape, 'view');
     r.kernel.closeModal('managed-env', 'env', undefined);
     await done;
   });

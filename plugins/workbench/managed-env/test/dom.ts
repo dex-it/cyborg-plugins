@@ -13,6 +13,8 @@ type Handler = (event: FakeEvent) => void;
 
 const FRAGMENT = '#FRAGMENT';
 const doc: { activeElement: FakeElement | null } = { activeElement: null };
+/** Обработчики `document`: до них всплывают события элементов. */
+const documentListeners = new Map<string, Handler[]>();
 
 /** Простые селекторы: `[role="treeitem"]`, `.класс`, `.класс.другой`, `тег`. */
 function matches(element: FakeElement, selector: string): boolean {
@@ -142,6 +144,11 @@ export class FakeElement {
     doc.activeElement = this;
     this.fire('focusin');
   }
+  blur(): void {
+    if (doc.activeElement !== this) return;
+    doc.activeElement = null;
+    this.fire('blur');
+  }
   click(): void {
     this.clicks++;
     this.fire('click');
@@ -153,6 +160,9 @@ export class FakeElement {
       target: this,
       prevented: false,
       stopped: false,
+      get defaultPrevented() {
+        return this.prevented;
+      },
       preventDefault() {
         this.prevented = true;
       },
@@ -162,6 +172,7 @@ export class FakeElement {
       ...extra,
     };
     for (let e: FakeElement | undefined = this; e && !event.stopped; e = e.parent) for (const h of e.listeners.get(type) ?? []) h(event);
+    if (!event.stopped) for (const h of documentListeners.get(type) ?? []) h(event);
     return event;
   }
   /** Поиск по id в поддереве. */
@@ -185,7 +196,10 @@ export class FakeElement {
 /** Подменяет `document` на время `body`. */
 export async function withDocument<T>(body: () => Promise<T>): Promise<T> {
   doc.activeElement = null;
+  documentListeners.clear();
   const document = {
+    addEventListener: (type: string, handler: Handler) => void documentListeners.set(type, [...(documentListeners.get(type) ?? []), handler]),
+    removeEventListener: (type: string, handler: Handler) => void documentListeners.set(type, (documentListeners.get(type) ?? []).filter((h) => h !== handler)),
     createElement: (tag: string) => new FakeElement(tag),
     createElementNS: (_ns: string, tag: string) => new FakeElement(tag),
     createDocumentFragment: () => new FakeElement(FRAGMENT),
