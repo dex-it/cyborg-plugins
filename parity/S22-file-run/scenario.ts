@@ -17,7 +17,17 @@ const scenario: Scenario = {
   async play(w) {
     const file = path.join(w.repo, 'run.sh');
     writeFileSync(file, 'echo one\n');
-    const view = w.mount('viewer', 'main', (root, ctx) => mountViewer(root, ctx, codeStub));
+    // Кнопка ответа не ждёт, а повторный щелчок при занятом запуске главная часть молча отменяет. Подставной терминал пишет `term.runs` раньше,
+    // чем выходит, поэтому перед следующим щелчком прогон ждёт ещё и ответ команды `viewer.run`.
+    let reply: Promise<unknown> = Promise.resolve();
+    const view = w.mount('viewer', 'main', (root, ctx) => {
+      const run = (command: string, ...args: unknown[]): Promise<unknown> => {
+        const sent = ctx.commands.run(command, ...args);
+        if (command === 'viewer.run') reply = sent.catch(() => undefined);
+        return sent;
+      };
+      return mountViewer(root, { ...ctx, commands: { ...ctx.commands, run } }, codeStub);
+    });
     await w.kernel.run('viewer.open', { path: file });
     const button = await until('кнопка запуска', () => {
       const found = view.root.querySelector<HTMLElement>('#run');
@@ -29,6 +39,7 @@ const scenario: Scenario = {
     const spec = (d: { spec: unknown }) => d.spec as { message: string; buttons: { id: string }[] };
     const ran = async (count: number): Promise<string> => {
       await until(`запусков ${count}`, () => runs() >= count);
+      await reply;
       const first = out().split('\n')[0] ?? '';
       rmSync(w.program('term.out'));
       return first;
