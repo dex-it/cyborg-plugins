@@ -3,7 +3,8 @@ import { HIDDEN, isCode, listDir, sortEntries, type Entry } from './listing.ts';
 import type { Mark, RootView, ViewEntry } from './protocol.ts';
 
 // Живое дерево одной области (проект или сессия): корни, раскрытые каталоги, слежение и отметки. Основа - пилот PL-04 ядра (`playground/plugins/files`): дерево строится по `fs.list`,
-// обновляется по именам из `fs.watch` (stat на каждое известное имя, list каталога - когда имя незнакомо или имён слишком много) и не опрашивает ничего: без событий плагин не делает ни одного вызова.
+// обновляется по именам из `fs.watch` (stat на каждое известное имя, list каталога - когда имя незнакомо или имён слишком много) и не опрашивает: без событий плагин не делает ни одного вызова.
+// Исключение - корень, слежение за которым не открылось: он перечитывается раз в POLL_MS.
 // В отличие от пилота корней несколько (репозитории проекта, worktree сессии), а слежение рекурсивное только за раскрытыми корнями: свёрнутый корень не стоит ни слежения ОС, ни чтения каталогов,
 // его ветка и число изменений обновляются по оповещению поставщика отметок (индекс и голова) и по кнопке «Обновить».
 
@@ -15,6 +16,8 @@ export const RELIST_AT = 64;
  */
 export const STORM_NAMES = 16;
 export const RESYNC_QUIET_MS = 300;
+/** Слежение за раскрытым корнем не открылось (на Linux кончился `fs.inotify.max_user_watches`): его каталоги и отметки перечитываются по таймеру, как опрос дерева ai-cyborg. */
+export const POLL_MS = 5000;
 
 const hidden = (name: string): boolean => name.split('/').some((segment) => HIDDEN.has(segment));
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -56,6 +59,8 @@ export interface LiveDeps {
   remoteMarks?(root: string): Promise<TreeMark[]> | undefined;
   /** Что-то изменилось: вид просит `files.view`. */
   changed(): void;
+  /** Период запасного опроса корня без слежения; по умолчанию `POLL_MS`. */
+  readonly pollMs?: number;
 }
 
 export interface Counters {
@@ -65,6 +70,7 @@ export interface Counters {
   relists: number;
   markRuns: number;
   resyncs: number;
+  polls: number;
   /** Когда началась обработка последней пачки событий слежения (`performance.now()`): от неё считается цена дерева до сообщения виду. */
   lastBatchAt: number;
 }
@@ -79,6 +85,7 @@ interface Rt {
   changedDirs: Set<string>;
   branch: string | null | undefined;
   burst: { names: number; timer: NodeJS.Timeout | undefined };
+  poll: NodeJS.Timeout | undefined;
   queue: { running: boolean; again: boolean; done: Promise<void> };
 }
 
@@ -119,7 +126,7 @@ export function createLive(deps: LiveDeps): Live {
   const roots = new Map<string, Rt>();
   let order: string[] = [];
   const nodes = new Map<string, Node>();
-  const counters: Counters = { list: 0, stat: 0, batches: 0, relists: 0, markRuns: 0, resyncs: 0, lastBatchAt: 0 };
+  const counters: Counters = { list: 0, stat: 0, batches: 0, relists: 0, markRuns: 0, resyncs: 0, polls: 0, lastBatchAt: 0 };
   let state: ScopeState = newScopeState();
   let version = 0;
   let disposed = false;
@@ -379,7 +386,9 @@ export function createLive(deps: LiveDeps): Live {
     if (rt.burst.names < STORM_NAMES) void Promise.all(jobs).then(() => void scheduleMarks(rt));
   }
 
-  // --- перечитывание после лавины и смены ветки ---
+  // --- перечитывание после лавины, смены ветки и по опросу ---
+
+  const nodesOf = (rt: Rt): Node[] => [...nodes.values()].filter((n) => n.rt === rt).sort((a, b) => a.dir.length - b.dir.length);
 
   async function resync(node: Node): Promise<void> {
     if (nodes.get(node.dir) !== node) return;
@@ -400,7 +409,7 @@ export function createLive(deps: LiveDeps): Live {
       rt.burst.timer = undefined;
       if (disposed || roots.get(rt.spec.path) !== rt) return;
       // Родители раньше детей: ушедший каталог забирает свои узлы с собой.
-      for (const node of [...nodes.values()].filter((n) => n.rt === rt).sort((a, b) => a.dir.length - b.dir.length)) void enqueue(node, () => resync(node));
+      for (const node of nodesOf(rt)) void enqueue(node, () => resync(node));
       void scheduleMarks(rt);
     }, RESYNC_QUIET_MS);
   }
@@ -431,6 +440,7 @@ export function createLive(deps: LiveDeps): Live {
 
   function onRootClosed(rt: Rt, reason: string): void {
     if (roots.get(rt.spec.path) !== rt) return;
+    stopPoll(rt);
     rt.watch = undefined;
     rt.lost = `корень потерян: ${reason}`;
     dropSubtree(rt.spec.path);
@@ -445,13 +455,42 @@ export function createLive(deps: LiveDeps): Live {
     try {
       rt.watch = await fs.watch(rt.spec.path, (names) => onBatch(rt, names), (reason) => onRootClosed(rt, reason), { recursive: true });
       rt.watchError = undefined;
+      stopPoll(rt);
     } catch (error) {
       rt.watchError = message(error);
       deps.log(`слежение за ${rt.spec.path} не открыто: ${rt.watchError}`, 'warn');
     }
   }
 
+  function stopPoll(rt: Rt): void {
+    clearTimeout(rt.poll);
+    rt.poll = undefined;
+  }
+
+  /** Следующий опрос ставится только после конца прежнего: запросы не накладываются. */
+  function armPoll(rt: Rt): void {
+    // Непрочитанный корень (нет прав) не опрашивается: читать нечего, «Обновить» пробует снова.
+    if (disposed || rt.poll !== undefined || rt.watchError === undefined || rt.error !== undefined || rt.lost !== undefined || collapsed(rt) || roots.get(rt.spec.path) !== rt) return;
+    const timer = setTimeout(() => {
+      void poll(rt).finally(() => {
+        // Слежение успели закрыть и поставить заново - у корня уже свой таймер.
+        if (rt.poll !== timer) return;
+        rt.poll = undefined;
+        armPoll(rt);
+      });
+    }, deps.pollMs ?? POLL_MS);
+    rt.poll = timer;
+  }
+
+  async function poll(rt: Rt): Promise<void> {
+    counters.polls++;
+    // Родители раньше детей, как после лавины.
+    await Promise.all(nodesOf(rt).map((node) => enqueue(node, () => resync(node))));
+    await scheduleMarks(rt);
+  }
+
   function stopWatch(rt: Rt): void {
+    stopPoll(rt);
     rt.watch?.dispose();
     rt.watch = undefined;
     clearTimeout(rt.burst.timer);
@@ -516,6 +555,7 @@ export function createLive(deps: LiveDeps): Live {
     rt.lost = undefined;
     await startWatch(rt);
     await loadVisible(rt);
+    armPoll(rt);
   }
 
   function release(rt: Rt): void {
@@ -593,6 +633,7 @@ export function createLive(deps: LiveDeps): Live {
         changedDirs: new Set(),
         branch: undefined,
         burst: { names: 0, timer: undefined },
+        poll: undefined,
         queue: { running: false, again: false, done: Promise.resolve() },
       };
       roots.set(spec.path, rt);
@@ -649,7 +690,8 @@ export function createLive(deps: LiveDeps): Live {
       // После отказа слежения «Обновить» пробует открыть его снова.
       await startWatch(rt);
       await loadVisible(rt);
-      for (const node of [...nodes.values()].filter((n) => n.rt === rt).sort((a, b) => a.dir.length - b.dir.length)) {
+      armPoll(rt);
+      for (const node of nodesOf(rt)) {
         if (nodes.get(node.dir) === node) await relist(node).catch((error: unknown) => deps.log(`${node.dir}: ${message(error)}`, 'warn'));
       }
     }

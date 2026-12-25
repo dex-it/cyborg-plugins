@@ -41,7 +41,7 @@ interface Harness {
   names(dir: string): string[];
 }
 
-function harness(vfs: Vfs = sample()): Harness {
+function harness(vfs: Vfs = sample(), pollMs?: number): Harness {
   const logs: string[] = [];
   const changes = { n: 0 };
   const asked: string[] = [];
@@ -81,6 +81,7 @@ function harness(vfs: Vfs = sample()): Harness {
     branch: async () => h.branch,
     switchable: () => false,
     changed: () => void changes.n++,
+    ...(pollMs === undefined ? {} : { pollMs }),
   });
   return h;
 }
@@ -351,6 +352,62 @@ describe('слежение вместо опроса', () => {
     assert.ok(h.names('/r').includes('late.txt'), '«Обновить» перечитал каталог');
     assert.equal(h.root('/r').notice, null);
     assert.equal(h.vfs.live(), 1);
+    h.live.dispose();
+  });
+
+  it('слежение не открылось: раскрытые каталоги и отметки перечитываются по таймеру, свёрнутый корень не опрашивается', async () => {
+    const h = harness(sample(), 30);
+    h.vfs.watch = (async () => {
+      throw Object.assign(new Error('Unavailable: fs.inotify.max_user_watches'), { code: 'Unavailable' });
+    }) as typeof h.vfs.watch;
+    await open(h);
+    await h.live.expand('/r/a');
+    await h.live.settle();
+    // без «Обновить»: новое имя в раскрытом каталоге, отметка и ветка доходят сами
+    h.vfs.put('/r/a/late.txt');
+    h.marks = [{ path: 'a/late.txt', kind: 'untracked' }];
+    h.branch = 'other';
+    await until('имя появилось по опросу', () => h.names('/r/a').includes('late.txt'), 2000);
+    await until('отметка и ветка', () => h.root('/r').branch === 'other' && h.root('/r').changes === 1, 2000);
+    // без перемен опрос читает, но виду не сообщает
+    await h.live.settle();
+    const n = h.changes.n;
+    const polls = h.live.counters.polls;
+    await until('ещё два опроса', () => h.live.counters.polls >= polls + 2, 2000);
+    assert.equal(h.changes.n, n);
+    await h.live.toggleRoot('/r');
+    await h.live.settle();
+    const stopped = { polls: h.live.counters.polls, list: h.vfs.calls.list, asked: h.asked.length };
+    await pause(150);
+    assert.deepEqual({ polls: h.live.counters.polls, list: h.vfs.calls.list, asked: h.asked.length }, stopped);
+    h.live.dispose();
+  });
+
+  it('опрос кончается, когда слежение открылось со второй попытки, и при потерянном корне', async () => {
+    const h = harness(sample(), 30);
+    const original = h.vfs.watch.bind(h.vfs);
+    let refuse = true;
+    h.vfs.watch = (async (...args: Parameters<typeof original>) => {
+      if (refuse) throw Object.assign(new Error('Unavailable: fs.inotify.max_user_watches'), { code: 'Unavailable' });
+      return original(...args);
+    }) as typeof h.vfs.watch;
+    await open(h);
+    await until('опрос идёт', () => h.live.counters.polls > 0, 2000);
+    refuse = false;
+    await h.live.refresh();
+    const after = h.live.counters.polls;
+    await pause(150);
+    assert.equal(h.live.counters.polls, after, 'слежение открыто - опроса нет');
+    // корень без слежения удалён: опрос помечает его потерянным и останавливается
+    refuse = true;
+    await h.live.toggleRoot('/o');
+    h.vfs.remove('/o');
+    await until('корень потерян', () => /корень потерян/.test(h.root('/o').notice ?? ''), 2000);
+    await h.live.settle();
+    const lost = h.live.counters.polls;
+    await pause(150);
+    assert.equal(h.live.counters.polls, lost);
+    h.live.dispose();
   });
 
   it('корень не читается (нет прав): строка корня с причиной, остальные корни работают', async () => {
