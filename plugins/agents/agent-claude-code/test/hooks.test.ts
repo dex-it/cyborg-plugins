@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { describe, it } from 'node:test';
 import type { AgentEvent } from '@cyborg-harness/contracts';
+import { translate as remoteTranslate } from '../../../sessions/remote-sessions/events.ts';
 import { HOOK_COMMAND, hookSettings, translate, waitAfterStop, waitingReason } from '../hooks.ts';
 
 describe('waitingReason: только ожидание человека, текст по типу события без содержимого ответа', () => {
@@ -60,6 +61,13 @@ describe('translate: событие хука - событие контракта
   it('Notification: ожидание только по белому списку, остальные типы (idle_prompt) состояния не меняют', () => {
     assert.deepEqual(translate({ hook_event_name: 'Notification', notification_type: 'permission_prompt' }, undefined), [{ type: 'waiting', reason: 'Просит разрешение' }]);
     assert.deepEqual(translate({ hook_event_name: 'Notification', notification_type: 'idle_prompt' }, undefined), []);
+  });
+
+  it('PreToolUse главной модели - работа (FR-15005), субагента - нет; так же у удалённой сессии', () => {
+    for (const [side, of] of [['локальная', translate], ['на хосте', remoteTranslate]] as const) {
+      assert.deepEqual(of({ hook_event_name: 'PreToolUse', tool_name: 'Bash' }, undefined), [{ type: 'activity', tool: 'Bash' }], side);
+      assert.deepEqual(of({ hook_event_name: 'PreToolUse', tool_name: 'Bash', agent_id: 'sub-1' }, undefined), [], side);
+    }
   });
 
   it('упавший инструмент (PostToolUseFailure) - работа; инструмент субагента (agent_id) хода главной модели не меняет', () => {

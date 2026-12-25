@@ -62,7 +62,7 @@ export function translate(hook: HookEvent, cwd: string | undefined): AgentEvent[
   } else if (name === 'Notification') {
     const reason = waitingReason(hook);
     if (reason !== null) out.push({ type: 'waiting', reason });
-  } else if (isToolEvent(name) && !hook.agent_id) {
+  } else if ((name === 'PreToolUse' || isToolEvent(name)) && !hook.agent_id) {
     out.push({ type: 'activity', ...(typeof hook.tool_name === 'string' && { tool: hook.tool_name }) });
   }
   return out;
