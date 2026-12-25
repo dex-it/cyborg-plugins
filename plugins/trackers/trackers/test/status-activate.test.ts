@@ -18,7 +18,7 @@ interface Rig {
   readonly closeModal: () => void;
   readonly fetches: string[];
   readonly started: string[];
-  readonly state: { project: StatusProject | null; sessions: Set<string>; focused: boolean; hold: Promise<void> | null };
+  readonly state: { project: StatusProject | null; sessions: Set<string>; now: number; tick: () => void; hold: Promise<void> | null };
   run<T = unknown>(name: string, ...args: unknown[]): Promise<T>;
 }
 
@@ -28,7 +28,7 @@ async function rig(own: { mrs?: Mr[]; review?: Mr[]; issues?: JiraIssue[] } = {}
   const modals: Rig['modals'] = [];
   const fetches: string[] = [];
   const started: string[] = [];
-  const state: Rig['state'] = { project: project(), sessions: new Set(), focused: true, hold: null };
+  const state: Rig['state'] = { project: project(), sessions: new Set(), now: 2_000_000, tick: () => undefined, hold: null };
   let closeModal = (): void => undefined;
   const sources: StatusSources = {
     async listMrs(_id, filter, recheck) {
@@ -77,9 +77,11 @@ async function rig(own: { mrs?: Mr[]; review?: Mr[]; issues?: JiraIssue[] } = {}
         closeModal = () => go(undefined);
       }),
     log: () => undefined,
-    now: () => 2_000_000,
-    every: () => () => undefined,
-    focused: () => state.focused,
+    now: () => state.now,
+    every: (_ms, run) => {
+      state.tick = run;
+      return () => undefined;
+    },
   };
   const part = activateStatusHub(env, host);
   await part.projectChanged();
@@ -186,6 +188,29 @@ describe('Статус: большая карточка (HA-1113)', () => {
     const { card } = await r.run<CardState>(STATUS_COMMANDS.card);
     const section = card.sections.find((s) => s.kind === 'mrs' && s.id === 'mine');
     assert.equal(section?.kind === 'mrs' ? section.rows.length : 0, 200);
+  });
+});
+
+describe('Статус: таймер по видимости окна (HA-1112)', () => {
+  it('пока окно на виду, таймер опрашивает (фокус не нужен); свёрнутое не опрашивается; возврат на экран обновляет данные старше 5 минут', async () => {
+    const r = await rig({ mrs: [mr()] });
+    const count = (): number => r.fetches.filter((f) => f.startsWith('mrs:author')).length;
+    assert.equal(count(), 1);
+    r.state.tick();
+    await settle();
+    assert.equal(count(), 2);
+    await r.run(STATUS_COMMANDS.window, false);
+    r.state.tick();
+    await settle();
+    assert.equal(count(), 2, 'свёрнутое окно не опрашивается');
+    await r.run(STATUS_COMMANDS.window, true);
+    await settle();
+    assert.equal(count(), 2, 'свежие данные возврат не обновляет');
+    await r.run(STATUS_COMMANDS.window, false);
+    r.state.now += 6 * 60_000;
+    await r.run(STATUS_COMMANDS.window, true);
+    await settle();
+    assert.equal(count(), 3);
   });
 });
 

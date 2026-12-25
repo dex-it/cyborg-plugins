@@ -13,6 +13,8 @@ export const STATUS_COMMANDS = {
   card: 'trackers.status.card',
   /** Открыть карточку (окно `status-card`). */
   open: 'trackers.status.open',
+  /** Вид-кнопка сообщает, на виду ли окно: от этого идёт таймер обновления. */
+  window: 'trackers.status.window',
   /** «Обновить»: вход трекеров перепроверяется. */
   reload: 'trackers.status.reload',
   /** Детали раскрытой задачи Jira. */
@@ -65,8 +67,6 @@ export interface StatusEnv {
   log(message: string, level?: 'warn'): void;
   now(): number;
   every(ms: number, run: () => void): () => void;
-  /** Окно в фокусе: свёрнутое и ушедшее в фон окно не опрашивается. */
-  focused(): boolean;
 }
 
 const MR_INTENTS: readonly string[] = ['review', 'rework', 'ci'];
@@ -81,8 +81,6 @@ export interface StatusPart {
   projectChanged(): Promise<void>;
   /** Открылась или закрылась сессия: кнопки «К сессии» перечитываются. */
   sessionsChanged(): Promise<void>;
-  /** Окно получило или потеряло фокус. */
-  focusChanged(focused: boolean): void;
   state(): CardState;
   dispose(): void;
 }
@@ -93,6 +91,8 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
   /** Данные собираются, только когда у «Статуса» есть читатель: вид-кнопка спросил состояние либо открыта карточка. Без вида выборок и таймера нет. */
   let active = false;
   let lastIndicator = '';
+  /** Окно на виду (не свёрнуто и не скрыто): пока вид не сказал иного - на виду. Без фокуса, но на экране, окно опрашивается. */
+  let visible = true;
   let keys: ReadonlySet<string> = new Set();
   const starting = new Set<string>();
 
@@ -100,7 +100,7 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
     sources: host.sources,
     project: () => current,
     now: env.now,
-    visible: env.focused,
+    visible: () => visible,
     every: env.every,
     changed: () => {
       push();
@@ -193,6 +193,11 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
     return state();
   });
   env.reg(STATUS_COMMANDS.open, open);
+  env.reg(STATUS_COMMANDS.window, (value) => {
+    const shown = value === true && !visible;
+    visible = value === true;
+    if (shown && active) hub.windowShown();
+  });
   env.reg(STATUS_COMMANDS.reload, async () => {
     wake();
     await hub.refresh('reload');
@@ -248,9 +253,6 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
     projectChanged,
     async sessionsChanged() {
       if (await syncKeys()) push();
-    },
-    focusChanged(focused) {
-      if (focused) hub.windowShown();
     },
     state,
     dispose() {

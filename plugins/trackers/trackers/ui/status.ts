@@ -5,7 +5,7 @@ import { cy, el, messageOf } from './status-dom.ts';
 
 // Вид `status` (панель инструментов основной области, вклад в полосу сессий): кнопка «Статус» с цветной точкой худшего состояния проекта и счётчиком записей, которые ждут человека
 // (FR-11002, FR-11004; src/renderer/status.ts ai-cyborg, `paintButton`). Данные - от главной части: индикатор приходит сообщением `indicator`, нажатие просит окно карточки.
-// У проекта без источников кнопки нет.
+// У проекта без источников кнопки нет. Этот вид смонтирован всегда, поэтому он же сообщает главной части, на виду ли окно (таймер обновления, HA-1112).
 
 export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   const sheet = el('link', { rel: 'stylesheet', href: new URL('./status.css', import.meta.url).href });
@@ -43,5 +43,13 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       .catch((error: unknown) => (button.title = `Статус: ${messageOf(error)}`))
       .finally(() => void (opening = false));
   });
-  return { dispose: () => subscription.dispose() };
+  const reportWindow = (): void => void ctx.commands.run('trackers.status.window', document.hidden !== true).catch(() => undefined);
+  document.addEventListener('visibilitychange', reportWindow);
+  reportWindow();
+  return {
+    dispose() {
+      subscription.dispose();
+      document.removeEventListener('visibilitychange', reportWindow);
+    },
+  };
 }

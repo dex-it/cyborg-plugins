@@ -102,6 +102,24 @@ describe('Вид «Статус» (панель инструментов)', () =
   });
 });
 
+describe('Вид «Статус»: видимость окна (HA-1112)', () => {
+  it('сообщает, на виду ли окно, при монтировании и при каждой перемене; после dispose молчит', async () => {
+    await withPage(async (doc) => {
+      const c = fakeCtx({ answer: (call) => (call.name === 'trackers.status.card' ? buildData().state : undefined) });
+      const view = mountButton(asRoot(new FakeElement('div')), c.ctx);
+      const change = (hidden: boolean): void => {
+        Object.assign(document, { hidden });
+        for (const h of doc.handlers.get('visibilitychange') ?? []) h({});
+      };
+      change(true);
+      change(false);
+      view.dispose();
+      assert.deepEqual(c.calls.filter((x) => x.name === 'trackers.status.window').map((x) => x.args[0]), [true, false, true]);
+      assert.equal(doc.handlers.get('visibilitychange')?.length, 0);
+    });
+  });
+});
+
 describe('Вид «Статус»: окно карточки', () => {
   it('рисует карточку S8 тем же текстом, что модель (cardText); чужой текст - через textContent', async () => {
     await withPage(async () => {

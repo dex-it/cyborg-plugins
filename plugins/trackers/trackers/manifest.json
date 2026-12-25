@@ -34,6 +34,7 @@
     "trackers.launch.state": {},
     "trackers.status.card": {},
     "trackers.status.open": {},
+    "trackers.status.window": { "args": ["boolean"] },
     "trackers.status.reload": {},
     "trackers.status.details": { "args": ["any"] },
     "trackers.status.start": { "args": ["string", "any", "string?"] },

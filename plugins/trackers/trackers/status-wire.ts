@@ -84,7 +84,6 @@ export function activateStatusPart(env: TrackersEnv): StatusPart {
     openJira: (projectId, key) => run('trackers.jira.open', projectId, key) as Promise<{ error?: string }>,
   };
 
-  let focused = true;
   const timers = new Set<ReturnType<typeof setInterval>>();
   const statusEnv: StatusEnv = {
     reg: env.reg,
@@ -100,18 +99,9 @@ export function activateStatusPart(env: TrackersEnv): StatusPart {
         timers.delete(timer);
       };
     },
-    focused: () => focused,
   };
   const part = activateStatusHub(statusEnv, host);
 
-  // Свёрнутое и ушедшее в фон окно не опрашивается; возврат окна обновляет данные старше 5 минут.
-  void ctx.window.focused().then((value) => void (focused = value), () => undefined);
-  ctx.subscriptions.add(
-    ctx.window.onFocusChange((value) => {
-      focused = value;
-      part.focusChanged(value);
-    }),
-  );
   ctx.subscriptions.add({ dispose: () => part.dispose() });
 
   const changed = (): void => void part.projectChanged().catch((error: unknown) => warn('проект «Статуса» не прочитан', error));
