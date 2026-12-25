@@ -50,6 +50,8 @@ async function configKeys(host: FilterHost, dir: string): Promise<Set<string>> {
     const [scope, key] = [fields[i] ?? '', fields[i + 1] ?? ''];
     if (!REPO_SCOPES.has(scope)) continue;
     if (key.includes(BROKEN_TEXT)) throw new Error('ключ фильтра не в UTF-8, перекрыть нельзя');
+    // Пустая команда git-lfs не выключает расширение, поэтому не перекрытие, а отказ.
+    if (key.startsWith('lfs.')) throw new Error(`в конфиге репозитория задан ${key}: git-lfs запустил бы команду из него, посмотрите в терминале`);
     // Хук не переписывается, а выключается: `hook.<имя>.enabled`, имя - всё между первой и последней точкой.
     keys.add(key.startsWith('hook.') ? `${key.slice(0, key.lastIndexOf('.'))}.enabled` : key);
   }

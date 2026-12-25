@@ -29,9 +29,9 @@ export async function switchRisk(run: Run, root: string): Promise<string | null>
   return (await riskKeys(run, root))[0] ?? null;
 }
 
-/** Ключ partial clone: чтение объектов запустило бы докачку командой из конфига. Фильтры чтению не помеха: их не запускают или перекрывают. */
+/** Ключ partial clone: чтение объектов запустило бы докачку командой из конфига. Фильтры и команды git-lfs - не partial clone: их разбирает `filters.ts`. */
 export async function partialCloneKey(run: Run, root: string): Promise<string | null> {
-  return (await riskKeys(run, root)).find((key) => !key.startsWith('filter.')) ?? null;
+  return (await riskKeys(run, root)).find((key) => !key.startsWith('filter.') && !key.startsWith('lfs.')) ?? null;
 }
 
 /** Причина отказа читающего члена в partial clone. */

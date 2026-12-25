@@ -51,3 +51,30 @@ describe('git: хуки из конфига репозитория не запу
     });
   }
 });
+
+describe('git: команды git-lfs из конфига репозитория', () => {
+  it('расширение: status, changes и смена ветки отказывают, чтение объектов работает', async () => {
+    using r = repo({ files: { 'a.txt': 'alpha\n' }, branches: ['feature'] });
+    await using t = await rig({ repos: [r.dir] });
+    // Имя в ключе git хранит как написано.
+    r.git('config', 'lfs.Extension.x.clean', 'cat');
+    r.write('a.txt', 'alpha needle\n');
+
+    await assert.rejects(t.git.status(r.dir), /lfs\.Extension\.x\.clean/);
+    assert.match((await t.git.changes(r.dir)).error ?? '', /git-lfs/);
+    assert.match((await t.git.switch(r.dir, 'feature')).error ?? '', /lfs\.Extension\.x\.clean/);
+    assert.equal(await t.git.headContent(path.join(r.dir, 'a.txt')), 'alpha\n');
+  });
+
+  it('программа передачи: смена ветки отказывает, status и чтение работают', async () => {
+    using r = repo({ files: { 'a.txt': 'alpha\n' }, branches: ['feature'] });
+    await using t = await rig({ repos: [r.dir] });
+    r.git('config', 'lfs.customtransfer.x.path', 'true');
+    r.write('a.txt', 'alpha needle\n');
+
+    assert.ok((await t.git.status(r.dir))?.changes.length);
+    assert.equal((await t.git.changes(r.dir)).error, undefined);
+    assert.match((await t.git.switch(r.dir, 'feature')).error ?? '', /lfs\.customtransfer\.x\.path/);
+    assert.equal(await t.git.branch(r.dir), 'main');
+  });
+});

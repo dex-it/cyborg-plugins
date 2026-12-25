@@ -16,16 +16,21 @@ export const SAFE_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '
  */
 export const SAFE_ENV = { GIT_ALLOW_PROTOCOL: '', GIT_NO_LAZY_FETCH: '1' } as const;
 
+/** Команды git-lfs из конфига: расширения идут и на `clean` (status), и на `smudge`. git-lfs читает имя в ключе без учёта регистра. */
+const LFS_EXTENSION = String.raw`[Ee][Xx][Tt][Ee][Nn][Ss][Ii][Oo][Nn]\..*\.(clean|smudge)`;
+/** Программа передачи git-lfs: нужна только при докачке, то есть при смене ветки. */
+const LFS_TRANSFER = String.raw`[Cc][Uu][Ss][Tt][Oo][Mm][Tt][Rr][Aa][Nn][Ss][Ff][Ee][Rr]\..*\.(path|args)`;
+
 /**
  * Выражение для `config --get-regexp`: ключи репозитория, которые перекрываются перед `status`, `diff` и `switch` (`filters.ts`) - драйверы фильтров и хуки из конфига
  * (git 2.54, `core.hooksPath` на них не действует). Имя в ключе бывает пустым или отсутствует (`[hook ""]`, `[hook]`).
  */
-export const OVERRIDE_KEY = String.raw`^(filter\.(.*\.)?(clean|process|required)|hook\.(.*\.)?(command|event))$`;
+export const OVERRIDE_KEY = String.raw`^(filter\.(.*\.)?(clean|process|required)|hook\.(.*\.)?(command|event)|lfs\.${LFS_EXTENSION})$`;
 /**
  * Ключи, из-за которых git запустил бы команду из конфига репозитория: фильтры (smudge при смене ветки) и докачка partial clone транспортом из конфига.
  * Удалённый репозиторий становится источником докачки и по одному `partialclonefilter`, без `promisor`.
  */
-export const SWITCH_RISK_KEY = String.raw`^(filter\.|extensions\.partialclone$|remote\..*\.(promisor|partialclonefilter)$)`;
+export const SWITCH_RISK_KEY = String.raw`^(filter\.|extensions\.partialclone$|remote\..*\.(promisor|partialclonefilter)$|lfs\.(${LFS_EXTENSION}|${LFS_TRANSFER})$)`;
 
 const CONFIG = ['config', '--show-scope', '--null', '--name-only', '--get-regexp'] as const;
 

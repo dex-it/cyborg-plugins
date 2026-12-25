@@ -39,7 +39,7 @@
       },
       {
         "program": "git",
-        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false", "-c", "safe.bareRepository=explicit", "config", "--show-scope", "--null", "--name-only", "--get-regexp", "^(filter\\.(.*\\.)?(clean|process|required)|hook\\.(.*\\.)?(command|event))$"],
+        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false", "-c", "safe.bareRepository=explicit", "config", "--show-scope", "--null", "--name-only", "--get-regexp", "^(filter\\.(.*\\.)?(clean|process|required)|hook\\.(.*\\.)?(command|event)|lfs\\.[Ee][Xx][Tt][Ee][Nn][Ss][Ii][Oo][Nn]\\..*\\.(clean|smudge))$"],
         "env": ["LC_ALL", "GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH", "GIT_WORK_TREE"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       },
@@ -105,7 +105,7 @@
       },
       {
         "program": "git",
-        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false", "-c", "safe.bareRepository=explicit", "config", "--show-scope", "--null", "--name-only", "--get-regexp", "^(filter\\.|extensions\\.partialclone$|remote\\..*\\.(promisor|partialclonefilter)$)"],
+        "args": ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false", "-c", "safe.bareRepository=explicit", "config", "--show-scope", "--null", "--name-only", "--get-regexp", "^(filter\\.|extensions\\.partialclone$|remote\\..*\\.(promisor|partialclonefilter)$|lfs\\.([Ee][Xx][Tt][Ee][Nn][Ss][Ii][Oo][Nn]\\..*\\.(clean|smudge)|[Cc][Uu][Ss][Tt][Oo][Mm][Tt][Rr][Aa][Nn][Ss][Ff][Ee][Rr]\\..*\\.(path|args))$)"],
         "env": ["LC_ALL", "GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH", "GIT_WORK_TREE"],
         "deny": ["-c", "-C", "--config-env", "--output", "--git-dir", "--work-tree", "--exec-path", "--ext-diff", "--textconv"]
       },

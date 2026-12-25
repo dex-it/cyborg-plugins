@@ -93,8 +93,8 @@ describe('git: правила process закрепляют запуски', () =
   });
 
   it('выражения ключей конфига закреплены дословно', () => {
-    assert.equal(args.OVERRIDE_KEY, '^(filter\\.(.*\\.)?(clean|process|required)|hook\\.(.*\\.)?(command|event))$');
-    assert.equal(args.SWITCH_RISK_KEY, '^(filter\\.|extensions\\.partialclone$|remote\\..*\\.(promisor|partialclonefilter)$)');
+    assert.equal(args.OVERRIDE_KEY, '^(filter\\.(.*\\.)?(clean|process|required)|hook\\.(.*\\.)?(command|event)|lfs\\.[Ee][Xx][Tt][Ee][Nn][Ss][Ii][Oo][Nn]\\..*\\.(clean|smudge))$');
+    assert.equal(args.SWITCH_RISK_KEY, '^(filter\\.|extensions\\.partialclone$|remote\\..*\\.(promisor|partialclonefilter)$|lfs\\.([Ee][Xx][Tt][Ee][Nn][Ss][Ii][Oo][Nn]\\..*\\.(clean|smudge)|[Cc][Uu][Ss][Tt][Oo][Mm][Tt][Rr][Aa][Nn][Ss][Ff][Ee][Rr]\\..*\\.(path|args))$)');
   });
 
   it('чтение репозитория читает только workspace и его связанные worktree; записи вне своих каталогов у плагина нет', () => {
