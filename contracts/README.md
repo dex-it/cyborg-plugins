@@ -12,7 +12,7 @@
 
 ## Члены только для плагинов поставки
 
-Члены, действующие в сессии агента или с данными человека, поставщики помечают `provides.<контракт>.bundledOnly`: плагину не из поставки ядро отвечает `PermissionDenied`. Помечены `create`, `send`, `paste`, `setLabels`, `adoptRemote`, `setBuiltin` у `cyborg.sessions`; `press`, `draft`, `shown` у `cyborg.session-bar`; `run` у `cyborg.tree-actions`; `call` у всех поставщиков `cyborg.agent-tool`; всё, кроме `facts`, у `cyborg.agent` поставщиков `agent-claude-code` (включая члены `AgentExtended`) и `remote-sessions`; `save` у `cyborg.project-settings` поставщиков `trackers` и `remote-sessions`; все члены `cyborg.remote-sessions`; `writeProjectFile` у `cyborg.projects`; `snapshot` у `cyborg.env`. Перечень сверяет `scripts/test/bundled-only.test.ts`.
+Члены, действующие в сессии агента или с данными человека, поставщики помечают `provides.<контракт>.bundledOnly`: плагину не из поставки ядро отвечает `PermissionDenied`. Помечены `create`, `send`, `paste`, `setLabels`, `adoptRemote`, `setBuiltin` у `cyborg.sessions`; `press`, `draft`, `shown` у `cyborg.session-bar`; `reasons` и `run` у `cyborg.tree-actions`; `call` у всех поставщиков `cyborg.agent-tool`; всё, кроме `facts`, у `cyborg.agent` поставщиков `agent-claude-code` (включая члены `AgentExtended`) и `remote-sessions`; `save` у `cyborg.project-settings` поставщиков `trackers` и `remote-sessions`; все члены `cyborg.remote-sessions`; `writeProjectFile` у `cyborg.projects`; `snapshot` у `cyborg.env`. Перечень сверяет `scripts/test/bundled-only.test.ts`.
 
 ## Как подключать
 

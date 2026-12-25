@@ -53,7 +53,7 @@ export const isInside = (target: string, root: string): boolean => target === tr
 const PATH_VALUES: ReadonlySet<string> = new Set(['path', 'rel', 'dir', 'name', 'root']);
 const PLACEHOLDER = /\{(path|rel|dir|name|root|branch|pr|task)\}/g;
 const CONTROL_REASON = 'в пути управляющий знак';
-const OUTSIDE_REASON = 'путь вне корней проекта';
+export const OUTSIDE_REASON = 'путь вне корней проекта';
 const NO_BRANCH = 'нет значения {branch}: нет ветки git';
 
 const placeholderNames = (found: Iterable<string | RegExpMatchArray>, place: ActionPlace): string[] => {

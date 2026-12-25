@@ -23,7 +23,7 @@ const skip = kit === undefined && 'нет @cyborg-harness/testing: npm run harne
 const CLOSED: Readonly<Record<string, readonly string[]>> = {
   'cyborg.sessions': ['adoptRemote', 'create', 'paste', 'send', 'setBuiltin', 'setLabels'],
   'cyborg.session-bar': ['draft', 'press', 'shown'],
-  'cyborg.tree-actions': ['run'],
+  'cyborg.tree-actions': ['reasons', 'run'],
   'cyborg.agent-tool': ['call'],
   'cyborg.projects': ['writeProjectFile'],
   'cyborg.env': ['snapshot'],

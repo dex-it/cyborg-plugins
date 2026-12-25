@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import type { PluginContext } from '@cyborg-harness/contracts';
+import type { InlinePlugin } from '@cyborg-harness/testing';
 import type { TreeActions, TreeRowRequest } from '@cyborg-plugins/contracts';
 import { fixtureRepo } from '@cyborg-plugins/fixtures';
 import { checkActionsLayer, resolveActions } from '../action-layers.ts';
@@ -172,11 +174,23 @@ describe('пункты дерева: значения подстановок и 
     assert.deepEqual(await t.tree().run(t.row({ sessionId: 's1' }), 'Ветка'), { agent: { text: 'разбери feature/x-1.2', submit: true } });
   });
 
-  it('потребителю без права записи в корень строки `run` отказывает, причины и список доступны', async () => {
-    await using t = await withRepoFile({ actions: [agent('Объясни', 'объясни {rel}')] }, { consumer: { 'fs.read': ['workspace'] } });
-    assert.ok((await t.tree().items({ projectId: 'p1' })).some((i) => i.label === 'Объясни'));
-    assert.deepEqual(await t.tree().reasons(t.row({ sessionId: 's1' })), {});
-    await assert.rejects(t.tree().run(t.row({ sessionId: 's1' }), 'Объясни'), { code: 'PermissionDenied' });
+  it('плагину не из поставки `reasons` и `run` закрыты, список доступен', async () => {
+    let stranger: PluginContext | undefined;
+    const plugin: InlinePlugin = {
+      manifest: { id: 'acme-stranger', version: '1.0.0', engines: { cyborg: '^1' }, consumes: { 'cyborg.tree-actions': '^1' }, permissions: { 'fs.read': ['workspace'], 'fs.write': ['workspace'] } },
+      module: {
+        activate(ctx) {
+          stranger = ctx;
+          return undefined;
+        },
+      },
+    };
+    await using t = await withRepoFile({ actions: [agent('Объясни', 'объясни {rel}')] }, { extra: [PROJECTS_DIR, plugin] });
+    await until('сторонний плагин', () => stranger?.contracts.all('cyborg.tree-actions', 1).length === 1);
+    const theirs = stranger!.contracts.all('cyborg.tree-actions', 1)[0]!.impl as unknown as TreeActions;
+    assert.ok((await theirs.items({ projectId: 'p1' })).some((i) => i.label === 'Объясни'));
+    await assert.rejects(theirs.reasons(t.row({ sessionId: 's1' })), /только плагинам поставки/);
+    await assert.rejects(theirs.run(t.row({ sessionId: 's1' }), 'Объясни'), /только плагинам поставки/);
   });
 });
 

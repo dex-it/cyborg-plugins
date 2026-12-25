@@ -12,6 +12,8 @@ export interface Fake {
   readonly sent: [string, string][];
   /** Каталог сессии `s1`. */
   cwd: string;
+  /** Задано - сессия `s1` удалённая: клоны на SSH-хосте. */
+  remote?: { resumeId: string; roots: string[] };
   readonly labels: Map<string, SessionLabels>;
   branch: string | null;
   lookup: PrLookupResult | Error;
@@ -36,7 +38,7 @@ function neighbours(fake: Fake, listeners: Set<(event: SessionEvent) => void>, w
             listeners.add(listener);
             return { dispose: () => void listeners.delete(listener) };
           },
-          list: async () => [{ id: 's1', title: 'сессия', cwd: fake.cwd }],
+          list: async () => [{ id: 's1', title: 'сессия', cwd: fake.cwd, ...(fake.remote && { remote: fake.remote }) }],
           labels: async (id: string) => fake.labels.get(id) ?? {},
           send: async (id: string, text: string) => void fake.sent.push([id, text]),
         } as never);

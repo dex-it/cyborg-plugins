@@ -12,6 +12,7 @@ import type { InlinePlugin } from '@cyborg-harness/testing';
 import type { TreeActions, TreeRowRequest } from '@cyborg-plugins/contracts';
 import { JOB_SCRIPT, type JobView } from '../action-jobs.ts';
 import { NO_ENTER, REMOTE_CONSOLE } from '../action-run.ts';
+import { OUTSIDE_REASON } from '../action-values.ts';
 import { BUTTON_TOOLS } from '../agent-tools.ts';
 import { home, rig, until } from './kit.ts';
 
@@ -302,7 +303,20 @@ describe('действия на живом ядре', () => {
     });
     assert.deepEqual(await t.tree().run(t.row('a.ts'), 'Объясни'), { agent: { text: 'объясни a.ts', submit: true } });
     assert.deepEqual(await t.tree().run(t.row('a.ts'), 'Вставь'), { refuse: NO_ENTER });
-    await assert.rejects(t.tree().run({ root: '/etc', rel: 'passwd', kind: 'file' }, 'Объясни'));
+    const foreign = { root: '/etc', rel: 'passwd', kind: 'file' } as const;
+    assert.deepEqual(await t.tree().run(foreign, 'Объясни'), { refuse: OUTSIDE_REASON });
+  });
+
+  it('дерево SSH-сессии: строка клона на хосте проходит без права вызывающего на этот путь; чужой путь хоста отклоняет сам поставщик', async () => {
+    await using t = await actionsRig({ entries: [item('Тест', 'npm test'), { place: 'tree', label: 'Объясни', text: 'объясни {rel}', submit: true, applies: 'file' }] });
+    const clone = '/home/dev/.cyborg/sessions/a1/repo';
+    t.fake.remote = { resumeId: 'r1', roots: [clone] };
+    const at = { root: clone, rel: 'src/a.ts', kind: 'file', sessionId: 's1', remote: true } as const;
+    assert.deepEqual(await t.tree().reasons(at), { Тест: REMOTE_CONSOLE });
+    assert.deepEqual(await t.tree().run(at, 'Объясни'), { agent: { text: 'объясни src/a.ts', submit: true } });
+    assert.deepEqual(await t.tree().run(at, 'Тест'), { refuse: REMOTE_CONSOLE });
+    assert.deepEqual(await t.tree().run({ ...at, root: '/home/dev' }, 'Объясни'), { refuse: OUTSIDE_REASON });
+    assert.equal(t.kernel.window.dialog, undefined);
   });
 
   it('идущая команда: вопрос о выходе называет число (setRunning), интерфейс не ждёт, «Остановить» снимает всю группу', async () => {
