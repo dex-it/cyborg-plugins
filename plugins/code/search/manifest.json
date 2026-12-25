@@ -24,7 +24,7 @@
     ]
   },
   "permissions": {
-    "fs.read": ["workspace"]
+    "fs.read": ["workspace", "workspace.worktrees"]
   },
   "ui": {
     "views": {

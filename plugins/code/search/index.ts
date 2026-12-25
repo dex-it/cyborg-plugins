@@ -1,4 +1,4 @@
-import type { PluginContext, PluginModule, Remote, Sessions } from '@cyborg-harness/contracts';
+import type { PluginContext, PluginModule, Remote, SessionInfo, Sessions, Subscription } from '@cyborg-harness/contracts';
 import type { GitV12, RemoteSessionsControl } from '@cyborg-plugins/contracts';
 import { validateSearchRequest } from './args.ts';
 import { walkFiles, MAX_LIST_FILES } from './files.ts';
@@ -46,19 +46,66 @@ const plugin: PluginModule = {
       return found;
     };
 
+    const sessionsOf = (): Remote<Sessions> | undefined => ctx.contracts.get('cyborg.sessions', 1) as Remote<Sessions> | undefined;
+
+    /** Рабочий каталог сессий по событиям: `list` называет только каталог запуска, а сессия могла уйти в worktree. */
+    const cwds = new Map<string, string>();
+    let watched: Promise<Subscription | undefined> | undefined;
+    function followCwd(): void {
+      const sessions = sessionsOf();
+      if (sessions === undefined) watched = undefined;
+      else if (watched === undefined && typeof sessions.onChange === 'function') {
+        watched = Promise.resolve(
+          sessions.onChange((event) => {
+            if (event.change.type === 'cwd') cwds.set(event.sessionId, event.change.cwd);
+          }),
+        ).catch((error: unknown) => {
+          ctx.log(`cyborg.sessions.onChange: ${messageOf(error)}`, 'warn');
+          return undefined;
+        });
+      }
+    }
+
     /**
-     * Активная вкладка удалённая (`cyborg.sessions` 1.4: `active`, `list`, `SessionInfo.remote`, FR-17006): корни окна - её клоны на хосте, поиск идёт через `cyborg.remote-sessions`
-     * (пути хоста шлюзу и `cyborg.git` закрыты). Иначе - прежние корни проекта.
+     * Корни дерева активной локальной сессии (FR-13002): свой корень (репозиторий или worktree рабочего каталога) первым, затем остальные репозитории проекта.
+     * Репозиторий запуска нужен, только когда корень вне репозиториев: им считается занятый сессией (`uses`), как у дерева `files`.
      */
-    async function remoteRoots(): Promise<{
+    async function localRoots(sessions: Remote<Sessions>, tab: SessionInfo): Promise<RootInfo[]> {
+      const projects = ctx.contracts.get('cyborg.projects', 1);
+      const cwd = cwds.get(tab.id) ?? tab.cwd;
+      if (typeof projects?.roots !== 'function' || cwd === '') return [];
+      const g = git();
+      const root = (typeof g?.root === 'function' ? await g.root(cwd).catch(() => null) : null) ?? cwd;
+      const repos = (await projects.list()).flatMap((p) => p.repos);
+      let repo = repos.find((r) => root === r || root.startsWith(`${r}/`));
+      if (repo === undefined && typeof sessions.uses === 'function') {
+        for (const r of repos) {
+          if (!(await sessions.uses(r).catch(() => false))) continue;
+          repo = r;
+          break;
+        }
+      }
+      return (await projects.roots({ repo: repo ?? root, root })).map(({ path, label }) => ({ path, label }));
+    }
+
+    /**
+     * Корни активной вкладки (`cyborg.sessions` 1.4: `active`, `list`): у удалённой (`SessionInfo.remote`, FR-17006) - её клоны на хосте, поиск идёт через `cyborg.remote-sessions`
+     * (пути хоста шлюзу и `cyborg.git` закрыты); у локальной - корни её дерева. Вкладки нет - `null`, корни проекта.
+     */
+    async function activeRoots(): Promise<{
       roots: RootInfo[];
       remotes: Map<string, string>;
     } | null> {
-      const sessions = ctx.contracts.get('cyborg.sessions', 1) as Remote<Sessions> | undefined;
+      const sessions = sessionsOf();
       if (typeof sessions?.list !== 'function' || typeof sessions.active !== 'function') return null;
       const active = await sessions.active();
-      const tab = active === null ? undefined : (await sessions.list()).find((i) => i.id === active && i.remote !== undefined);
-      if (tab?.remote === undefined || tab.remote.roots.length === 0) return null;
+      const tab = active === null ? undefined : (await sessions.list()).find((i) => i.id === active);
+      if (tab === undefined) return null;
+      if (tab.remote === undefined) {
+        const roots = await localRoots(sessions, tab);
+        return roots.length === 0 ? null : { roots, remotes: new Map() };
+      }
+      if (tab.remote.roots.length === 0) return null;
       const remotes = new Map(tab.remote.roots.map((root) => [root, tab.remote?.resumeId ?? ''] as const));
       return {
         roots: tab.remote.roots.map((path) => ({
@@ -251,16 +298,16 @@ const plugin: PluginModule = {
     async function open(mode: Mode): Promise<void> {
       if (opening) return;
       opening = true;
-      const far = await remoteRoots().catch((error: unknown) => {
+      const tab = await activeRoots().catch((error: unknown) => {
         ctx.log(`cyborg.sessions: ${messageOf(error)}`, 'warn');
         return null;
       });
-      const roots = far?.roots ?? (await rootsOf().catch(() => []));
+      const roots = tab?.roots ?? (await rootsOf().catch(() => []));
       const mine = ++ticket;
       session = {
         ticket: mine,
         roots,
-        remotes: far?.remotes ?? new Map<string, string>(),
+        remotes: tab?.remotes ?? new Map<string, string>(),
         entries: null,
         truncated: false,
         loading: null,
@@ -303,6 +350,8 @@ const plugin: PluginModule = {
     }
 
     for (const mode of MODES) ctx.commands.register(`search.open-${mode}`, () => open(mode));
+    followCwd();
+    ctx.subscriptions.add(ctx.contracts.onChange('cyborg.sessions', followCwd), { dispose: () => void watched?.then((s) => s?.dispose()) });
     return undefined;
   },
 };
