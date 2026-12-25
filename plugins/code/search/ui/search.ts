@@ -1,7 +1,7 @@
 import type { Disposable, UiContext } from '@cyborg-harness/contracts';
 import { lineSummary, moveActive, resultSummary } from '../model.ts';
 import { queryProblem, type MatchRange, type SearchOptions } from '../pattern.ts';
-import { MODES, type Choice, type FilesReply, type LinesReply, type LoadReply, type Mode, type OpenData } from '../protocol.ts';
+import { MODES, type Choice, type FilesReply, type LinesReply, type LoadReply, type Mode, type OpenData, type ReopenMessage } from '../protocol.ts';
 import { cy, el } from './dom.ts';
 
 // Окно поиска (src/renderer/search-dialog.ts ai-cyborg): режим «Файлы», «Текст», «Изменения», поле запроса, переключатели регистра, слова и выражения, список результатов.
@@ -30,8 +30,6 @@ interface Row {
   readonly line?: number;
 }
 
-type Field = HTMLElement & { value: string };
-
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const isMode = (value: unknown): value is Mode => MODES.includes(value as Mode);
 
@@ -46,8 +44,12 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   const sheet = el('link', { rel: 'stylesheet', href: new URL('./search.css', import.meta.url).href });
   const tabs = cy('cy-tabs', { id: 'modes', tabs: MODES.map((id) => ({ id, label: INFO[id].label })), selected: mode }) as HTMLElement & { selected: string };
   tabs.setAttribute('label', 'Вид поиска');
-  const input = cy('cy-field', { id: 'query', value: data?.query ?? '' }) as Field;
-  input.setAttribute('label', 'Запрос');
+  // Своё поле, а не `cy-field`: его `input` в теневом дереве, а `combobox`, `aria-controls` на список и выделение набранного нужны самому полю.
+  const input = el('input', { id: 'query', type: 'text', value: data?.query ?? '', autocomplete: 'off', spellcheck: false });
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-expanded', 'true');
+  input.setAttribute('aria-controls', 'results');
+  input.setAttribute('aria-autocomplete', 'list');
   const toggles = {
     caseSensitive: cy('cy-button', { id: 'case', textContent: 'Aa' }),
     wholeWord: cy('cy-button', { id: 'word', textContent: 'W' }),
@@ -222,7 +224,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     const info = INFO[next];
     tabs.selected = next;
     input.setAttribute('placeholder', info.placeholder);
-    input.setAttribute('label', info.placeholder);
+    input.setAttribute('aria-label', info.placeholder);
     list.setAttribute('aria-label', info.list);
     clearRows();
     if (focus) {
@@ -280,6 +282,14 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     if (hit) choose(Number(hit.getAttribute('data-index')));
   });
 
+  const reopened = ctx.channel.onMessage((message) => {
+    const m = message as ReopenMessage;
+    if (m?.type !== 'reopen' || !isMode(m.mode)) return;
+    if (m.mode !== mode) setMode(m.mode, true);
+    else input.focus();
+    input.select();
+  });
+
   syncToggles();
   setMode(mode, false);
   input.focus();
@@ -290,6 +300,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
       closed = true;
       requested++;
       clearTimeout(pause);
+      reopened.dispose();
       root.replaceChildren();
     },
   };

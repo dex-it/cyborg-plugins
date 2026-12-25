@@ -186,6 +186,50 @@ describe('окно поиска: вид', () => {
     });
   });
 
+  it('FR-13001 (HA-1302): повторный вызов при открытом окне берёт вид пункта, ставит фокус в поле и выделяет набранное; второго окна нет', async () => {
+    using r = repo({ files: BASE });
+    await using t = await rig({ repos: [r.dir] });
+    await withDocument(async () => {
+      const w = await show(t, 'files');
+      const field = w.root.find('query');
+      w.type('main');
+      await until('найден', () => w.rows().length === 1);
+      const before = field.focused;
+      await t.kernel.runMenuItem('search', 'files');
+      await until('выделено', () => field.selections === 1);
+      assert.equal(field.focused, before + 1);
+      assert.equal(w.rows().length, 1, 'тот же вид: результаты на месте');
+      await t.kernel.runMenuItem('search', 'text');
+      await until('вид пункта', () => field.selections === 2);
+      assert.equal(w.root.find('modes').selected, 'text');
+      assert.equal(field.value, 'main');
+      assert.equal((await t.stats()).opened, 1);
+      w.view.dispose();
+      t.kernel.closeModal('search', 'search', undefined);
+      await w.opened.done;
+    });
+  });
+
+  it('FR-13004 (HA-1308): поле - combobox со списком в aria-controls и подписью по виду', async () => {
+    using r = repo({ files: BASE });
+    await using t = await rig({ repos: [r.dir] });
+    await withDocument(async () => {
+      const w = await show(t, 'files');
+      const field = w.root.find('query');
+      assert.equal(field.tagName, 'INPUT');
+      assert.equal(field.getAttribute('role'), 'combobox');
+      assert.equal(field.getAttribute('aria-expanded'), 'true');
+      assert.equal(field.getAttribute('aria-controls'), w.root.find('results').id);
+      assert.equal(w.root.find('results').getAttribute('role'), 'listbox');
+      assert.equal(field.getAttribute('aria-label'), 'Часть имени файла');
+      w.root.find('modes').fire('cy-select', { detail: { id: 'text' } });
+      assert.equal(field.getAttribute('aria-label'), 'Текст в файлах');
+      w.view.dispose();
+      t.kernel.closeModal('search', 'search', undefined);
+      await w.opened.done;
+    });
+  });
+
   it('запрос живёт между окнами: следующее окно открывается с прежним запросом', async () => {
     using r = repo({ files: BASE });
     await using t = await rig({ repos: [r.dir] });
@@ -231,7 +275,7 @@ describe('окно поиска: вид', () => {
     await withDocument(async () => {
       const { mount } = await import('../ui/search.ts');
       const commands: unknown[] = [];
-      const ctx = { commands: { run: async (...a: unknown[]) => void commands.push(a) }, state: { value: undefined, set: async () => undefined }, modal: { data: { ticket: 1, mode: 'text', roots: [], query: '' }, close: async () => undefined } };
+      const ctx = { commands: { run: async (...a: unknown[]) => void commands.push(a) }, state: { value: undefined, set: async () => undefined }, channel: { onMessage: () => ({ dispose() {} }) }, modal: { data: { ticket: 1, mode: 'text', roots: [], query: '' }, close: async () => undefined } };
       const root = new FakeElement('div');
       const view = mount(asRoot(root), ctx as never);
       assert.equal(root.find('status').textContent, 'Нет проекта с репозиториями');

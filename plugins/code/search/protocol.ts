@@ -19,6 +19,12 @@ export interface OpenData {
   readonly query: string;
 }
 
+/** Главная часть открытому окну: пункт меню или сочетание вызваны повторно (FR-13001). */
+export interface ReopenMessage {
+  readonly type: 'reopen';
+  readonly mode: Mode;
+}
+
 /** Что вид отдаёт, закрывая окно выбором. */
 export interface Choice {
   readonly path: string;

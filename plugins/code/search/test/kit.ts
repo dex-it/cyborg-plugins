@@ -160,6 +160,8 @@ export interface Rig extends AsyncDisposable {
   readonly plain: string;
   readonly viewer: { opened: { path: string; line?: number }[] };
   readonly logs: string[];
+  /** Сообщения главной части окну поиска. */
+  onView(listener: (message: unknown) => void): { dispose(): void };
   calls(): GitCall[];
   pids(): number[];
   /** Журнал ядра без отказов и сбоев (иначе падает). */
@@ -177,12 +179,19 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   const plain = realpathSync(box.root);
   const viewer = fakeViewer();
   const logs: string[] = [];
+  const listeners = new Set<(message: unknown) => void>();
   const kernel = await startKernel({
     config: memoryStore().store,
     state: memoryStore().store,
     plugins: [PLUGIN_DIR, PROJECTS_DIR, ...(options.noGit ? [] : [GIT_DIR]), ...(options.noViewer ? [] : [viewer.plugin]), ...(options.extra ?? [])],
     os: { env: { PATH: [wrapped.bin, box.bin, process.env.PATH ?? ''].join(path.delimiter), HOME: box.root }, ...options.os },
-    load: { bundled: ['search', 'projects', 'git'], onLog: (pluginId, message) => void (pluginId === 'search' && logs.push(message)) },
+    load: {
+      bundled: ['search', 'projects', 'git'],
+      onLog: (pluginId, message) => void (pluginId === 'search' && logs.push(message)),
+      onViewMessage: (pluginId, view, message) => {
+        if (pluginId === 'search' && view === 'search') for (const l of [...listeners]) l(message);
+      },
+    },
   });
   const run = (command: string, ...args: unknown[]): Promise<unknown> => kernel.run(command, ...args);
   try {
@@ -203,6 +212,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     plain,
     viewer,
     logs,
+    onView: (listener) => (listeners.add(listener), { dispose: () => void listeners.delete(listener) }),
     calls: wrapped.calls,
     pids: wrapped.pids,
     clean() {
@@ -254,6 +264,7 @@ export async function openSearch(t: Rig, item: 'files' | 'text' | 'changes', sta
     visible: true,
     onVisibilityChange: () => ({ dispose() {} }),
     state: { value: state, set: async (value: unknown) => void saved.push(value) },
+    channel: { post: async () => undefined, onMessage: (listener: (message: unknown) => void) => t.onView(listener) },
     modal: {
       data,
       resize: async () => undefined,

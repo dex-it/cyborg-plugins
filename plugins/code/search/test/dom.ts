@@ -133,6 +133,11 @@ export class FakeElement {
   querySelectorAll(selector: string): FakeElement[] {
     return this.children.flatMap((c) => [...(matches(c, selector) ? [c] : []), ...c.querySelectorAll(selector)]);
   }
+  /** Сколько раз выделили набранное (`input.select()`). */
+  selections = 0;
+  select(): void {
+    this.selections++;
+  }
   focus(_options?: unknown): void {
     this.focused++;
     doc.activeElement = this;

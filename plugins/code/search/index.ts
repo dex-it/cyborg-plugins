@@ -5,7 +5,7 @@ import { walkFiles, MAX_LIST_FILES } from './files.ts';
 import { locate, matchLines } from './lines.ts';
 import { compileMatcher, matchFiles, type FileEntry } from './model.ts';
 import { lineHit, MAX_HITS, queryProblem, type LineHit, type SearchOptions, type SearchReply, type SearchRequest } from './pattern.ts';
-import { MODES, type FilesReply, type LinesReply, type LoadReply, type Mode, type OpenData, type RootInfo, type Choice } from './protocol.ts';
+import { MODES, type FilesReply, type LinesReply, type LoadReply, type Mode, type OpenData, type ReopenMessage, type RootInfo, type Choice } from './protocol.ts';
 import { SearchRunner } from './runner.ts';
 
 // Поиск файла по имени, строки в содержимом и среди изменений (фича 13 ai-cyborg). Файлы и строки ищет git через контракт `cyborg.git` 1.2 (`files`, `grep`, `changes`):
@@ -295,8 +295,15 @@ const plugin: PluginModule = {
     ctx.commands.register('search.changes', (id, request) => lines('changes', id, request));
     ctx.commands.register('search.stats', () => ({ ...stats, ticket, open: session !== null }));
 
+    const channel = ctx.views.channel('search');
+
     async function open(mode: Mode): Promise<void> {
-      if (opening) return;
+      if (opening) {
+        // Окно уже открыто: оно берёт вид пункта, ставит фокус в поле и выделяет набранное.
+        const message: ReopenMessage = { type: 'reopen', mode };
+        await channel.post(message).catch(() => undefined);
+        return;
+      }
       opening = true;
       const tab = await activeRoots().catch((error: unknown) => {
         ctx.log(`cyborg.sessions: ${messageOf(error)}`, 'warn');

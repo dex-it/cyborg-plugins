@@ -10,6 +10,23 @@
 #query {
   flex: 1;
   min-width: 0;
+  font: inherit;
+  color: inherit;
+  padding: 3px 6px;
+  background: var(--cy-bg, Field);
+  border: 1px solid var(--cy-border, ButtonBorder);
+  border-radius: var(--cy-radius, 4px);
+}
+
+#query:focus-visible {
+  outline: none;
+  border-color: var(--cy-accent, Highlight);
+}
+
+@media (forced-colors: active), (prefers-contrast: more) {
+  #query:focus-visible {
+    outline: 2px solid var(--cy-accent, Highlight);
+  }
 }
 
 #status {
