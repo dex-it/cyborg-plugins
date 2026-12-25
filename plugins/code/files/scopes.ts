@@ -54,6 +54,8 @@ export interface Scopes {
 export function createScopes(ctx: PluginContext, changed: () => void, remote: RemoteSide): Scopes {
   const tracks = new Map<string, Track>();
   const states = new Map<string, ScopeState>();
+  /** Вышедшие сессии: вкладка остаётся и может стать активной позже, восстановление даёт новый id. */
+  const ended = new Set<string>();
   let seq = 0;
   /** Id активной вкладки (для `exit`) и счёт её смен. */
   let activeId: string | null = null;
@@ -145,6 +147,7 @@ export function createScopes(ctx: PluginContext, changed: () => void, remote: Re
     if (disposed) return;
     const { sessionId, change } = event;
     if (change.type === 'exit') {
+      ended.add(sessionId);
       const t = tracks.get(sessionId);
       if (t !== undefined && sessionId === activeId) t.exited = true;
       else drop(sessionId);
@@ -239,12 +242,14 @@ export function createScopes(ctx: PluginContext, changed: () => void, remote: Re
           id: SESSION_PREFIX + t.id,
           label: t.title,
           title: t.cwd ?? t.root ?? t.repo ?? t.title,
+          ...(ended.has(t.id) && { exited: true }),
         });
       for (const tab of remote.tabs)
         infos.push({
           id: REMOTE_PREFIX + tab.id,
           label: tab.title,
           title: tab.roots[0] ?? tab.title,
+          ...(ended.has(tab.id) && { exited: true }),
         });
       const newest = live[live.length - 1];
       // Поставщик не называет активную - сессия последнего события; называет - она, а без неё (или без её корня) проект.

@@ -34,6 +34,8 @@ export interface ScopeInfo {
   readonly id: string;
   readonly label: string;
   readonly title: string;
+  /** Процесс сессии вышел, а вкладка осталась: вставить в неё нечего. */
+  readonly exited?: boolean;
 }
 
 export interface ViewReply {

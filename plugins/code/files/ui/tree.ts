@@ -149,10 +149,11 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
 
   // ---------- действия строки (фича 22) ----------
 
-  const scopeContext = (): { sessionId?: string; remote?: boolean } => {
+  const scopeContext = (): { sessionId?: string; remote?: boolean; exited?: boolean } => {
     const scope = reply?.scope ?? '';
     const at = scope.indexOf(':');
-    return at < 0 ? {} : { sessionId: scope.slice(at + 1), remote: scope.startsWith('remote:') };
+    if (at < 0) return {};
+    return { sessionId: scope.slice(at + 1), remote: scope.startsWith('remote:'), exited: reply?.scopes.find((s) => s.id === scope)?.exited === true };
   };
   /** Команда действия; отказ показывается строкой ошибки с названием действия у вызывающего. */
   const send = async (command: string, ...args: unknown[]): Promise<void> => {

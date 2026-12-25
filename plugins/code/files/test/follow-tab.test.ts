@@ -15,6 +15,17 @@ async function show(t: Rig) {
   await until(() => rows().length > 0, 'дерево показано');
   return {
     view,
+    /** Открывает меню первого файла дерева и читает пункт вставки. */
+    pasteItem: async (): Promise<string> => {
+      const file = rows().find((r) => r.classList.contains('file'));
+      assert.ok(file);
+      const menu = root.find('row-menu');
+      file.fire('contextmenu', { button: 2, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false });
+      await until(() => !menu.hidden, 'меню строки открыто');
+      const text = menu.querySelectorAll('.menu-item').find((i) => i.textContent.startsWith('Вставить'))?.textContent ?? '';
+      menu.fire('keydown', { key: 'Escape' });
+      return text;
+    },
     scope: (): string | undefined => root.find('scopes').selected as string | undefined,
     pick: (id: string): void => void root.find('scopes').fire('cy-select', { detail: { id } }),
     has: (name: string): boolean => rows().some((r) => nameOf(r) === name),
@@ -90,14 +101,24 @@ describe('FR-4008: дерево следует за выбранной вкла�
       await until(() => v.scope() === 'project' && v.has(short(b.dir)), 'человек посмотрел проект');
       sessions.setActive('two');
       await until(() => v.scope() === 'session:two', 'переход на вкладку вернул дерево к ней');
+      assert.equal(await v.pasteItem(), 'Вставить путь в сессию');
 
       sessions.emit('two', { type: 'exit', code: 0 }, 'CC2');
       await pause(250);
       assert.equal(v.scope(), 'session:two', 'вышедшая, но открытая вкладка показывает своё дерево');
+      assert.equal(await v.pasteItem(), 'Вставить путь в сессию - сессия завершена');
       sessions.tabs = [{ id: 'one', title: 'CC1', cwd: a.dir }];
       sessions.setActive('one');
       await until(() => v.scope() === 'session:one', 'перешли на живую');
       assert.deepEqual((await t.view()).scopes.map((s) => s.id), ['project', 'session:one'], 'область вышедшей ушла вместе с переходом');
+      // вкладка вышедшей выбрана снова (и вышедшая, пока была неактивной): область строится заново, вставки в неё всё равно нет
+      sessions.tabs = [
+        { id: 'one', title: 'CC1', cwd: a.dir },
+        { id: 'two', title: 'CC2', cwd: b.dir },
+      ];
+      sessions.setActive('two');
+      await until(() => v.scope() === 'session:two' && v.has('b.txt'), 'дерево вышедшей вкладки');
+      assert.equal(await v.pasteItem(), 'Вставить путь в сессию - сессия завершена');
       v.view.dispose();
     });
   });
