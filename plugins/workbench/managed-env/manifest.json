@@ -6,7 +6,7 @@
     "cyborg": "^1"
   },
   "provides": {
-    "cyborg.env": { "version": "1.0", "bundledOnly": ["snapshot"] },
+    "cyborg.env": { "version": "1.0", "bundledOnly": ["snapshot", "stamp", "stale"] },
     "cyborg.prelaunch": { "version": "1.0", "bundledOnly": ["ready", "command"] }
   },
   "consumes": {

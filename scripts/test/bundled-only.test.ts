@@ -26,7 +26,7 @@ const CLOSED: Readonly<Record<string, readonly string[]>> = {
   'cyborg.tree-actions': ['reasons', 'run'],
   'cyborg.agent-tool': ['call'],
   'cyborg.projects': ['writeProjectFile'],
-  'cyborg.env': ['snapshot'],
+  'cyborg.env': ['snapshot', 'stale', 'stamp'],
   // В тексте команды перед запуском агента бывает секрет.
   'cyborg.prelaunch': ['command', 'ready'],
   // Всё, кроме `facts`: файлы и следы сессий агента и история из каталога настроек, которых у вызывающего в правах нет.
