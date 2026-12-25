@@ -16,6 +16,19 @@ import { BUTTON_TOOLS } from '../agent-tools.ts';
 import { home, rig, until } from './kit.ts';
 
 const WARNING = 'с правами вашего пользователя';
+const VIEWER_DIR = path.resolve(home, '..', '..', 'code', 'viewer');
+
+/** Подставное окно терминала настоящего `viewer` (`osascript` на macOS, эмулятор на Linux): считает открытия. */
+function fakeWindow(): { dir: string; opened(): number; [Symbol.dispose](): void } {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cyborg-window-'));
+  for (const name of ['osascript', 'x-terminal-emulator']) writeFileSync(path.join(dir, name), '#!/bin/sh\necho run >> "$(dirname "$0")/runs"\n', { mode: 0o755 });
+  const runs = path.join(dir, 'runs');
+  return {
+    dir,
+    opened: () => (existsSync(runs) ? readFileSync(runs, 'utf8').split('\n').filter(Boolean).length : 0),
+    [Symbol.dispose]: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
 
 interface Options {
   /** Записи общего файла действий. */
@@ -24,6 +37,8 @@ interface Options {
   env?: Record<string, string>;
   /** Каталог сессии `s1` по репозиторию проекта; по умолчанию сам репозиторий. */
   cwd?: (repo: string) => string;
+  /** Настоящий плагин поставки `viewer` вместо подставного: каталог с подставным эмулятором. */
+  viewer?: string;
 }
 
 async function actionsRig(options: Options = {}) {
@@ -64,8 +79,9 @@ async function actionsRig(options: Options = {}) {
   };
   const t = await rig({
     cwd: options.cwd?.(repo) ?? repo,
-    extra: [projects, ...(options.terminal === false ? [] : [terminal])],
-    os: { roots: () => [repo], env: { PATH: '/usr/bin:/bin', HOME: repo, SHELL: '/bin/sh', ...options.env } },
+    extra: [projects, ...(options.viewer ? [VIEWER_DIR] : options.terminal === false ? [] : [terminal])],
+    ...(options.viewer && { bundled: ['viewer'] }),
+    os: { roots: () => [repo], env: { PATH: options.viewer ? `${options.viewer}:/usr/bin:/bin` : '/usr/bin:/bin', HOME: repo, SHELL: '/bin/sh', ...options.env } },
     load: { onViewReveal: (pluginId, view) => revealed.push(`${pluginId}:${view}`) },
   });
   if (options.entries) {
@@ -175,6 +191,40 @@ describe('действия на живом ядре', () => {
     await t.bar.press('s1', 'Метка');
     assert.equal(t.kernel.window.dialog, undefined, 'одобренная идёт без вопроса');
     await t.finished(2);
+  });
+
+  it('режим «терминал» с настоящим viewer: вопрос один (HA-2215); отказ не запоминается, изменённый текст команды - вопрос снова', { skip: process.platform !== 'darwin' && process.platform !== 'linux' }, async () => {
+    using window = fakeWindow();
+    await using t = await actionsRig({ entries: [button('Сборка', 'make', 'terminal')], viewer: window.dir });
+    await ready(t, 'Сборка');
+    /** Нажатие с ответом на вопрос кнопки; `press` ждут после проверки: лишний вопрос поставщика его не отпустил бы. */
+    const asked = async (answer: 'run' | 'cancel'): Promise<{ message: string; press: Promise<void> }> => {
+      const press = t.bar.press('s1', 'Сборка');
+      const dialog = await t.dialog();
+      const spec = dialog.spec as unknown as { title: string; message: string };
+      assert.equal(spec.title, 'Выполнить команду?');
+      await t.answer(answer);
+      return { message: spec.message, press };
+    };
+    /** Окно открылось: ни второго вопроса поставщика, ни повторного согласия. */
+    const opened = async (count: number, press: Promise<void>): Promise<void> => {
+      await until(`открытий ${String(count)}`, () => window.opened() >= count || t.kernel.window.dialog !== undefined);
+      const second = t.kernel.window.dialog;
+      // Лишнее окно закрывается до проверки: иначе упавший тест повис бы на выгрузке.
+      if (second) t.kernel.answerDialog(second.id, 'cancel');
+      assert.equal(second, undefined, 'второго вопроса нет');
+      await press;
+    };
+
+    await (await asked('cancel')).press;
+    assert.equal(window.opened(), 0);
+    await opened(1, (await asked('run')).press);
+    await opened(2, t.bar.press('s1', 'Сборка'));
+
+    writeFileSync(path.join(t.dataDir, 'actions.json'), JSON.stringify({ version: 1, entries: [button('Сборка', 'make all', 'terminal')] }));
+    const changed = await asked('run');
+    assert.ok(changed.message.includes('Команда: make all'), changed.message);
+    await opened(3, changed.press);
   });
 
   it('команда из инструмента сессии не одобрена и не исполняется без «Выполнить»; инструмента запуска нет (#105)', async () => {

@@ -1,7 +1,7 @@
 import type { AskDialog, PluginContext } from '@cyborg-harness/contracts';
 import type {} from '@cyborg-plugins/contracts';
 import type { RunHost, TempFile } from './run-file.ts';
-import { commandText, NO_OVERLAY, terminalOrder, warningText, type CommandWarning, type EnvOverlay, type RunWarning } from './run-text.ts';
+import { commandText, NO_OVERLAY, terminalOrder, TERMINALS, warningText, type CommandWarning, type EnvOverlay, type RunWarning } from './run-text.ts';
 import { cleanPath } from './text.ts';
 
 // Привязка запуска файла к шлюзу ядра. Программы, которые плагин вправе запускать, названы в манифесте; здесь - постоянные тексты их скриптов (тест сверяет их с манифестом).
@@ -19,6 +19,22 @@ export const HASH_TAG = 'cyborg-hash';
 /** Временный файл `$2` в новом каталоге под `$1`: права 0700 и 0600, содержимое - со стандартного ввода (в нём значения переменных, в аргументах им не место). */
 export const TEMP_SCRIPT = 'umask 077; mkdir -p -- "$1" && d=$(mktemp -d "$1/run-XXXXXXXX") && cat > "$d/$2" && printf "%s\\n" "$d/$2"';
 export const TEMP_TAG = 'cyborg-temp';
+/**
+ * Окно эмулятора Linux (FR-18006): `setsid` даёт эмулятору свою сессию, поэтому выгрузка плагина и выход приложения, гасящие группу этого `sh`, окно не закрывают.
+ * `$1` - только эмулятор из перечня. Ввода и вывода ядра эмулятор не держит; stderr идёт в уже удалённый файл и возвращается при ошибке старта.
+ * `setsid` стоит на переднем плане: фоновой команде `sh` отключил бы Ctrl-C.
+ */
+export const LAUNCH_SCRIPT = [
+  `case $1 in ${TERMINALS.join('|')}) ;; *) echo "Эмулятор не из перечня: $1" >&2; exit 64 ;; esac`,
+  'e=$(mktemp) || exit 1',
+  'exec 3>"$e" 4<"$e"',
+  'rm -f -- "$e"',
+  'setsid "$@" </dev/null >/dev/null 2>&3 3>&- 4<&-',
+  'c=$?',
+  '[ "$c" -eq 0 ] || head -n 5 <&4 >&2',
+  'exit "$c"',
+].join('\n');
+export const LAUNCH_TAG = 'cyborg-term';
 /** Подкаталог временного каталога плагина для файлов запуска. */
 export const TEMP_DIR = 'run-env';
 /** Сколько живёт временный файл, который не убрал сам скрипт запуска. */
@@ -98,7 +114,8 @@ export function hostOf(ctx: PluginContext, platform: string = process.platform):
       return (await sh(EXEC_SCRIPT, EXEC_TAG, real)).code === 0;
     },
     async hash(real) {
-      const r = await sh(HASH_SCRIPT, HASH_TAG, real);
+      // Без срока (FR-18004): предел по времени отказывал бы в запуске большому файлу.
+      const r = await proc.run('sh', ['-c', HASH_SCRIPT, HASH_TAG, real]);
       const hex = /^\\?([0-9a-f]{64})\b/.exec(r.stdout.trim());
       if (r.code !== 0 || hex === null) throw new Error(firstLine(r.stderr) || `не удалось посчитать хэш (код ${String(r.code)})`);
       return hex[1] as string;
@@ -141,7 +158,7 @@ export function hostOf(ctx: PluginContext, platform: string = process.platform):
         if (value) shown[name] = value;
       }
       // Эмулятор остаётся жить, пока открыто окно: ждём только ошибку запуска, а не конец работы.
-      const done = proc.run(program, args, { cwd, env: shown }).then(
+      const done = proc.run('sh', ['-c', LAUNCH_SCRIPT, LAUNCH_TAG, program, ...args], { cwd, env: shown }).then(
         (r) => ({ r }),
         (e: unknown) => ({ e: e instanceof Error ? e.message : String(e) }),
       );

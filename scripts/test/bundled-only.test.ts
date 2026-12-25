@@ -19,7 +19,7 @@ interface Kernel extends AsyncDisposable {
 const kit = await import(SPEC).then((m: Kit) => m).catch(() => undefined);
 const skip = kit === undefined && 'нет @cyborg-harness/testing: npm run harness:link';
 
-/** Что в каком контракте закрыто от сторонних плагинов: действия в сессии агента, запись в репозиторий и значения окружения. */
+/** Что в каком контракте закрыто от сторонних плагинов: действия в сессии агента, запуск без вопроса, запись в репозиторий и значения окружения. */
 const CLOSED: Readonly<Record<string, readonly string[]>> = {
   'cyborg.sessions': ['adoptRemote', 'create', 'paste', 'send', 'setBuiltin', 'setLabels'],
   'cyborg.session-bar': ['draft', 'press', 'shown'],
@@ -36,6 +36,8 @@ const CLOSED: Readonly<Record<string, readonly string[]>> = {
   'session-notifications.outcome': ['dismiss', 'show'],
   // Действия на SSH-хостах и чтение с них.
   'cyborg.remote-sessions': ['close', 'createTask', 'fs', 'hosts', 'links', 'outcome', 'prepare', 'report', 'search', 'sleep'],
+  // Запуск без своего вопроса поставщика: согласие берёт сам вызывающий из поставки.
+  'cyborg.terminal': ['runFileTrusted', 'runTrusted'],
 };
 
 /** Сверх общего для контракта: член есть только у этого поставщика. Пометку на отсутствующий член ядро пишет в журнал как пустую, поэтому остальным она не нужна. */

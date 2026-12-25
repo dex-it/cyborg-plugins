@@ -129,7 +129,9 @@ export function registerActions(ctx: PluginContext, deps: ActionsHostDeps): { it
   ctx.commands.register('files.run-file', async (file) => {
     const run = terminal();
     if (run === undefined) throw new Error('запуск недоступен: нет плагина viewer');
-    await run.runFile(local(file, 'files.run-file'));
+    const path = local(file, 'files.run-file');
+    // Согласие на файл запоминает `viewer`, как у кнопки просмотра; у поставщика 1.0 такого члена нет - он спрашивает каждый раз.
+    await (run.runFileTrusted ? run.runFileTrusted(path) : run.runFile(path));
   });
   ctx.commands.register('files.copy', async (text) => {
     if (typeof ctx.os.clipboard?.writeText !== 'function') throw new Error('нет права на буфер обмена');

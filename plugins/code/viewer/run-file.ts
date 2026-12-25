@@ -78,7 +78,7 @@ export function createRunner(host: RunHost) {
   const busy = new Set<string>();
   const dirOf = (real: string): string => real.slice(0, real.lastIndexOf('/')) || '/';
 
-  /** `asked` - запуск просит другой плагин: вопрос задаётся каждый раз, одобрения не читаются и не пишутся. */
+  /** `asked` - запуск по `runFile` контракта (кто просит, неизвестно): вопрос задаётся каждый раз, одобрения не читаются и не пишутся. */
   async function run(file: unknown, approvals: RunApprovals, asked = false): Promise<RunReply> {
     const real = await host.realpath(file);
     if (!supported) return { error: 'Запуск в терминале есть на macOS и Linux' };
