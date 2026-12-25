@@ -2,6 +2,7 @@ import type { AgentEvent, SessionAction } from '@cyborg-harness/contracts';
 import { cleanMessage } from './args.ts';
 import { SUBMIT_DELAY_MS } from './input.ts';
 import type { ChildSessions } from './child-sessions.ts';
+import { numberInTitle, Numbers } from './numbers.ts';
 import type { Registry, Tab } from './registry.ts';
 import type { SessionContext } from './tab-info.ts';
 import { childExitText, REPORT_ACCEPTED, REPORTED_ERROR, reportNote, reportText, SLEPT_NOTE, sleptText } from './report.ts';
@@ -86,6 +87,8 @@ interface Meta {
 
 export interface DelegationDeps {
   registry: Registry;
+  /** Выданные номера (`numbers.ts`); нет - счёт только этой делегации. */
+  numbers?: Numbers;
   children: ChildSessions;
   log(message: string, level?: 'warn'): void;
   /** Сообщение виду плагина; ошибка доставки (вида нет) - не сбой. */
@@ -133,12 +136,6 @@ interface RemoteOrigin {
   readonly closers: Set<string>;
 }
 
-/** Номер из заголовка вкладки («Claude Code 3» - 3). */
-const numberInTitle = (title: string): number | undefined => {
-  const digits = /(\d+)$/.exec(title)?.[1];
-  return digits === undefined ? undefined : Number(digits);
-};
-
 /** Удалённая сессия за вкладкой: хост и идентификатор на нём (привязывает remote-sessions). */
 export interface RemoteInfo {
   readonly host: string;
@@ -156,19 +153,22 @@ export class Delegation {
   private offline: ReadonlySet<string> = new Set();
   private readonly deps: DelegationDeps;
   private readonly quietMs: number;
+  private readonly numbers: Numbers;
 
   constructor(deps: DelegationDeps) {
     this.deps = deps;
+    this.numbers = deps.numbers ?? new Numbers();
     this.quietMs = deps.quietMs ?? OUTBOX_QUIET_MS;
     deps.registry.onRemoved((sessionId) => this.released(sessionId));
   }
 
-  /** Номер, под которым вкладку знает модель: из заголовка, если свободен, иначе следующий за наибольшим. */
+  /** Номер, под которым вкладку знает модель: из заголовка, если свободен, иначе следующий за выданными. */
   private allocate(title: string): number {
     const taken = new Set([...this.metas.values()].map((m) => m.number));
     const wanted = numberInTitle(title);
-    if (wanted !== undefined && wanted > 0 && !taken.has(wanted)) return wanted;
-    return Math.max(0, ...taken) + 1;
+    if (wanted === undefined || wanted <= 0 || taken.has(wanted)) return this.numbers.issue();
+    this.numbers.seen(wanted);
+    return wanted;
   }
 
   /** Вкладка появилась (новый запуск, восстановление или подхват оставленного pty). */

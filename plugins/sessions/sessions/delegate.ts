@@ -10,6 +10,7 @@ import { Handoffs } from './handoff.ts';
 import { builtinPlugins, CORE_PLUGIN } from './builtin.ts';
 import type { Launcher, LauncherHooks } from './launcher.ts';
 import { MCP_PATH, mcpHandler, type McpBackend } from './mcp.ts';
+import type { Numbers } from './numbers.ts';
 import type { Registry, Tab } from './registry.ts';
 import type { SessionContext } from './tab-info.ts';
 import { isSideId, SideQuestions } from './side-questions.ts';
@@ -84,7 +85,7 @@ export interface Delegate {
   dispose(): void;
 }
 
-export function createDelegate(ctx: PluginContext, registry: Registry): Delegate {
+export function createDelegate(ctx: PluginContext, registry: Registry, numbers: Numbers): Delegate {
   const tokens = new Tokens();
   const builtins = builtinPlugins(ctx.os);
   const sideQuestions = new SideQuestions();
@@ -113,6 +114,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry): Delegate
   const outcomeNotices = () => ctx.contracts.all('session-notifications.outcome', 1).find((p) => p.pluginId === 'session-notifications')?.impl;
   const delegation: Delegation = new Delegation({
     registry,
+    numbers,
     children,
     log: (message, level) => ctx.log(message, level),
     announce,

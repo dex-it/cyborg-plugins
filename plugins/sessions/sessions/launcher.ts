@@ -2,6 +2,7 @@ import type { Agent, AgentEvent, AgentFacts, AgentToolsEndpoint, DocumentInfo, L
 import { validateCreateInput, type CreateInput } from './args.ts';
 import { describe, sessionChange } from './events.ts';
 import { assertNoPrelaunch, PRELAUNCH_AGENT, PRELAUNCH_GONE, PRELAUNCH_PROVIDER, withPrelaunch } from './prelaunch.ts';
+import type { Numbers } from './numbers.ts';
 import { collectFragments } from './prompt.ts';
 import type { Registry, Tab, TermSize } from './registry.ts';
 import type { Lineage } from './delegation.ts';
@@ -143,8 +144,7 @@ function withArgs(spec: LaunchSpec, extra: readonly string[]): LaunchSpec {
   return { ...spec, args: [...spec.args.slice(0, 3), ...extra, ...spec.args.slice(3)] };
 }
 
-export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registry, hooks?: LauncherHooks): Launcher {
-  let counter = 0;
+export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registry, numbers: Numbers, hooks?: LauncherHooks): Launcher {
   const factsCache = new Map<string, { at: number; facts: AgentFacts }>();
   const agents = (): AgentProvider[] => ctx.contracts.all('cyborg.agent', 1).toSorted(byId);
 
@@ -360,10 +360,11 @@ export function createLauncher(ctx: PluginContext, pty: OsPty, registry: Registr
       hooks?.ended(sessionId);
       throw error;
     }
-    const title = existing?.title ?? `${facts.title} ${String(++counter)}`;
+    const title = existing?.title ?? `${facts.title} ${String(numbers.issue())}`;
     const saved: Saved = { agent: provider.pluginId, sessionId, pty: `${handle.id}:${String(handle.pid)}`, cwd: input.cwd, addDirs: input.addDirs, lineage, project, ...(input.resumeId !== undefined && { resumeId: input.resumeId }), ...choiceOf(input) };
     let doc: string;
     try {
+      await numbers.saved();
       if (existing) {
         doc = existing.id;
         await ctx.documents.save(doc, { title, data: dataOf(saved) });

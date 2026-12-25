@@ -52,6 +52,7 @@
     { "key": "CmdOrCtrl+0", "command": "sessions.font-reset" }
   ],
   "documents": { "session": { "restorable": true, "area": "main", "order": 100 } },
+  "state": { "version": 1, "schema": "./state.schema.json" },
   "permissions": {
     "fs.read": ["workspace"],
     "serve": true,

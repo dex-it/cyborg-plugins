@@ -6,6 +6,7 @@ import { createDelegate } from './delegate.ts';
 import { createEnvRestart } from './env-restart.ts';
 import { createInput } from './input.ts';
 import { createLauncher } from './launcher.ts';
+import { createNumbers, numberInTitle } from './numbers.ts';
 import { Registry } from './registry.ts';
 import { createBridge } from './view-bridge.ts';
 import { keepWindowTitle } from './window-title.ts';
@@ -16,15 +17,19 @@ export { CHANNELS } from './commands.ts';
 // Потребитель `cyborg.agent` (описывает запуск и переводит следы агента в события), `cyborg.session-prompt` (фрагменты системного промпта) и `cyborg.agent-tool`
 // (инструменты агента по MCP: сервер и инструменты сессий - delegate.ts). Каталоги проверяются по `cyborg.projects`. Терминал держит pty-хост ядра: процесс переживает перезапуск хоста плагина и окна.
 const plugin: PluginModule = {
+  state: { defaults: {} },
   async activate(ctx) {
     const pty = ctx.os.pty;
     if (!pty) throw new Error('у приложения нет pty');
     const registry = new Registry((error) => ctx.log(`слушатель cyborg.sessions: ${String(error)}`, 'warn'));
+    // Номера занятых вкладок считаются до первого запуска и подхвата: новая сессия не получает номер уже открытой.
+    const numbers = createNumbers(ctx);
+    for (const doc of await ctx.documents.list()) numbers.seen(numberInTitle(doc.title));
     // Делегирование (M-04): MCP-сервер сессий, токены, плагин Claude Code. Launcher получает его только через `hooks`.
-    const delegate = createDelegate(ctx, registry);
+    const delegate = createDelegate(ctx, registry, numbers);
     // Устаревшее окружение и перезапуск (T-17): отметка снимается, когда вкладка появилась.
     const envRestart = createEnvRestart(ctx, registry, delegate);
-    const launcher = createLauncher(ctx, pty, registry, {
+    const launcher = createLauncher(ctx, pty, registry, numbers, {
       ...delegate.hooks,
       attach: (tab, lineage, adopted) => {
         delegate.hooks.attach(tab, lineage, adopted);

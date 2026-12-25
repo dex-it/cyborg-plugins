@@ -184,3 +184,49 @@ test('процесс вышел, пока плагин был выключен: 
   assert.equal(((await r.run('sessions.previous')) as Previous[]).length, 1, 'вкладка вышедшей сессии пропала');
   assert.deepEqual(r.kernel.keptPty(), []);
 });
+
+test('номер сессии заново не выдаётся: ни после крестика, ни после перезапуска хоста плагина (HA-1517)', async () => {
+  const state = memoryStore();
+  await using r = await rig({ state: state.store });
+  const open = async (): Promise<Opened> => (await r.run('sessions.create', { cwd: r.repoA })) as Opened;
+  const closeLast = async (): Promise<void> => void (await r.run('sessions.close-tab', r.kernel.documents.at(-1)!.id));
+  const numbers = async (): Promise<number[]> => ((await r.run('sessions.family')) as { number: number }[]).map((s) => s.number);
+
+  await open();
+  await open();
+  await closeLast();
+  assert.equal((await open()).title, 'Claude Code 3', 'номер закрытой вкладки не возвращается');
+  await closeLast();
+
+  await r.kernel.disable('sessions', { keepPty: true });
+  await r.kernel.enable('sessions');
+  await until('подхват', async () => (await numbers()).length === 1);
+  assert.equal((await open()).title, 'Claude Code 4', 'после перезапуска хоста счёт продолжается, и закрытый 3 занят');
+  assert.deepEqual(await numbers(), [1, 4]);
+  r.clean();
+});
+
+test('перезапуск приложения: новая сессия не повторяет номер оставшейся вкладки; без вкладок счёт начинается заново', async () => {
+  const state = memoryStore();
+  const shared = await prepare();
+  try {
+    {
+      await using r = await rig({ state: state.store, shared });
+      await r.run('sessions.create', { cwd: r.repoA });
+      await r.run('sessions.create', { cwd: r.repoA });
+      await r.run('sessions.close-tab', r.kernel.documents.at(-1)!.id);
+      await r.kernel.beforeQuit();
+    }
+    {
+      await using r = await rig({ state: state.store, shared });
+      const next = (await r.run('sessions.create', { cwd: r.repoA })) as Opened;
+      assert.equal(next.title, 'Claude Code 2', 'счёт прошлого запуска сброшен, занят только номер оставшейся вкладки');
+      for (const doc of [...r.kernel.documents]) await r.run('sessions.close-tab', doc.id);
+      await r.kernel.beforeQuit();
+    }
+    await using again = await rig({ state: state.store, shared });
+    assert.equal(((await again.run('sessions.create', { cwd: again.repoA })) as Opened).title, 'Claude Code 1');
+  } finally {
+    await shared.dispose();
+  }
+});

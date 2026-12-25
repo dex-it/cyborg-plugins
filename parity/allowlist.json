@@ -19,16 +19,6 @@
     "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
   },
   {
-    "scenario": "S16",
-    "field": "вкладки после новой сессии",
-    "got": [
-      "Claude Code 1",
-      "Claude Code 1"
-    ],
-    "reason": "ДЕФЕКТ, а не принятое расхождение: после перезапуска хоста нумерация вкладок начинается заново, новая сессия получает имя уже открытой",
-    "decision": "https://github.com/dex-it/cyborg-plugins/issues/38"
-  },
-  {
     "scenario": "S21",
     "field": "запуск.вкладки",
     "got": [

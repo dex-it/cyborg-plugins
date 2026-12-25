@@ -43,7 +43,7 @@ describe('плагин sessions', () => {
     assert.deepEqual(manifest.provides, { 'cyborg.sessions': { version: '1.4', bundledOnly: ['create', 'send', 'paste', 'setLabels', 'adoptRemote', 'setBuiltin'] } });
     assert.deepEqual(Object.keys(manifest.consumes).toSorted(), ['cyborg.agent', 'cyborg.agent-tool', 'cyborg.prelaunch', 'cyborg.remote-sessions', 'cyborg.session-bar', 'cyborg.session-prompt', 'session-notifications.outcome']);
     assert.deepEqual(manifest.permissions['fs.read'], ['workspace'], 'рабочий каталог pty проверяется как чтение; сам плагин файлов не читает');
-    assert.deepEqual(manifest.permissions['fs.write'], ['workspace'], 'нужен проверке ядра команды агента history.delete (guard fs.write); сам плагин файлов не пишет');
+    assert.deepEqual(manifest.permissions['fs.write'], ['workspace'], 'нужен проверке ядра члена агента deleteHistory (guard fs.write); сам плагин файлов не пишет');
     assert.deepEqual(manifest.permissions.shell, ['any', 'http:', 'https:'], 'открыть путь и ссылку из вывода: исполняемое и чужие схемы ядро не пускает');
     assert.deepEqual(manifest.permissions.clipboard, ['read', 'write']);
     const [rule] = manifest.permissions.pty;
