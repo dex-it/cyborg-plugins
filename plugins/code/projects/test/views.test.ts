@@ -4,8 +4,8 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { Disposable, DialogSpec, UiContext } from '@cyborg-harness/contracts';
-import type { TestKernel } from '@cyborg-harness/testing';
+import type { Disposable, DialogSpec, PluginContext, UiContext } from '@cyborg-harness/contracts';
+import type { InlinePlugin, TestKernel } from '@cyborg-harness/testing';
 import { FakeElement, until, withDocument } from './dom.ts';
 import { rig, sourcesProvider, type Rig } from './kit.ts';
 
@@ -181,6 +181,92 @@ describe('диалог свойств проекта', () => {
       assert.deepEqual(saved.projects.map((p) => [p.name, p.repos]), [['Новый', [repo]]]);
       assert.equal(saved.lastProjectId, saved.projects[0]?.id, 'новый проект выбран');
       assert.deepEqual(sources.saved, [{ projectId: saved.projects[0]?.id, values: { github: true, gitlab: false } }]);
+      view.dispose();
+    });
+  });
+
+  it('HA-1102: поле с picker - метки, подсказки, поиск, Enter, предел; варианты запрошены только при включённом флажке и один раз; выбранное сохраняется', async () => {
+    const asked: unknown[][] = [];
+    const saved: unknown[] = [];
+    const picker: InlinePlugin = {
+      manifest: { id: 'trackers', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'cyborg.project-settings': { version: '1.2', bundledOnly: ['choices'] } } },
+      module: {
+        activate(pluginCtx: PluginContext) {
+          pluginCtx.contracts.provide('cyborg.project-settings', '1.2', {
+            section: async () => ({
+              id: 'sources',
+              title: 'Источники задач',
+              fields: [
+                { id: 'jira', kind: 'boolean', label: 'Jira' },
+                { id: 'keys', kind: 'list', label: 'Проекты Jira', picker: { max: 3, empty: 'Не выбрано', pattern: '[A-Za-z][A-Za-z0-9_]*', uppercase: true, enabledBy: 'jira' } },
+              ],
+            }),
+            load: async () => ({ jira: false, keys: [] }),
+            validate: async () => [],
+            save: async (_id: string, values: Readonly<Record<string, unknown>>) => void saved.push(values),
+            onChange: () => ({ dispose() {} }),
+            choices: async (projectId: string | null, fieldId: string, draft: { repos: readonly string[] }) => {
+              asked.push([projectId, fieldId, draft.repos]);
+              return { options: [{ value: 'SMK', label: 'Smoke' }, { value: 'OTH', label: 'Other' }], suggestions: { title: 'В ветках репозиториев', items: [{ value: 'SMK', note: '2' }] } };
+            },
+          });
+          return undefined;
+        },
+      },
+    };
+    await using t = await rig({ extra: [picker] });
+    await t.kernel.waitForJournal({ kind: 'activated', pluginId: 'trackers' });
+    await withDocument(async () => {
+      const { mount } = await import('../ui/project-form.ts');
+      const { ctx, result } = await openForm(t, 'projects.new');
+      const root = new FakeElement('div');
+      const view = mount(asRoot(root), ctx);
+      await until(() => root.findAll((e) => e.id === 'sources-jira').length > 0, 'секция показана');
+      const at = (part: string): FakeElement => root.find(`sources-keys-${part}`);
+      const texts = (part: string): string[] => at(part).findAll((e) => e.textContent !== '').map((e) => e.textContent);
+      assert.equal(at('picker').hidden, true);
+      assert.deepEqual(asked, [], 'Jira выключена - варианты не запрошены');
+      const jira = root.find('sources-jira');
+      jira.checked = true;
+      jira.fire('change');
+      await until(() => at('options').findAll((e) => e.id === 'sources-keys-option-SMK').length > 0, 'список получен');
+      assert.equal(at('picker').hidden, false);
+      assert.deepEqual(texts('chosen'), ['Не выбрано']);
+      assert.deepEqual(texts('suggest'), ['В ветках репозиториев:', 'SMK · 2']);
+      const search = at('search');
+      search.value = 'oth';
+      search.fire('input');
+      assert.deepEqual(at('options').findAll((e) => e.tag === 'strong').map((e) => e.textContent), ['OTH'], 'поиск по названию и ключу');
+      search.value = '1bad';
+      search.fire('keydown', { key: 'Enter' });
+      assert.deepEqual(texts('chosen'), ['Не выбрано'], 'не по форме - не добавляется');
+      at('suggest').findAll((e) => e.tag === 'cy-button')[0]?.fire('click');
+      for (const typed of ['dex', 'sup']) {
+        search.value = typed;
+        search.fire('keydown', { key: 'Enter' });
+      }
+      assert.deepEqual(texts('chosen'), ['SMK ×', 'DEX ×', 'SUP ×']);
+      assert.equal(search.value, '');
+      search.value = 'four';
+      search.fire('keydown', { key: 'Enter' });
+      assert.equal(search.value, 'four', 'выбор полон - ввод остаётся');
+      assert.match(at('note').textContent, /3 из 3/);
+      search.value = '';
+      search.fire('input');
+      assert.equal(at('option-OTH').disabled, true);
+      at('chosen').findAll((e) => e.textContent === 'DEX ×')[0]?.fire('click');
+      assert.equal(at('option-OTH').disabled, false);
+      at('option-OTH').fire('change');
+      jira.checked = false;
+      jira.fire('change');
+      jira.checked = true;
+      jira.fire('change');
+      assert.equal(asked.length, 1, 'варианты запрошены один раз за открытие');
+      assert.deepEqual(asked[0], [null, 'keys', []]);
+      root.find('name').value = 'Новый';
+      root.find('save').fire('click');
+      await result;
+      assert.deepEqual(saved, [{ jira: true, keys: ['SMK', 'SUP', 'OTH'] }]);
       view.dispose();
     });
   });

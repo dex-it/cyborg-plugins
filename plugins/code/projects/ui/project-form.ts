@@ -1,4 +1,5 @@
-import type { Disposable, UiContext, UiModule } from '@cyborg-harness/contracts';
+import type { Disposable, SettingsChoices, SettingsPicker, UiContext, UiModule } from '@cyborg-harness/contracts';
+import { picker, type Picker } from './picker.ts';
 
 // Диалог свойств проекта (модальное окно плагина): название, описание, репозитории (порядок значим), секции других плагинов (`cyborg.project-settings`).
 // Каталог выбирает диалог ядра (`projects.pick-dir`), вопрос о несохранённой правке - слой диалогов ядра. Проверка и запись - у главной части (`projects.save`):
@@ -16,6 +17,7 @@ interface Field {
   readonly label: string;
   readonly placeholder?: string;
   readonly hint?: string;
+  readonly picker?: SettingsPicker;
 }
 interface Section {
   readonly provider: string;
@@ -114,6 +116,8 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     sectionsBox.replaceChildren();
     readers.length = 0;
     for (const { section, values } of list) {
+      const boxes = new Map<string, Input>();
+      const pickers: { view: Picker; by: string | undefined }[] = [];
       const title = el('h3');
       title.textContent = section.title;
       sectionsBox.append(title);
@@ -129,7 +133,19 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
           text.textContent = f.label;
           label.append(text);
           sectionsBox.append(label);
+          boxes.set(f.id, box);
           readers.push({ section: section.id, field: f.id, read: () => box.checked });
+        } else if (f.kind === 'list' && f.picker) {
+          const view = picker({
+            id: `${section.id}-${f.id}`,
+            label: f.label,
+            options: f.picker,
+            value: Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [],
+            load: () => ctx.commands.run('projects.choices', form?.project?.id ?? '', section.id, f.id, [...repos]) as Promise<SettingsChoices | null>,
+          });
+          sectionsBox.append(view.node);
+          pickers.push({ view, by: f.picker.enabledBy });
+          readers.push({ section: section.id, field: f.id, read: view.read });
         } else {
           const input = field(`${section.id}-${f.id}`, f.label, f.placeholder ?? '');
           input.value = f.kind === 'list' ? (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string').join(', ') : '') : typeof value === 'string' ? value : '';
@@ -140,6 +156,12 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
             read: () => (f.kind === 'list' ? input.value.split(',').map((v) => v.trim()).filter((v) => v !== '') : input.value),
           });
         }
+      }
+      // После всех полей секции: включающий флажок может стоять и ниже выбора.
+      for (const { view, by } of pickers) {
+        const box = by === undefined ? undefined : boxes.get(by);
+        box?.addEventListener('change', () => view.show(box.checked));
+        view.show(box?.checked ?? true);
       }
     }
   }
@@ -220,7 +242,10 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   };
   document.addEventListener('keydown', onKey);
 
-  root.append(name, description, reposTitle, repoList, repoBar, sectionsBox, problem, error, actions);
+  const sheet = document.createElement('link');
+  sheet.setAttribute('rel', 'stylesheet');
+  sheet.setAttribute('href', new URL('./project-form.css', import.meta.url).href);
+  root.append(sheet, name, description, reposTitle, repoList, repoBar, sectionsBox, problem, error, actions);
   renderRepos();
   void ctx.commands.run('projects.form', ...(projectId === undefined ? [] : [projectId])).then(
     (value) => {

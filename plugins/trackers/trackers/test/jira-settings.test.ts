@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { MAX_JIRA_PROJECTS } from '../jira-keys.ts';
-import { OFF, parseJira, readByProject, SourceSettings, type SettingsStore, type StoredSettings } from '../settings.ts';
+import { jiraHint, OFF, parseJira, projectSettings, readByProject, SourceSettings, type SettingsStore, type StoredSettings } from '../settings.ts';
 
 function memory(initial: Record<string, StoredSettings> = {}) {
   const events: string[] = [];
@@ -84,5 +84,29 @@ describe('FR-11001 / FR-11012: Jira в записи проекта', () => {
       d: { jira: { enabled: true, projects: [] } },
     });
     assert.deepEqual(read, { a: { github: true, gitlab: false }, b: { github: false, gitlab: false, jira: { enabled: true, projects: ['OK'] } }, c: { github: true, gitlab: false } });
+  });
+});
+
+describe('HA-1102: варианты поля «Проекты Jira»', () => {
+  const trackers = async () => ({ github: { state: 'missing' }, gitlab: { state: 'missing' } }) as never;
+
+  it('вход не принят - причина без запроса списка; отказ списка - его причина; чужое поле - пусто', async () => {
+    const asked: string[] = [];
+    let ready = false;
+    const lists = {
+      projects: async () => (asked.push('projects'), { problem: 'error' as const, error: 'jira не ответил вовремя' }),
+      suggest: async () => (asked.push('suggest'), []),
+    };
+    const provider = projectSettings(memory().settings, trackers, 4000, async () => (ready ? { state: 'ready', login: 'me', version: '1' } : { state: 'auth', message: 'не вошёл' }), lists);
+    assert.deepEqual(await provider.choices(null, 'jiraProjects', { repos: [] }), { options: [], error: 'не вошёл' });
+    assert.deepEqual(asked, [], 'лишней попытки входа нет');
+    ready = true;
+    assert.deepEqual(await provider.choices(null, 'jiraProjects', { repos: [] }), { options: [], error: 'jira не ответил вовремя' });
+    assert.deepEqual(await provider.choices(null, 'github', { repos: [] }), { options: [] });
+  });
+
+  it('HA-1101: подсказка поля называет пользователя и версию jira-cli', () => {
+    assert.equal(jiraHint({ state: 'ready', login: 'me', version: '1.7.0' }), 'вход выполнен: me (jira-cli 1.7.0)');
+    assert.equal(jiraHint({ state: 'ready', login: '', version: '' }), 'вход выполнен: jira-cli');
   });
 });

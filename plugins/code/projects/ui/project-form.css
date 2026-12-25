@@ -1,0 +1,16 @@
+/* Выбор значений из вариантов в форме свойств проекта (`picker`): список прокручивается, чтобы кнопки формы оставались рядом. */
+
+.picker-options {
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.picker-row {
+  display: flex;
+  gap: 6px;
+}
+
+.picker-hint {
+  margin: 2px 0;
+  color: var(--cy-muted, GrayText);
+}

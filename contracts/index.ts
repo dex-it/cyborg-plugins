@@ -32,6 +32,8 @@ export type {
   ProjectInfo,
   ProjectRoot,
   ProjectSettings,
+  SettingsChoices,
+  SettingsDraft,
   Projects,
   ProjectsChange,
   RootsRequest,
@@ -45,6 +47,9 @@ export type ProjectsV11 = Projects & Required<Pick<Projects, 'mainRepo' | 'marke
 
 /** `cyborg.project-settings` 1.1: поставщик с общими для команды значениями в файле проекта. */
 export type ProjectSettingsV11 = ProjectSettings & Required<Pick<ProjectSettings, 'fileFields'>>;
+
+/** `cyborg.project-settings` 1.2: поставщик с выбором значений из вариантов (`picker` у поля, `choices`). */
+export type ProjectSettingsV12 = ProjectSettingsV11 & Required<Pick<ProjectSettings, 'choices'>>;
 
 // ---------- cyborg.agent ----------
 

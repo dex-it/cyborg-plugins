@@ -92,6 +92,24 @@ describe('Jira: ответы на подставном jira (соответст�
     t.clean();
   });
 
+  it('HA-1101, HA-1102: форма свойств получает версию jira-cli подсказкой и варианты проектов Jira с подсказками по веткам, не проверяя вход заново', async () => {
+    using r = repo();
+    r.git('checkout', '-q', '-b', 'feature/smk-1-fix');
+    await using t = await rig({ projects: [{ id: 'p1', repos: [r.dir] }] });
+    const form = (await t.run('projects.form', 'p1')) as { sections: { provider: string; section: { fields: { id: string; hint?: string; picker?: unknown }[] } }[] };
+    const fields = form.sections.find((s) => s.provider === 'trackers')?.section.fields ?? [];
+    assert.equal(fields[2]?.hint, 'вход выполнен: smoke@example.com (jira-cli 1.7.0)');
+    assert.deepEqual(fields[3]?.picker, { max: 10, empty: 'Не выбрано: проект по умолчанию из настроек jira-cli (jira init)', pattern: '[A-Za-z][A-Za-z0-9_]*', uppercase: true, enabledBy: 'jira' });
+    const logins = (): number => t.box.log('jira').filter((l) => l === 'me').length;
+    const before = logins();
+    assert.deepEqual(await t.run('projects.choices', 'p1', 'trackers', 'jiraProjects', [r.dir, '/etc']), {
+      options: [{ value: 'SMK', label: 'Smoke' }, { value: 'OTH', label: 'Other' }],
+      suggestions: { title: 'В ветках репозиториев', items: [{ value: 'SMK', note: '1' }] },
+    });
+    assert.equal(logins(), before, 'список идёт по проверке входа открытия формы');
+    t.clean();
+  });
+
   it('FR-11005, FR-11011: проект без Jira и неизвестная задача - отказ без запуска jira; чужой ключ и флаг вместо ключа не доходят до программы', async () => {
     using r = repo();
     await using t = await rig({ projects: [{ id: 'p1', repos: [r.dir] }] });

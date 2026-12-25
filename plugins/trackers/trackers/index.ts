@@ -10,6 +10,7 @@ import { activateTasks } from './tasks.ts';
 import { activateStatusPart } from './status-wire.ts';
 import { activateJira } from './jira.ts';
 import { activateLaunch, ownTemplate } from './launch.ts';
+import type { JiraSuggestion } from './jira-cli.ts';
 import { JiraService } from './jira-service.ts';
 import { TrackersService } from './service.ts';
 import type { ProjectsState } from './refs.ts';
@@ -67,7 +68,11 @@ const plugin: PluginModule = {
     };
     const settings: SourceSettings = new SourceSettings(store, () => service.resetAuth(), projectFile);
     const jira = new JiraService({ run, settings: (projectId) => settings.jiraOf(projectId) });
-    ctx.subscriptions.add(ctx.contracts.provide('cyborg.project-settings', '1.1', projectSettings(settings, () => service.status(), 4000, () => jira.status())));
+    const jiraLists = {
+      projects: () => jira.projects(false),
+      suggest: (repos: readonly string[]) => ctx.commands.run('trackers.jira.suggest', repos) as Promise<JiraSuggestion[]>,
+    };
+    ctx.subscriptions.add(ctx.contracts.provide('cyborg.project-settings', '1.2', projectSettings(settings, () => service.status(), 4000, () => jira.status(), jiraLists)));
 
     // Удалённый проект уносит свои источники; включённые - сброс входа (FR-1019).
     const sub = projects()?.onChange((change) => {

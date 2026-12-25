@@ -1,5 +1,5 @@
 import type { PluginContext, PluginModule, Provider, Remote, Subscription } from '@cyborg-harness/contracts';
-import type { ProjectBadge, ProjectBadges, ProjectFile, ProjectInfo, ProjectSettingsV11, ProjectsChange, ProjectsV11, SettingsSection, SettingsValues } from '@cyborg-plugins/contracts';
+import type { ProjectBadge, ProjectBadges, ProjectFile, ProjectInfo, ProjectSettingsV12, ProjectsChange, ProjectsV11, SettingsChoices, SettingsSection, SettingsValues } from '@cyborg-plugins/contracts';
 import { isInside, isPlainPath, problemFromRefusal, readProjects, sectionProblem, validateProjectsState, type Project, type ProjectsProblem } from './model.ts';
 import { mainRepoOf, OWNER_KEYS, projectFileOf, readProjectFile, SETTINGS_KEYS, sharedMains, stable, withFileFields, writeProjectFile, type ProjectFileRead } from './project-file.ts';
 import { treeRoots } from './roots.ts';
@@ -41,7 +41,7 @@ export interface FormReply {
   readonly problem: ProblemReply | null;
 }
 
-type Settings = Remote<ProjectSettingsV11>;
+type Settings = Remote<ProjectSettingsV12>;
 interface Loaded {
   readonly provider: Provider<Settings>;
   readonly section: SettingsSection;
@@ -506,6 +506,21 @@ const plugin: PluginModule = {
       }
       return mainRepoOf(found, mains);
     });
+    /** Секция формы -> её поставщик: по последнему открытию формы, без повторного опроса всех секций. */
+    const owners = new Map<string, Provider<Settings>>();
+    reg('projects.choices', async (projectId, sectionId, fieldId, repos): Promise<SettingsChoices | null> => {
+      const provider = owners.get(str(sectionId, 'projects.choices'));
+      const field = str(fieldId, 'projects.choices');
+      // choices есть не у всех поставщиков (1.2).
+      if (!provider || typeof provider.impl.choices !== 'function') return null;
+      const draft = { repos: Array.isArray(repos) ? repos.filter(isPlainPath) : [] };
+      try {
+        return await provider.impl.choices(str(projectId, 'projects.choices') || null, field, draft);
+      } catch (error) {
+        ctx.log(`варианты секции ${String(sectionId)}: ${messageOf(error)}`, 'warn');
+        return { options: [], error: messageOf(error) };
+      }
+    });
     reg('projects.form', async (id) => {
       const target = id === undefined ? undefined : str(id, 'projects.form');
       const list = await effective();
@@ -520,6 +535,7 @@ const plugin: PluginModule = {
         } catch (error) {
           ctx.log(`значения секции ${section.id}: ${messageOf(error)}`, 'warn');
         }
+        owners.set(section.id, provider);
         out.push({ provider: provider.pluginId, section, values });
       }
       const reply: FormReply = { project: found ? info(found) : null, state: { projects: list.map(info), lastProjectId: selectedId }, sections: out, problem: currentProblem() };

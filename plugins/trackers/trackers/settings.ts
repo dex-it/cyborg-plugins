@@ -1,8 +1,8 @@
 import type { Subscription } from '@cyborg-harness/contracts';
-import type { ProjectSettingsV11, SettingsSection, SettingsValues } from '@cyborg-plugins/contracts';
+import type { ProjectSettingsV12, SettingsChoices, SettingsSection, SettingsValues } from '@cyborg-plugins/contracts';
 import type { AuthState, TrackersStatus } from './cli.ts';
-import type { JiraStatus } from './jira-cli.ts';
-import { MAX_JIRA_PROJECTS } from './jira-keys.ts';
+import type { JiraProjectsResult, JiraStatus, JiraSuggestion } from './jira-cli.ts';
+import { MAX_JIRA_PROJECTS, PROJECT_KEY } from './jira-keys.ts';
 import { readJira, validateJira, type JiraSettings } from './jira-settings.ts';
 import { validateSettings, type TrackerKind, type TrackerSettings } from './refs.ts';
 
@@ -30,7 +30,14 @@ export function section(hints: Readonly<Record<TrackerKind, string>> & { readonl
       { id: 'github', kind: 'boolean', label: 'GitHub (gh)', hint: hints.github },
       { id: 'gitlab', kind: 'boolean', label: 'GitLab (glab)', hint: hints.gitlab },
       { id: 'jira', kind: 'boolean', label: 'Jira (jira-cli)', ...(hints.jira !== undefined && { hint: hints.jira }) },
-      { id: 'jiraProjects', kind: 'list', label: 'Проекты Jira', placeholder: 'DEX, SUP', hint: `Ключи проектов через запятую, не больше ${MAX_JIRA_PROJECTS}. Пусто - проект, сохранённый командой jira init` },
+      {
+        id: 'jiraProjects',
+        kind: 'list',
+        label: 'Проекты Jira',
+        placeholder: 'DEX, SUP',
+        hint: `Ключи проектов через запятую, не больше ${MAX_JIRA_PROJECTS}. Пусто - проект, сохранённый командой jira init`,
+        picker: { max: MAX_JIRA_PROJECTS, empty: 'Не выбрано: проект по умолчанию из настроек jira-cli (jira init)', pattern: PROJECT_KEY.source.replace(/^\^|\$$/g, ''), uppercase: true, enabledBy: 'jira' },
+      },
     ],
   };
 }
@@ -73,7 +80,27 @@ export const statusHints = (status: TrackersStatus): Record<TrackerKind, string>
 export const failedHints = (message: string): Record<TrackerKind, string> => ({ github: `Проверка входа не удалась: ${message}`, gitlab: `Проверка входа не удалась: ${message}` });
 
 /** Подсказка поля «Jira»: вход в jira-cli или причина, по которой его нет (с командой, которая исправляет). */
-export const jiraHint = (status: JiraStatus): string => (status.state === 'ready' ? `вход выполнен: ${status.login}` : status.message);
+export const jiraHint = (status: JiraStatus): string =>
+  status.state === 'ready' ? `вход выполнен: ${status.login || 'jira-cli'}${status.version ? ` (jira-cli ${status.version})` : ''}` : status.message;
+
+/** Откуда берутся варианты поля «Проекты Jira» (FR-11012). */
+export interface JiraLists {
+  projects(): Promise<JiraProjectsResult>;
+  /** Ключи из веток репозиториев; читаются только репозитории сохранённых проектов. */
+  suggest(repos: readonly string[]): Promise<readonly JiraSuggestion[]>;
+}
+
+/** Варианты выбора проектов Jira: только при принятом входе, иначе причина (FR-11011: лишних попыток с неверным входом нет). */
+async function jiraChoices(status: JiraStatus, lists: JiraLists, repos: readonly string[]): Promise<SettingsChoices> {
+  if (status.state !== 'ready') return { options: [], error: status.message };
+  const found = await lists.projects();
+  if (!('projects' in found)) return { options: [], error: found.error };
+  const suggested = await lists.suggest(repos).catch(() => []);
+  return {
+    options: found.projects.map((p) => ({ value: p.key, label: p.name })),
+    ...(suggested.length > 0 && { suggestions: { title: 'В ветках репозиториев', items: suggested.map((s) => ({ value: s.key, note: String(s.count) })) } }),
+  };
+}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -212,7 +239,9 @@ export class SourceSettings {
 }
 
 /** Провайдер `cyborg.project-settings` для `projects`: описание секции со свежим состоянием входа, значения, проверка и запись. */
-export function projectSettings(settings: SourceSettings, status: () => Promise<TrackersStatus>, statusWaitMs = 4000, jiraStatus?: () => Promise<JiraStatus>): ProjectSettingsV11 {
+export function projectSettings(settings: SourceSettings, status: () => Promise<TrackersStatus>, statusWaitMs = 4000, jiraStatus?: () => Promise<JiraStatus>, jiraLists?: JiraLists): ProjectSettingsV12 {
+  /** Проверка входа Jira последнего открытия формы: список проектов запрашивается по ней же, без второго `jira me`. */
+  let checked: Promise<JiraStatus> | undefined;
   return {
     section: async () => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -225,9 +254,10 @@ export function projectSettings(settings: SourceSettings, status: () => Promise<
           }),
         ]);
         // Jira проверяется тем же сроком: отказ или молчание jira-cli подсказкой поля, а не ошибкой формы.
-        const jira = jiraStatus
+        checked = jiraStatus?.();
+        const jira = checked
           ? await Promise.race([
-              jiraStatus().then(jiraHint, (error: unknown) => `Проверка не удалась: ${error instanceof Error ? error.message : String(error)}`),
+              checked.then(jiraHint, (error: unknown) => `Проверка не удалась: ${error instanceof Error ? error.message : String(error)}`),
               new Promise<string>((resolve) => {
                 jiraTimer = setTimeout(() => resolve(`Проверка не удалась: нет ответа за ${statusWaitMs / 1000} с`), statusWaitMs);
               }),
@@ -247,5 +277,13 @@ export function projectSettings(settings: SourceSettings, status: () => Promise<
     validate: async (_projectId, values) => valueProblems(values),
     save: (projectId, values) => settings.save(projectId, values),
     onChange: (listener) => settings.onChange(listener),
+    choices: async (_projectId, fieldId, draft) => {
+      if (fieldId !== 'jiraProjects' || !jiraStatus || !jiraLists) return { options: [] };
+      try {
+        return await jiraChoices(await (checked ?? jiraStatus()), jiraLists, draft.repos);
+      } catch (error) {
+        return { options: [], error: error instanceof Error ? error.message : String(error) };
+      }
+    },
   };
 }
