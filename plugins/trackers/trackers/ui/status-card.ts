@@ -174,7 +174,6 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     out.append(el('h3', { textContent: section.title }));
     if (section.empty) out.append(el('p', { className: 'status-note', textContent: section.empty }));
     for (const row of section.rows) out.append(mrItem(row));
-    if (section.more) out.append(el('p', { className: 'status-note', textContent: `и ещё ${section.more}` }));
     return out;
   }
 
@@ -200,12 +199,23 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
     content.scrollTop = scroll;
   }
 
-  let pushed = false;
+  /** Растёт с каждой новой карточкой: запоздавший ответ команды свежую не затирает. */
+  let version = 0;
+  const fetchCard = (): void => {
+    const mine = ++version;
+    void run('trackers.status.card').then((state) => {
+      const next = (state as CardState | undefined)?.card;
+      if (disposed || mine !== version || !next) return;
+      card = next;
+      render();
+    }, fail);
+  };
   const subscription = ctx.channel.onMessage((message) => {
     const m = message as ToCardView | { type: 'launch' } | undefined;
     if (m?.type === 'launch') return loadLaunch();
     if (m?.type !== 'card') return;
-    pushed = true;
+    if (!m.card) return fetchCard();
+    version++;
     card = m.card;
     render();
   });
@@ -221,12 +231,7 @@ export function mount(root: HTMLElement, ctx: UiContext): Disposable {
   render();
   loadLaunch();
   // Выборка могла кончиться между открытием окна и подпиской - то сообщение никто не получил, поэтому состояние спрашивается заново.
-  void run('trackers.status.card').then((state) => {
-    const current = (state as CardState | undefined)?.card;
-    if (disposed || pushed || !current) return;
-    card = current;
-    render();
-  }, fail);
+  fetchCard();
   box.focus({ preventScroll: true });
   return {
     dispose() {

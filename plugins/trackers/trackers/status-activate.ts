@@ -28,7 +28,8 @@ export const STATUS_CARD_VIEW = 'status-card';
 
 /** Сообщения главной части видам (канал по имени вида). */
 export type ToStatusView = { type: 'indicator'; indicator: Indicator };
-export type ToCardView = { type: 'card'; card: Card };
+/** Без `card` - карточка изменилась, но в сообщение не помещается: вид берёт её командой. */
+export type ToCardView = { type: 'card'; card?: Card };
 
 /** Что вид получает по команде карточки. */
 export interface CardState {
@@ -71,6 +72,8 @@ export interface StatusEnv {
 const MR_INTENTS: readonly string[] = ['review', 'rework', 'ci'];
 const JIRA_KEY = /^[A-Z][A-Z0-9_]*-\d+$/;
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** Помещаются ли данные в сообщение виду и в данные окна: у ядра 64 КиБ по `v8.serialize` (кириллица - два байта на знак). Ответ команды этого предела не имеет. */
+const fitsView = (data: unknown): boolean => JSON.stringify(data).length * 2 < 60 * 1024;
 
 export interface StatusPart {
   hub: StatusHub;
@@ -125,7 +128,7 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
       lastIndicator = key;
       post(STATUS_VIEW, { type: 'indicator', indicator });
     }
-    if (cardOpen) post(STATUS_CARD_VIEW, { type: 'card', card });
+    if (cardOpen) post(STATUS_CARD_VIEW, fitsView(card) ? { type: 'card', card } : { type: 'card' });
   }
 
   /** Какие записи уже ведут к сессии; true - набор изменился. Служба сессий недоступна - прежний набор. */
@@ -168,7 +171,7 @@ export function activateStatusHub(env: StatusEnv, host: StatusHost): StatusPart 
     const { card } = state();
     // Окно не ждём: команда вида вернулась бы только после закрытия. Закрыто - перерисовка карточке больше не нужна.
     void env
-      .modal(STATUS_CARD_VIEW, { title: card.project, data: card, size: { width: 640, height: 560 }, escape: 'view' })
+      .modal(STATUS_CARD_VIEW, { title: card.project, data: fitsView(card) ? card : { ...card, summary: '', notes: [], sections: [], pending: true }, size: { width: 640, height: 560 }, escape: 'view' })
       .catch((error: unknown) => env.log(`карточка «Статус» не открылась: ${messageOf(error)}`, 'warn'))
       .finally(() => void (cardOpen = false));
   };

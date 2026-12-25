@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { serialize } from 'node:v8';
 import { activateStatusHub, STATUS_CARD_VIEW, STATUS_COMMANDS, STATUS_VIEW, type CardState, type DetailsAnswer, type StatusEnv, type StatusHost, type StatusPart } from '../status-activate.ts';
 import type { JiraDetailsResult, JiraIssue, Mr, MrIntent, StatusProject } from '../status-input.ts';
 import type { StatusSources } from '../status-hub.ts';
@@ -166,6 +167,25 @@ describe('Статус: главная часть (FR-11002, FR-11003)', () => {
     await r.part.projectChanged();
     const none = (await r.run(STATUS_COMMANDS.card)) as CardState;
     assert.equal(none.indicator.visible, false);
+  });
+});
+
+describe('Статус: большая карточка (HA-1113)', () => {
+  it('в сообщение и данные окна не помещается: виду идут пустой сигнал и пустая карточка, всё целиком отдаёт команда', async () => {
+    const mrs = Array.from({ length: 200 }, () => mr({ title: 'Длинное название изменения '.repeat(4) }));
+    const r = await rig({ mrs });
+    await r.run(STATUS_COMMANDS.open);
+    await r.run(STATUS_COMMANDS.reload);
+    await settle();
+    const data = r.modals[0]?.data as { pending: boolean; sections: unknown[] };
+    assert.deepEqual([data.pending, data.sections], [true, []]);
+    const sent = r.posts.filter((p) => p.view === STATUS_CARD_VIEW);
+    assert.ok(sent.length > 0);
+    assert.ok(sent.every((p) => p.message.card === undefined || serialize(p.message).byteLength <= 64 * 1024), 'сообщение больше предела ядра');
+    assert.deepEqual(sent.at(-1)?.message, { type: 'card' });
+    const { card } = await r.run<CardState>(STATUS_COMMANDS.card);
+    const section = card.sections.find((s) => s.kind === 'mrs' && s.id === 'mine');
+    assert.equal(section?.kind === 'mrs' ? section.rows.length : 0, 200);
   });
 });
 

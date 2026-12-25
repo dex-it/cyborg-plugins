@@ -138,6 +138,27 @@ describe('Вид «Статус»: окно карточки', () => {
     });
   });
 
+  it('HA-1113: сигнал без карточки - вид берёт её командой; ответ старше пришедшей карточки не применяется', async () => {
+    await withPage(async () => {
+      const { card, state } = buildData();
+      const root = new FakeElement('div');
+      let answer: CardState = state;
+      const c = fakeCtx({ data: card, answer: (call) => (call.name === 'trackers.status.card' ? answer : undefined) });
+      mountCard(asRoot(root), c.ctx);
+      await settle();
+      const fresh = buildData({ jira: jiraOf([issue('SMK-2', { summary: 'Взята командой' })]) });
+      answer = fresh.state;
+      c.send({ type: 'card' });
+      await settle();
+      assert.equal(flat(root.text), flat(cardText(fresh.card)));
+      const newer = buildData({ jira: jiraOf([issue('SMK-3', { summary: 'Пришла сообщением' })]) }).card;
+      c.send({ type: 'card' });
+      c.send({ type: 'card', card: newer });
+      await settle();
+      assert.equal(flat(root.text), flat(cardText(newer)));
+    });
+  });
+
   it('FR-11006: ключ задачи раскрывает детали (команда по ключу), повторный клик сворачивает; «Открыть в Jira» - команда, ошибка браузера в карточке', async () => {
     await withPage(async () => {
       const { card } = buildData();

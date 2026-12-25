@@ -24,9 +24,6 @@ export function ago(time: number, now: number): string {
   return new Date(time).toLocaleDateString('ru-RU');
 }
 
-/** Записей MR в разделе: сообщение канала виду не больше 64 КиБ, а выборка GitHub отдаёт до 200 MR (MAX_DETAILED ai-cyborg); с причиной внимания идут первыми, поэтому отсекается спокойный хвост. */
-export const MAX_MR_ROWS = 40;
-
 /** Индикатор в полосе сессий: цвет, счётчик и подсказка (FR-11004); без источников кнопки нет. */
 export interface Indicator {
   /** false - у проекта нет источников, кнопки нет. */
@@ -106,8 +103,6 @@ export interface MrSection {
   title: string;
   empty: string;
   rows: MrRow[];
-  /** Сколько записей не поместилось в карточку (`MAX_MR_ROWS`); 0 - все показаны. */
-  more: number;
 }
 
 export type Section = JiraSection | MrSection;
@@ -226,7 +221,7 @@ function mrRow(mr: Mr, why: Attention | undefined, input: CardInput): MrRow {
 
 function mrSection(id: MrSection['id'], title: string, mrs: Mr[], empty: string, attention: Map<string, Attention>, input: CardInput): MrSection {
   const sorted = byAttention(mrs, attention);
-  return { kind: 'mrs', id, title: `${title}: ${mrs.length}`, empty: mrs.length ? '' : empty, rows: sorted.slice(0, MAX_MR_ROWS).map((mr) => mrRow(mr, attention.get(mr.key), input)), more: Math.max(0, sorted.length - MAX_MR_ROWS) };
+  return { kind: 'mrs', id, title: `${title}: ${mrs.length}`, empty: mrs.length ? '' : empty, rows: sorted.map((mr) => mrRow(mr, attention.get(mr.key), input)) };
 }
 
 /** Карточка проекта из одного снимка (FR-11002..FR-11007): Jira, мои MR/PR, MR на моё ревью; разделы источника, который не ответил, не показываются. */
@@ -339,7 +334,6 @@ export function cardText(card: Card, details: ReadonlyMap<string, IssueDetailVie
         if (row.draft) out.push('черновик');
         out.push(...row.reasons, row.where, ...row.actions.map((a) => a.label));
       }
-      if (section.more) out.push(`и ещё ${section.more}`);
     }
   }
   return out.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();

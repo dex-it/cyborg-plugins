@@ -126,14 +126,12 @@ describe('Статус: карточка (FR-11002, FR-11007, FR-11009)', () => 
     assert.deepEqual([withSession.session, withSession.startBlocked], [true, '']);
   });
 
-  it('карточка переживает structuredClone и умещается в сообщение канала (64 КиБ) на пределе выборок', () => {
-    const mrs = Array.from({ length: 200 }, () => mr({ title: 'Длинное название изменения '.repeat(4), comments: true, pipeline: 'упал' }));
-    const issues = Array.from({ length: 50 }, (_, i) => issue(`DEX-${i}`, { summary: 'Название задачи '.repeat(6), category: 'indeterminate', priority: 'High', updated: '2026-11-30T10:00:00.000+0300' }));
-    const c = card({ mine: listOf(mrs), review: listOf(mrs.map((m) => ({ ...m, own: false, key: `r${m.key}` }))), jira: jiraOf(issues) });
+  it('HA-1113: в разделе все записи MR, без «и ещё N», и при 200 MR на раздел', () => {
+    const mrs = Array.from({ length: 200 }, () => mr({ comments: true }));
+    const c = card({ mine: listOf(mrs), review: listOf(mrs.map((m) => ({ ...m, own: false, key: `r${m.key}` }))) });
     assert.deepEqual(structuredClone(c), c);
-    assert.ok(JSON.stringify(c).length < 64 * 1024, `размер ${JSON.stringify(c).length}`);
-    const section = mrSection(c, 'mine');
-    assert.deepEqual([section.title, section.rows.length, section.more], ['Мои MR/PR: 200', 40, 160]);
+    assert.deepEqual([mrSection(c, 'mine').title, mrSection(c, 'mine').rows.length, mrSection(c, 'review').rows.length], ['Мои MR/PR: 200', 200, 200]);
+    assert.doesNotMatch(cardText(c), /и ещё/);
   });
 });
 
