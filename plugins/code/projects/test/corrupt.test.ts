@@ -151,28 +151,51 @@ describe('повреждённый файл воркспейса', () => {
     });
   }
 
-  for (const [name, items] of [
-    ['projects.items не массив', '{}'],
-    ['проект не объект', '[1]'],
-    ['проект null', '[null]'],
-    ['у проекта нет имени', '[{"id":"1","repos":[]}]'],
+  const good = '{"id":"9","name":"Годный","repos":[]}';
+  for (const [name, section, reason, kept] of [
+    ['items не массив', '"items":{}', /items не массив/, []],
+    ['items - null', '"items":null', /items не массив/, []],
+    ['проект не объект', `"items":[${good},1]`, /проект 2 не объект/, ['9']],
+    ['проект null', '"items":[null]', /проект 1 не объект/, []],
+    ['у проекта нет названия', `"items":[{"id":"1","repos":[]},${good}]`, /проект 1: нет названия/, ['9']],
+    ['лишнее поле проекта', '"items":[{"id":"1","name":"п","repos":[],"jira":{}}]', /неизвестное поле jira/, ['1']],
+    ['проектов больше предела', `"items":${JSON.stringify(Array.from({ length: 201 }, (_, i) => ({ id: String(i), name: 'п', repos: [] })))}`, /проектов больше 200/, Array.from({ length: 200 }, (_, i) => String(i))],
   ] as const) {
-    it(`разобранный файл не в форме раздела (${name}): отказ только плагину, причина в журнале, сосед работает`, async () => {
+    it(`разобранный файл не в форме раздела (${name}): плагин жив, причина видна, запись отказана, файл не тронут`, async () => {
       await using box = await sandbox('corrupt-');
-      const text = `{"cyborg":2,"settings":{"projects":{"$version":1,"items":${items}}}}`;
+      const text = `{"cyborg":2,"settings":{"projects":{"$version":1,${section}}}}`;
       await writeFile(path.join(box.root, 'team.cyborg.json'), text);
       const o = await open(box);
       try {
-        assert.deepEqual(o.kernel.active, ['reader']);
-        const refusal = o.kernel.journal.find((e) => e.kind === 'config' && e.pluginId === 'projects');
-        assert.ok(refusal?.kind === 'config' && refusal.result.status === 'invalid', 'причина отказа не записана в журнал');
-        assert.equal(await o.kernel.run('reader.ping'), 'pong');
+        assert.deepEqual([...o.kernel.active].sort(), ['projects', 'reader']);
+        const loaded = (await o.kernel.run('projects.load')) as LoadReply;
+        assert.deepEqual(loaded.projects.map((p) => p.id), [...kept]);
+        assert.equal(loaded.problem?.kind, 'invalid');
+        assert.match(loaded.problem?.text ?? '', reason);
+        await assert.rejects(o.kernel.run('projects.save', { projects: [], lastProjectId: null }), reason);
+        if (kept.length > 0) await assert.rejects(o.kernel.run('projects.remove', kept[0]), reason);
         assert.equal(await readFile(o.file, 'utf8'), text, 'файл не переписан');
       } finally {
         await close(o);
       }
     });
   }
+
+  it('человек исправил перечень в файле: замечание снято и запись снова работает без перезапуска', async () => {
+    await using box = await sandbox('corrupt-');
+    const file = path.join(box.root, 'team.cyborg.json');
+    await writeFile(file, '{"cyborg":2,"settings":{"projects":{"items":[1]}}}');
+    const o = await open(box);
+    try {
+      assert.equal(((await o.kernel.run('projects.load')) as LoadReply).problem?.kind, 'invalid');
+      await writeFile(file, '{"cyborg":2,"settings":{"projects":{"items":[]}}}');
+      await o.kernel.reloadSections('config', await o.ws.config.reload());
+      assert.equal(((await o.kernel.run('projects.load')) as LoadReply).problem, null);
+      await assert.doesNotReject(o.kernel.run('projects.save', { projects: [], lastProjectId: null }));
+    } finally {
+      await close(o);
+    }
+  });
 
   it('многократное открытие того же файла копий не плодит; изменённая порча - новая копия, прежняя не тронута', async () => {
     await using box = await sandbox('corrupt-');

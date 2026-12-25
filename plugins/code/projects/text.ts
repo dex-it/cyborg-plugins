@@ -7,6 +7,7 @@ import type { ProjectsProblem } from './model.ts';
 export function projectsProblemText(problem: ProjectsProblem, file: string | null): string {
   const where = file ?? 'файл воркспейса';
   const place = file ?? 'файла воркспейса';
+  if (problem.kind === 'invalid') return `Перечень проектов в файле воркспейса не в форме (${problem.detail}). Показаны только годные проекты, запись отключена, чтобы остальное не затереть: исправьте раздел settings.projects файла ${where}.`;
   if (problem.kind === 'unreadable') {
     return `Файл проектов не прочитан (${problem.detail}). Проекты не загружены, и пока файл недоступен, запись в него отключена: он не будет затёрт. Исправьте доступ к файлу ${where} и перезапустите Cyborg.`;
   }

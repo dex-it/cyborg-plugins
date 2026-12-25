@@ -1,6 +1,6 @@
 import type { PluginContext, PluginModule, Provider, Remote, Subscription } from '@cyborg-harness/contracts';
 import type { ProjectBadge, ProjectBadges, ProjectFile, ProjectInfo, ProjectSettingsV11, ProjectsChange, ProjectsV11, SettingsSection, SettingsValues } from '@cyborg-plugins/contracts';
-import { isInside, isPlainPath, problemFromRefusal, readProjects, validateProjectsState, type Project, type ProjectsProblem } from './model.ts';
+import { isInside, isPlainPath, problemFromRefusal, readProjects, sectionProblem, validateProjectsState, type Project, type ProjectsProblem } from './model.ts';
 import { mainRepoOf, OWNER_KEYS, projectFileOf, readProjectFile, SETTINGS_KEYS, sharedMains, stable, withFileFields, writeProjectFile, type ProjectFileRead } from './project-file.ts';
 import { treeRoots } from './roots.ts';
 import { projectsProblemText } from './text.ts';
@@ -74,6 +74,14 @@ const plugin: PluginModule = {
     const picked = new Set<string>();
     let rejected: string[] = [];
     let problem: ProjectsProblem | null = null;
+    /** Раздел в файле воркспейса не в форме: пока так, `config` не переписывается (FR-1026). */
+    let invalid: ProjectsProblem | null = null;
+    const checkSection = (value: unknown): void => {
+      const detail = sectionProblem(value);
+      if (detail !== null && detail !== invalid?.detail) ctx.log(`перечень проектов в файле воркспейса не в форме: ${detail}`, 'warn');
+      invalid = detail === null ? null : { kind: 'invalid', detail };
+    };
+    checkSection(config.get());
     const listeners = new Set<(change: ProjectsChange) => void>();
 
     const emit = (change: ProjectsChange): void => {
@@ -89,6 +97,7 @@ const plugin: PluginModule = {
 
     const currentProblem = (): ProblemReply | null => {
       const found: ProjectsProblem | null =
+        invalid ??
         problem ??
         (rejected.length > 0 ? { kind: 'roots', detail: `ядро не приняло каталоги как корни: ${rejected.join(', ')}; выберите каталог кнопкой «Папка…», чтобы подтвердить его` } : null) ??
         (fileProblems.length > 0 ? { kind: 'file', detail: fileProblems.join('; ') } : null);
@@ -202,9 +211,14 @@ const plugin: PluginModule = {
     // Раздел поменяли извне (правка файла воркспейса): перечень и корни пересчитываются, окно не падает.
     ctx.subscriptions.add(
       config.onChange((value) => {
+        const was = invalid?.detail;
+        checkSection(value);
         const next = readProjects(value);
         const changes = diff(projects, next);
-        if (changes.length === 0) return;
+        if (changes.length === 0) {
+          if (invalid?.detail !== was) tell();
+          return;
+        }
         projects = next;
         if (selectedId !== null && !projects.some((p) => p.id === selectedId)) void setSelected(null);
         void publishRoots().catch((error: unknown) => ctx.log(`корни не переданы ядру: ${messageOf(error)}`, 'warn'));
@@ -299,6 +313,7 @@ const plugin: PluginModule = {
 
     /** projects:save: проверка проекта и секций, запись в слой воркспейса, корни ядру, сохранение секций, файлы проектов, события. */
     async function save(raw: unknown): Promise<LoadReply> {
+      if (invalid) throw new Error(projectsProblemText(invalid, null));
       const checked = validateProjectsState(raw);
       if (!checked.ok) throw new Error(checked.error);
       const settings = isRecord(raw) && isRecord(raw.settings) ? raw.settings : {};

@@ -64,15 +64,43 @@ export function validateProjectsState(value: unknown): Checked {
   return { ok: true, state: { projects, lastProjectId: last } };
 }
 
+/**
+ * Почему раздел `settings.projects` нельзя переписывать: первое, что `readProjects` отбросил бы или урезал. `null` - раздел в форме.
+ * Проверяет плагин, а не схема манифеста: негодный по схеме раздел ядро не отдаёт вовсе и плагин не поднимается (FR-1026, HA-0118).
+ */
+export function sectionProblem(section: unknown): string | null {
+  if (!isObject(section)) return 'раздел не объект';
+  const { items, ...rest } = section;
+  const unknown = Object.keys(rest)[0];
+  if (unknown !== undefined) return `неизвестное поле ${unknown}`;
+  if (!Array.isArray(items)) return 'поле items не массив';
+  if (items.length > MAX_PROJECTS) return `проектов больше ${MAX_PROJECTS}`;
+  const ids = new Set<string>();
+  for (const [index, raw] of (items as unknown[]).entries()) {
+    const at = `проект ${index + 1}`;
+    if (!isObject(raw)) return `${at} не объект`;
+    const { id, name, description, repos, ...extra } = raw;
+    if (typeof id !== 'string' || id === '') return `${at}: нет идентификатора`;
+    if (ids.has(id)) return `${at}: идентификатор повторяется`;
+    ids.add(id);
+    if (typeof name !== 'string' || name.trim() === '') return `${at}: нет названия`;
+    if (description !== undefined && typeof description !== 'string') return `${at}: описание не строка`;
+    if (!Array.isArray(repos) || repos.length > MAX_REPOS || !repos.every(isPlainPath)) return `${at}: repos - не список полных путей (не длиннее ${MAX_REPOS})`;
+    const field = Object.keys(extra)[0];
+    if (field !== undefined) return `${at}: неизвестное поле ${field}`;
+  }
+  return null;
+}
+
 /** Раздел `settings.projects` как он лежит в слое: негодные проекты отбрасываются поштучно, остальные остаются (читающий не ломает окно). Пути уже физические: канонизируются при записи. */
 export function readProjects(section: unknown): Project[] {
   const items = isObject(section) && Array.isArray(section.items) ? (section.items as unknown[]) : [];
   const out: Project[] = [];
   const seen = new Set<string>();
-  for (const raw of items) {
+  for (const raw of items.slice(0, MAX_PROJECTS)) {
     if (!isObject(raw) || typeof raw.id !== 'string' || raw.id === '' || seen.has(raw.id) || typeof raw.name !== 'string' || raw.name.trim() === '') continue;
     seen.add(raw.id);
-    const repos = Array.isArray(raw.repos) ? [...new Set((raw.repos as unknown[]).filter(isPlainPath))] : [];
+    const repos = Array.isArray(raw.repos) ? [...new Set((raw.repos as unknown[]).filter(isPlainPath))].slice(0, MAX_REPOS) : [];
     out.push({ id: raw.id, name: raw.name, description: typeof raw.description === 'string' ? raw.description : '', repos });
   }
   return out;
@@ -80,8 +108,8 @@ export function readProjects(section: unknown): Project[] {
 
 /** Что не так с записью проектов: причина для человека (FR-CH-2007, решение D-00: копия файла - забота ядра). */
 export interface ProjectsProblem {
-  /** corrupt - файл воркспейса не разобран, ядро хранит копию; unreadable - прочитать не удалось (права, ошибка ввода-вывода); refused - ядро отказало в записи по иной причине; roots - ядро не приняло какие-то каталоги проектов как корни; file - файл проекта в репозитории негоден, проект взят из записи воркспейса. */
-  kind: 'corrupt' | 'unreadable' | 'refused' | 'roots' | 'file';
+  /** invalid - файл разобран, но перечень проектов в нём не в форме (запись отключена); corrupt - файл воркспейса не разобран, ядро хранит копию; unreadable - прочитать не удалось (права, ошибка ввода-вывода); refused - ядро отказало в записи по иной причине; roots - ядро не приняло какие-то каталоги проектов как корни; file - файл проекта в репозитории негоден, проект взят из записи воркспейса. */
+  kind: 'invalid' | 'corrupt' | 'unreadable' | 'refused' | 'roots' | 'file';
   /** Подробности: причина разбора, код ошибки чтения или текст отказа ядра. */
   detail: string;
   /** corrupt: путь копии исходных байт рядом с файлом воркспейса, если он известен. */
