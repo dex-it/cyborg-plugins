@@ -11,7 +11,9 @@ import type { PluginContext } from '@cyborg-harness/contracts';
 import type { ProtectedFileRule, RelocatedPath } from '@cyborg-harness/core';
 import type { InlinePlugin } from '@cyborg-harness/testing';
 import manifest from '../manifest.json' with { type: 'json' };
+import { CLAUDE_ADD_SCRIPT } from '../extensions.ts';
 import { CHANNELS } from '../index.ts';
+import { HOST_AGNOSTIC_TOKEN_ENV } from '../../../workbench/managed-env/names.ts';
 import type { ExtensionsReply, ProbeReply, ActionReply } from '../shared.ts';
 import { TABS } from '../protocol.ts';
 import { openWindow, rig, type Rig } from './kit.ts';
@@ -57,7 +59,8 @@ describe('вклад в окно и права', () => {
     assert.deepEqual(manifest.permissions.net, ['api.github.com', 'raw.githubusercontent.com', 'config:hubHosts']);
     for (const rule of manifest.permissions.process) {
       assert.equal(rule.program, '$SHELL');
-      assert.deepEqual(rule.args.slice(0, 3), ['-lc', 'exec claude "$@"', 'cyborg']);
+      const script = rule.args.includes('add') ? CLAUDE_ADD_SCRIPT : 'exec claude "$@"';
+      assert.deepEqual(rule.args.slice(0, 3), ['-lc', script, 'cyborg'], rule.args.join(' '));
       if (['install', 'uninstall', 'add', 'remove'].some((verb) => rule.args.includes(verb))) assert.deepEqual(rule.deny, ['-y', '--yes', '--accept-command'], rule.args.join(' '));
     }
   });
@@ -135,6 +138,35 @@ describe('чтение и действия на настоящем шлюзе', 
     );
   });
 
+  // FR-14009: адрес магазина называет человек или хаб, на любой хост.
+  it('`marketplace add` не получает токенов без привязки к хосту - ни из слоя окружения, ни из профиля оболочки; остальным действиям они остаются', async () => {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'cyborg-ext-tokens-')));
+    try {
+      // Профиль входа экспортирует токены заново и ставит впереди claude, который записывает, что получил.
+      const exports = HOST_AGNOSTIC_TOKEN_ENV.filter((name) => name !== 'GH_ENTERPRISE_TOKEN').map((name) => `export ${name}=profile`);
+      writeFileSync(path.join(dir, 'shell'), `#!/bin/sh\nshift\n${exports.join('\n')}\nexport GH_TOKEN=bound\nPATH='${dir}':$PATH\nexec /bin/sh -c "$@"\n`, { mode: 0o755 });
+      writeFileSync(path.join(dir, 'claude'), `#!/bin/sh\nenv | grep -E '^(GH|GITHUB|GITLAB|OAUTH)_' | cut -d= -f1 > '${dir}/'"$2-$3"\nprintf '{"outcome":"ok","message":"готово"}\\n'\n`, { mode: 0o755 });
+      const layer: InlinePlugin = {
+        manifest: { id: 'layer', version: '1.0.0', engines: { cyborg: '^1' }, permissions: { 'env.layer': true } },
+        module: {
+          async activate(ctx: PluginContext) {
+            await ctx.os.envLayer?.set({ set: { GH_ENTERPRISE_TOKEN: 'layer' }, unset: [] });
+            return undefined;
+          },
+        },
+      };
+      await using t = await rig({ extra: [layer], os: { env: { PATH: process.env.PATH ?? '', HOME: dir, SHELL: path.join(dir, 'shell') } } });
+      await t.kernel.waitForJournal({ kind: 'activated', pluginId: 'layer' });
+      const names = (file: string) => readFileSync(path.join(dir, file), 'utf8').split('\n').filter((n) => n && n !== 'GH_PROMPT_DISABLED').sort();
+      assert.equal(((await t.run('claude-extensions.act', { kind: 'marketplace-add', source: 'acme/market', scope: 'user' })) as ActionReply).ok, true);
+      assert.deepEqual(names('marketplace-add'), ['GH_TOKEN']);
+      assert.equal(((await t.run('claude-extensions.act', { kind: 'install', plugin: 'p@m', scope: 'user' })) as ActionReply).ok, true);
+      assert.deepEqual(names('install-p@m'), [...HOST_AGNOSTIC_TOKEN_ENV, 'GH_TOKEN'].sort());
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('каталог вне проектов и негодное действие отклоняются до запуска claude', async () => {
     await using t = await rig();
     await assert.rejects(t.run('claude-extensions.act', { kind: 'install', plugin: 'p@m', scope: 'project', dir: t.home }), /вне репозиториев/);
@@ -154,6 +186,29 @@ describe('чтение и действия на настоящем шлюзе', 
     assert.deepEqual(reply.mcp.map((s) => s.name).sort(), ['shared', 'smk-mcp']);
     assert.deepEqual(reply.marketplaces.map((m) => m.name).sort(), ['smoke-market', 'team-market']);
     assert.ok(!JSON.stringify(reply).includes('SECRET'));
+  });
+
+  it('CLAUDE_CONFIG_DIR из «Окружения» собственные чтения не переносит: они идут по унаследованному при запуске (~/.claude)', async () => {
+    const custom = realpathSync(mkdtempSync(path.join(tmpdir(), 'cyborg-ext-config-')));
+    try {
+      writeFileSync(path.join(custom, '.claude.json'), JSON.stringify({ mcpServers: { moved: { command: '/bin/srv' } } }));
+      // Владелец слоя, как `managed-env`: значение уходит процессам и в `env.get`, снимок называет, что задано им.
+      const managed: InlinePlugin = {
+        manifest: { id: 'managed-env', version: '1.0.0', engines: { cyborg: '^1' }, permissions: { 'env.layer': true }, provides: { 'cyborg.env': '1.0' } },
+        module: {
+          async activate(ctx: PluginContext) {
+            await ctx.os.envLayer?.set({ set: { CLAUDE_CONFIG_DIR: custom }, unset: [] });
+            ctx.contracts.provide('cyborg.env' as never, '1.0', { snapshot: async () => ({ set: { CLAUDE_CONFIG_DIR: custom }, unset: [], starting: false }) } as never);
+            return undefined;
+          },
+        },
+      };
+      await using t = await rig({ extra: [managed], os: await electronRules() });
+      const reply = (await t.run('claude-extensions.load', { dirs: [t.repo] })) as ExtensionsReply;
+      assert.deepEqual(reply.mcp.map((s) => s.name).sort(), ['shared', 'smk-mcp']);
+    } finally {
+      rmSync(custom, { recursive: true, force: true });
+    }
   });
 
   it('CLAUDE_CONFIG_DIR: настройки читаются из своего каталога Claude Code', async () => {

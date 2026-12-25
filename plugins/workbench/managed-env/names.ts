@@ -18,7 +18,6 @@ export const INHERITED_SESSION_VARS: readonly string[] = [
   'CYBORG_PLUGIN',
 ];
 
-const SESSION_OWN = ['TERM', 'COLORTERM'];
 /** Токены без привязки к хосту: при сборе доступов для хостов они не берутся (remote-sessions/auth.ts). */
 export const HOST_AGNOSTIC_TOKEN_ENV: readonly string[] = ['GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GITLAB_TOKEN', 'GITLAB_ACCESS_TOKEN', 'OAUTH_TOKEN'];
 /** Имена, которые демон хоста ставит из доступов git (companions/agentd, gitAuthEnv). */
@@ -30,18 +29,20 @@ export const reservedName: NameCheck = (name) => (INHERITED_SESSION_VARS.include
 /** Где значение управляемой переменной не действует, потому что Cyborg ставит или снимает её сам; пусто - действует везде. */
 export function ownNotes(name: string): string[] {
   const notes: string[] = [];
-  if (SESSION_OWN.includes(name)) notes.push('не действует в сессиях Claude (локальных и на хостах): Cyborg ставит её сам');
+  if (name === 'TERM') notes.push('не действует в сессиях Claude (локальных и на хостах): Cyborg ставит её сам');
+  // В локальной сессии ядро ставит `COLORTERM` под окружение, а не поверх; на хосте демон ставит поверх.
+  if (name === 'COLORTERM') notes.push('не действует в сессиях Claude на хостах: демон ставит её сам');
   if (name === 'GH_PROMPT_DISABLED') notes.push('не действует в gh, glab и jira: Cyborg ставит её сам');
   if (name === 'NO_COLOR') notes.push('не действует в gh, glab, jira и claude plugin: Cyborg ставит её сам');
   if (HOST_AGNOSTIC_TOKEN_ENV.includes(name)) notes.push('не действует при сборе доступов gh и glab для хостов: Cyborg её снимает, чтобы токен не ушёл чужому хосту');
-  if (name === 'SSH_ASKPASS_REQUIRE') notes.push('не действует в ssh: Cyborg ставит её сам');
+  if (name === 'SSH_ASKPASS_REQUIRE') notes.push('не действует в ssh к хостам: Cyborg ходит с BatchMode=yes, и ssh там ничего не спрашивает');
   if (isAuthEnvName(name)) notes.push('не действует в сессиях на хостах, когда Cyborg передал хосту доступ хостинга');
   if (name === 'GIT_TERMINAL_PROMPT' || name === 'GIT_SSH_COMMAND') notes.push('не действует в сессиях на хостах: демон ставит её сам');
-  if (name === 'CLAUDE_CONFIG_DIR') notes.push('собственные чтения Cyborg - окно «Расширения», зеркало настройки и память проекта для хостов, редактор глобального CLAUDE.md - берут каталог из окружения, унаследованного при запуске Cyborg');
+  if (name === 'CLAUDE_CONFIG_DIR') notes.push('собственные чтения Cyborg - окно «Расширения» и редактор глобального CLAUDE.md - берут каталог из окружения, унаследованного при запуске Cyborg, а зеркало настройки для хостов всегда берёт ~/.claude');
   if (name === 'PATH') notes.push('при вычислении выражений берётся PATH логин-оболочки');
   if (name === 'CLAUDE_CODE_OAUTH_TOKEN') notes.push('на хостах действует, только когда в окне «Хосты», вкладка «Вход Claude», токен не задан');
   return notes;
 }
 
-export const OWN_NAMES_LOCAL = (name: string): boolean => SESSION_OWN.includes(name) || name.startsWith('CYBORG_') || INHERITED_SESSION_VARS.includes(name);
-export const OWN_NAMES_REMOTE = (name: string): boolean => OWN_NAMES_LOCAL(name) || isAuthEnvName(name);
+export const OWN_NAMES_LOCAL = (name: string): boolean => name === 'TERM' || name.startsWith('CYBORG_') || INHERITED_SESSION_VARS.includes(name);
+export const OWN_NAMES_REMOTE = (name: string): boolean => OWN_NAMES_LOCAL(name) || name === 'COLORTERM' || isAuthEnvName(name);

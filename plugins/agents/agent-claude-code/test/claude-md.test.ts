@@ -25,7 +25,7 @@ interface Opened {
  * Ядро с плагином и подставным `cyborg.editor`: `answers` - что «человек» сохраняет по очереди, `null` - закрыл; `agree` - его ответы в диалоге ядра
  * о записи (без ответа - «да»); `confirm: false` - приложение без исключения для этого файла.
  */
-async function rig(options: { env?: Record<string, string>; editor?: boolean; confirm?: false; relocated?: boolean } = {}) {
+async function rig(options: { env?: Record<string, string>; editor?: boolean; confirm?: false; relocated?: boolean; managed?: string } = {}) {
   const box = toolbox();
   const claude = claudeHome();
   const home = realpathSync(claude.dir);
@@ -57,8 +57,21 @@ async function rig(options: { env?: Record<string, string>; editor?: boolean; co
     },
   };
   const relocated = options.relocated ? await adapterRelocated() : undefined;
+  // Владелец слоя, как `managed-env`: значение уходит в `env.get`, снимок называет, что задано им.
+  const set: Record<string, string> = options.managed === undefined ? {} : { CLAUDE_CONFIG_DIR: options.managed };
+  const managed: InlinePlugin = {
+    manifest: { id: 'managed-env', version: '1.0.0', engines: { cyborg: '^1' }, permissions: { 'env.layer': true }, provides: { 'cyborg.env': '1.0' } },
+    module: {
+      async activate(ctx: PluginContext) {
+        await ctx.os.envLayer?.set({ set, unset: [] });
+        ctx.contracts.provide('cyborg.env' as never, '1.0', { snapshot: async () => ({ set, unset: [], starting: false }) } as never);
+        return undefined;
+      },
+    },
+  };
   const kernel: TestKernel = await startKernel({
-    plugins: [PLUGIN_DIR, ...(options.editor === false ? [] : [editor])],
+    plugins: [PLUGIN_DIR, ...(options.editor === false ? [] : [editor]), ...(options.managed === undefined ? [] : [managed])],
+    ...(options.managed !== undefined && { load: { bundled: ['agent-claude-code', 'managed-env', 'viewer'] } }),
     // Правило приложения: `AGENT_FILES` адаптера Electron (cyborg-harness, electron/src/agent-files.ts).
     os: { home, env: { PATH: box.env.PATH ?? '', HOME: home, SHELL: path.join(box.bin, 'shell'), ...options.env }, protectedFiles: [{ path: ['CLAUDE.md'], closed: 'write', label: 'конфигурация агента' }], ...(relocated && { relocated }), ...(options.confirm !== false && { confirmedWrite }), shell: { openPath: async (p) => void system.push(p), openExternal: async () => undefined } },
   });
@@ -115,6 +128,23 @@ describe('глобальный CLAUDE.md', () => {
     assert.deepEqual(r.asked, [{ pluginId: 'agent-claude-code', path: r.file, text: '# Правила\n' }]);
     assert.equal(r.kernel.window.dialog, undefined);
     assert.deepEqual(r.denied(), []);
+  });
+
+  it('CLAUDE_CONFIG_DIR из «Окружения» редактор не переносит: открыт ~/.claude, как у унаследованного окружения', async () => {
+    const custom = realpathSync(mkdtempSync(path.join(tmpdir(), 'cyborg-claude-md-')));
+    try {
+      writeFileSync(path.join(custom, 'CLAUDE.md'), 'из перенесённого каталога');
+      await using r = await rig({ managed: custom });
+      mkdirSync(path.dirname(r.file), { recursive: true });
+      writeFileSync(r.file, 'свой');
+      r.answers.push('правка');
+      await r.edit();
+      await until('записано', () => content(r.file) === 'правка');
+      assert.equal(r.opened[0]?.text, 'свой');
+      assert.equal(content(path.join(custom, 'CLAUDE.md')), 'из перенесённого каталога');
+    } finally {
+      rmSync(custom, { recursive: true, force: true });
+    }
   });
 
   it('нет и каталога - пустой редактор; сохранение отказывает с причиной и ничего не создаёт', async () => {

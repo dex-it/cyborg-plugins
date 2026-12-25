@@ -10,7 +10,7 @@
       "bundledOnly": ["launch", "watch", "ended", "history", "acceptsInput", "onInput", "deleteHistory", "namedHistory", "historyFacts", "setBuiltin"]
     }
   },
-  "optional": { "cyborg.editor": "^1" },
+  "optional": { "cyborg.editor": "^1", "cyborg.env": "^1" },
   "commands": {
     "agent-claude-code.builtins.list": { "callers": "plugins" },
     "agent-claude-code.claude-md.edit": {},

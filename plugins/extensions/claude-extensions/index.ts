@@ -1,5 +1,5 @@
 import type { PluginContext, PluginModule, Remote, Sessions } from '@cyborg-harness/contracts';
-import type { AgentExtended, GitV11, SessionsV13 } from '@cyborg-plugins/contracts';
+import type { AgentExtended, GitV11, ManagedEnvironment, SessionsV13 } from '@cyborg-plugins/contracts';
 import { createActionRunner } from './extensions-act.ts';
 import { AllowedPaths, createExtensionsHandlers } from './extensions-handlers.ts';
 import { codeOf } from './extensions-read.ts';
@@ -43,7 +43,18 @@ const plugin: PluginModule = {
     /** Каталог вне репозиториев: из него `claude` видит только настройки пользователя. */
     const neutralDir = paths.data;
 
+    /** Как его получит запуск `claude`: вместе со слоем «Окружения». */
     const configDir = async (): Promise<string | undefined> => (await ctx.os.env?.get('CLAUDE_CONFIG_DIR')) || undefined;
+    /**
+     * Для собственных чтений - из окружения, унаследованного при запуске приложения (D-37 ai-cyborg). `env.get` отдаёт имя со слоем: заданное
+     * или снятое в «Окружении» сюда не берётся, читается ~/.claude.
+     */
+    const inheritedConfigDir = async (): Promise<string | undefined> => {
+      const managed = ctx.contracts.get('cyborg.env', 1) as Remote<ManagedEnvironment> | undefined;
+      const layer = await managed?.snapshot().catch(() => undefined);
+      if (layer && !layer.starting && (Object.hasOwn(layer.set, 'CLAUDE_CONFIG_DIR') || layer.unset.includes('CLAUDE_CONFIG_DIR'))) return undefined;
+      return configDir();
+    };
 
     const claude: ClaudeRunner = async (args, cwd, timeoutMs) => {
       const proc = ctx.os.process;
@@ -56,7 +67,7 @@ const plugin: PluginModule = {
     };
 
     async function environment(): Promise<ExtensionsEnv> {
-      return { run: claude, fs, home: paths.home, neutralDir, ...claudePaths(paths.home, { CLAUDE_CONFIG_DIR: await configDir() }, process.platform) };
+      return { run: claude, fs, home: paths.home, neutralDir, ...claudePaths(paths.home, { CLAUDE_CONFIG_DIR: await inheritedConfigDir() }, process.platform) };
     }
 
     const projects = () => ctx.contracts.get('cyborg.projects', 1);

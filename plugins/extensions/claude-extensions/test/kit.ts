@@ -78,7 +78,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     state: memoryStore().store,
     plugins: [PLUGIN_DIR, PROJECTS_DIR, ...(options.extra ?? [])],
     os: { home, env: { PATH: [path.join(aux, 'bin'), box.bin, process.env.PATH ?? ''].join(path.delimiter), HOME: home, SHELL: path.join(box.bin, 'shell') }, ...options.os },
-    load: { bundled: ['claude-extensions', 'projects'] },
+    load: { bundled: ['claude-extensions', 'projects', ...(options.extra ?? []).map((p) => (p.manifest as { id: string }).id)] },
   });
   await kernel.waitForJournal({ kind: 'activated', pluginId: 'claude-extensions' });
   await kernel.waitForJournal({ kind: 'activated', pluginId: 'projects' });

@@ -9,7 +9,8 @@
   "optional": {
     "cyborg.projects": "^1",
     "cyborg.sessions": "^1",
-    "cyborg.git": "^1"
+    "cyborg.git": "^1",
+    "cyborg.env": "^1"
   },
   "commands": {
     "claude-extensions.open-marketplaces": {},
@@ -219,7 +220,7 @@
         "program": "$SHELL",
         "args": [
           "-lc",
-          "exec claude \"$@\"",
+          "unset GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GITLAB_TOKEN GITLAB_ACCESS_TOKEN OAUTH_TOKEN; exec claude \"$@\"",
           "cyborg",
           "plugin",
           "marketplace",

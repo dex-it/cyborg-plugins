@@ -665,13 +665,35 @@ describe('имена и пометки', () => {
     assert.match(ownNotes('GH_PROMPT_DISABLED')[0]!, /gh, glab и jira/);
     assert.match(ownNotes('NO_COLOR')[0]!, /claude plugin/);
     assert.match(ownNotes('GH_TOKEN').join(' '), /токен не ушёл чужому хосту|не действует/);
-    assert.match(ownNotes('SSH_ASKPASS_REQUIRE')[0]!, /ssh/);
+    assert.match(ownNotes('SSH_ASKPASS_REQUIRE')[0]!, /ssh к хостам.*BatchMode=yes/);
+    assert.match(ownNotes('TERM')[0]!, /локальных и на хостах/);
+    assert.match(ownNotes('COLORTERM')[0]!, /сессиях Claude на хостах/);
+    assert.doesNotMatch(ownNotes('COLORTERM')[0]!, /локальных/);
     assert.match(ownNotes('GIT_SSH_COMMAND')[0]!, /демон/);
     const configNote = ownNotes('CLAUDE_CONFIG_DIR')[0]!;
-    for (const reader of ['«Расширения»', 'зеркало', 'память', 'CLAUDE.md']) assert.ok(configNote.includes(reader), `заметка не называет чтение: ${reader}`);
+    for (const reader of ['«Расширения»', 'CLAUDE.md']) assert.ok(configNote.includes(reader), `заметка не называет чтение: ${reader}`);
     assert.match(configNote, /при запуске Cyborg/);
+    assert.match(configNote, /зеркало настройки для хостов всегда берёт ~\/\.claude/);
+    assert.doesNotMatch(configNote, /память/);
     assert.match(ownNotes('CLAUDE_CODE_OAUTH_TOKEN')[0]!, /действует, только когда .*«Вход Claude», токен не задан/);
     assert.deepEqual(ownNotes('ENVT_PLAIN'), []);
+  });
+
+  // Пометка про SSH_ASKPASS_REQUIRE держится на этом: появится ssh без BatchMode - текст станет неверным.
+  it('каждый ssh к хостам у remote-sessions идёт с BatchMode=yes', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../../../sessions/remote-sessions/manifest.json'), 'utf8')) as { permissions: Record<'process' | 'launch', { program: string; args: string[] }[]> };
+    const rules = [...manifest.permissions.process, ...manifest.permissions.launch].filter((r) => r.program === 'ssh' && r.args[0] !== '-V');
+    assert.ok(rules.length >= 3);
+    for (const rule of rules) assert.ok(rule.args.includes('BatchMode=yes'), rule.args.join(' '));
+  });
+
+  it('COLORTERM: в локальной сессии выбранное действует и делает её устаревшей, на хосте - нет', async (t) => {
+    const { env } = await managed(t, [{ name: 'COLORTERM', candidates: [literal(1, '24bit')] }, { name: 'TERM', candidates: [literal(2, 'dumb')] }]);
+    const [local, remote] = [await env.stamp(false), await env.stamp(true)];
+    await env.select('COLORTERM', ID(1));
+    await env.select('TERM', ID(2));
+    assert.deepEqual(await env.stale(local), ['COLORTERM']);
+    assert.deepEqual(await env.stale(remote), []);
   });
 });
 

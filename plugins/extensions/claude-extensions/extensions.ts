@@ -81,6 +81,13 @@ export function claudePaths(home: string, env: { CLAUDE_CONFIG_DIR?: string | un
 
 /** Скрипт оболочки входа; тот же, что закреплён в правилах `process` манифеста. */
 export const CLAUDE_SCRIPT = 'exec claude "$@"';
+/** Токены без привязки к хосту - те же, что снимает сбор доступов для хостов (`HOST_AGNOSTIC_TOKEN_ENV` ai-cyborg); тест сверяет с перечнем `managed-env`. */
+const HOST_AGNOSTIC_TOKEN_ENV = ['GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GITLAB_TOKEN', 'GITLAB_ACCESS_TOKEN', 'OAUTH_TOKEN'];
+/**
+ * `plugin marketplace add` идёт по адресу, названному человеком или хабом, на любой хост: такие токены ему не передаются. Снимает их сама оболочка:
+ * пустого `env` вызова мало, профиль входа может экспортировать переменную заново.
+ */
+export const CLAUDE_ADD_SCRIPT = `unset ${HOST_AGNOSTIC_TOKEN_ENV.join(' ')}; ${CLAUDE_SCRIPT}`;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 
 /**
@@ -90,7 +97,8 @@ const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 export function createClaudeRunner(proc: NonNullable<PluginOs['process']>, env: () => Promise<Record<string, string>>): ClaudeRunner {
   return async (args, cwd, timeoutMs) => {
     try {
-      const result = await proc.run('$SHELL', ['-lc', CLAUDE_SCRIPT, 'cyborg', ...args], { cwd, env: await env(), timeoutMs, maxOutputBytes: MAX_OUTPUT_BYTES });
+      const script = args.slice(0, 3).join(' ') === 'plugin marketplace add' ? CLAUDE_ADD_SCRIPT : CLAUDE_SCRIPT;
+      const result = await proc.run('$SHELL', ['-lc', script, 'cyborg', ...args], { cwd, env: await env(), timeoutMs, maxOutputBytes: MAX_OUTPUT_BYTES });
       return {
         code: result.code,
         stdout: result.stdout,

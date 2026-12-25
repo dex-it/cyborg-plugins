@@ -2,8 +2,8 @@
 // src/main/claude-md.ts): их подгружает каждая сессия на этой машине. Редактор - `cyborg.editor`; права `fs.read`, `fs.write` и `shell` называют только этот
 // файл (на перенесённый переменной каталог ядро переносит их само). Писать `CLAUDE.md` плагинам ядро не даёт (cyborg-harness FR-CH-3031), кроме одного
 // исключения: этот файл - после подтверждения человека в диалоге ядра на каждое сохранение. Другого пути записи нет.
-import type { OsFs, PluginContext } from '@cyborg-harness/contracts';
-import type { Editor } from '@cyborg-plugins/contracts';
+import type { OsFs, PluginContext, Remote } from '@cyborg-harness/contracts';
+import type { Editor, ManagedEnvironment } from '@cyborg-plugins/contracts';
 
 const TITLE = 'Глобальный CLAUDE.md';
 const MAX_DIALOG_TEXT = 2000;
@@ -74,9 +74,20 @@ export function registerClaudeMd(ctx: PluginContext): void {
     await ctx.dialogs.show({ kind: 'ask', title: TITLE, message: message.slice(0, MAX_DIALOG_TEXT), buttons: [{ id: 'ok', label: 'Закрыть' }] }).catch(() => undefined);
   };
 
-  /** Файл по текущему `CLAUDE_CONFIG_DIR`. Относительный каталог claude считает от каталога сессии: общего файла тогда нет, об этом говорит сообщение. */
+  /**
+   * `CLAUDE_CONFIG_DIR` из окружения, унаследованного при запуске приложения (D-37 ai-cyborg). `env.get` отдаёт имя со слоем «Окружения»:
+   * заданное или снятое там сюда не берётся, редактор открывает файл в ~/.claude.
+   */
+  const inheritedConfigDir = async (): Promise<string | undefined> => {
+    const managed = ctx.contracts.get('cyborg.env', 1) as Remote<ManagedEnvironment> | undefined;
+    const layer = await managed?.snapshot().catch(() => undefined);
+    if (layer && !layer.starting && (Object.hasOwn(layer.set, 'CLAUDE_CONFIG_DIR') || layer.unset.includes('CLAUDE_CONFIG_DIR'))) return undefined;
+    return ctx.os.env?.get('CLAUDE_CONFIG_DIR');
+  };
+
+  /** Файл по унаследованному `CLAUDE_CONFIG_DIR`. Относительный каталог claude считает от каталога сессии: общего файла тогда нет, об этом говорит сообщение. */
   const current = async (): Promise<ReturnType<typeof claudeMdStore> | undefined> => {
-    const custom = await ctx.os.env?.get('CLAUDE_CONFIG_DIR');
+    const custom = await inheritedConfigDir();
     if (custom && !custom.startsWith('/')) {
       await notice(`CLAUDE_CONFIG_DIR задан не абсолютным путём (${custom}): у каждой сессии свой каталог настроек. Откройте нужный CLAUDE.md сами.`);
       return undefined;
