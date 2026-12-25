@@ -190,6 +190,8 @@
           "--hostname"
         ],
         "env": [
+          "GH_TOKEN",
+          "GITHUB_TOKEN",
           "GH_ENTERPRISE_TOKEN",
           "GITHUB_ENTERPRISE_TOKEN",
           "GITLAB_TOKEN",

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { memorySecrets, startKernel, type InlinePlugin } from '@cyborg-harness/testing';
 import { HOST_AGNOSTIC_TOKEN_ENV } from '../../../workbench/managed-env/names.ts';
-import { collectGitAuth, parseRemote, type CliRunner } from '../auth.ts';
+import { collectGitAuth, GITHUB_COM_TOKEN_ENV, parseRemote, type CliRunner } from '../auth.ts';
 import { ClaudeTokenStore, TOKEN_KEY } from '../token.ts';
 import { CLAUDE_TOKEN, manifest, PLUGIN_DIR, rig } from './kit.ts';
 
@@ -74,6 +74,21 @@ describe('collectGitAuth', () => {
     assert.deepEqual(creds, [{ kind: 'github', host: 'ghe.example.com', token: 'ghe_C' }]);
   });
 
+  it('переменные токена github.com снимаются у gh для всех прочих хостов, включая *.ghe.com; у github.com и у glab - нет', async () => {
+    const asked = new Map<string, readonly string[]>();
+    await collectGitAuth(['git@github.com:o/a.git', 'git@acme.ghe.com:o/b.git'], async (cmd, args, unset) => {
+      asked.set(`${cmd} ${args.at(-1) ?? ''}`, unset);
+      return { code: cmd === 'gh' ? 0 : 1, stdout: cmd === 'gh' ? `token-${args.at(-1) ?? ''}` : '' };
+    });
+    const withGithub = [...HOST_AGNOSTIC_TOKEN_ENV, ...GITHUB_COM_TOKEN_ENV];
+    assert.deepEqual(Object.fromEntries(asked), {
+      'gh github.com': HOST_AGNOSTIC_TOKEN_ENV,
+      'glab acme.ghe.com': HOST_AGNOSTIC_TOKEN_ENV,
+      'gh acme.ghe.com': withGithub,
+      'gh cyborg-no-such-host.invalid': withGithub,
+    });
+  });
+
   it('glab спрашивается длинным --host: короткий -h в glab 1.80 и 1.130 - справка с кодом 0', async () => {
     const help = 'Prints the value of a given configuration key.\n\n  USAGE\n    glab config get <key> [--flags]\n';
     const creds = await collectGitAuth(['git@gl.example.com:o/c.git'], runner({ 'glab config get token -h gl.example.com': help, 'glab config get token --host gl.example.com': 'glpat-B\n' }, []));
@@ -135,11 +150,12 @@ describe('токен Claude', () => {
 });
 
 describe('окружение gh и glab', () => {
-  it('правила process для gh и glab называют только переменные токена без привязки к хосту: ими плагин их и снимает', () => {
+  it('правила process для gh и glab называют только переменные, которые плагин снимает', () => {
     for (const program of ['gh', 'glab']) {
       const rules = manifest.permissions.process.filter((r) => r.program === program);
       assert.equal(rules.length, 1, program);
-      assert.deepEqual(rules[0]?.env, HOST_AGNOSTIC_TOKEN_ENV, `${program}: env`);
+      const names = program === 'gh' ? [...GITHUB_COM_TOKEN_ENV, ...HOST_AGNOSTIC_TOKEN_ENV] : HOST_AGNOSTIC_TOKEN_ENV;
+      assert.deepEqual(rules[0]?.env, names, `${program}: env`);
     }
     // Кроме них плагин передаёт программам только сокет ssh-agent и только ssh.
     const withEnv = manifest.permissions.process.filter((r) => r.env !== undefined);
@@ -173,5 +189,29 @@ describe('окружение gh и glab', () => {
     const lines = [...new Set(readFileSync(seen, 'utf8').trim().split('\n'))].sort();
     const empty = '[]'.repeat(HOST_AGNOSTIC_TOKEN_ENV.length);
     assert.deepEqual(lines, [`gh ${empty}`, `glab ${empty}`]);
+  });
+
+  it('переменные токена github.com gh получает только при запросе за github.com', async () => {
+    const layer: InlinePlugin = {
+      manifest: { id: 'fake-layer', version: '1.0.0', engines: { cyborg: '^1' }, permissions: { 'env.layer': true } },
+      module: {
+        async activate(ctx) {
+          await ctx.os.envLayer?.set({ set: Object.fromEntries(GITHUB_COM_TOKEN_ENV.map((name) => [name, `LAYER-${name}`])) });
+        },
+      },
+    };
+    await using r = await rig({ repos: true, extraPlugins: [layer] });
+    assert.ok(r.repos);
+    const seen = path.join(r.box.root, 'seen-env');
+    const values = GITHUB_COM_TOKEN_ENV.map((name) => `[\${${name}}]`).join('');
+    writeFileSync(path.join(r.box.bin, 'gh'), `#!/bin/sh\necho "$4 ${values}" >> '${seen}'\nexit 1\n`);
+    chmodSync(path.join(r.box.bin, 'gh'), 0o755);
+    for (const [host, branch] of [['github.com', 'env-com'], ['acme.ghe.com', 'env-tenant']] as const) {
+      r.repos.work.git('remote', 'set-url', 'origin', `https://${host}/o/a.git`);
+      await r.call('remote-sessions.create', 'p1', { host: 'dev1', repo: r.repos.work.dir, branch }).catch(() => undefined);
+    }
+    const lines = new Set(readFileSync(seen, 'utf8').trim().split('\n'));
+    assert.ok(lines.has('github.com [LAYER-GH_TOKEN][LAYER-GITHUB_TOKEN]'), [...lines].join('; '));
+    assert.ok(lines.has('acme.ghe.com [][]'), [...lines].join('; '));
   });
 });

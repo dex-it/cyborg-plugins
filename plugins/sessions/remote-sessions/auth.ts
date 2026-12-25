@@ -5,8 +5,13 @@ import type { GitCred } from './protocol.ts';
 /** Переменные, чей токен gh и glab отдают за любой хост: при сборе доступов они снимаются, токен получает только хост, для которого он выдан. */
 export const HOST_AGNOSTIC_TOKEN_ENV = ['GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GITLAB_TOKEN', 'GITLAB_ACCESS_TOKEN', 'OAUTH_TOKEN'] as const;
 
-/** gh и glab: `ctx.os.process.run` с правилами манифеста (`auth token`, `config get token`), код выхода и вывод. */
-export type CliRunner = (cmd: 'gh' | 'glab', args: string[]) => Promise<{ code: number | null; stdout: string }>;
+/** Переменные токена github.com. gh отдаёт их не только этому хосту, поэтому для остальных хостов они тоже снимаются. */
+export const GITHUB_COM_TOKEN_ENV = ['GH_TOKEN', 'GITHUB_TOKEN'] as const;
+
+/** gh и glab: `ctx.os.process.run` с правилами манифеста (`auth token`, `config get token`), код выхода и вывод; `unset` - переменные, которые вызов получает пустыми. */
+export type CliRunner = (cmd: 'gh' | 'glab', args: string[], unset: readonly string[]) => Promise<{ code: number | null; stdout: string }>;
+
+const unsetFor = (cmd: 'gh' | 'glab', host: string): readonly string[] => (cmd === 'gh' && host !== 'github.com' ? [...HOST_AGNOSTIC_TOKEN_ENV, ...GITHUB_COM_TOKEN_ENV] : HOST_AGNOSTIC_TOKEN_ENV);
 
 const TOKEN = /^[\x21-\x7e]{1,4096}$/;
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
@@ -36,8 +41,10 @@ export function parseRemote(url: string): { host: string; path: string } | null 
   return { host, path: segments.join('/') };
 }
 
-const tokenOf = async (run: CliRunner, cmd: 'gh' | 'glab', args: string[]): Promise<string> => {
-  const res = await run(cmd, args).catch(() => ({ code: 1, stdout: '' }));
+/** Запрос токена хоста: имя хоста идёт последним аргументом и задаёт, какие переменные снимаются. */
+const tokenOf = async (run: CliRunner, cmd: 'gh' | 'glab', host: string): Promise<string> => {
+  const args = cmd === 'gh' ? ['auth', 'token', '--hostname', host] : ['config', 'get', 'token', '--host', host];
+  const res = await run(cmd, args, unsetFor(cmd, host)).catch(() => ({ code: 1, stdout: '' }));
   const token = res.code === 0 ? res.stdout.trim() : '';
   return TOKEN.test(token) ? token : '';
 };
@@ -53,24 +60,24 @@ export async function collectGitAuth(urls: string[], run: CliRunner): Promise<Gi
   let ghFallback: Promise<string> | undefined;
   for (const host of hosts) {
     if (host === 'github.com') {
-      const token = await tokenOf(run, 'gh', ['auth', 'token', '--hostname', host]);
+      const token = await tokenOf(run, 'gh', host);
       if (token) creds.push({ kind: 'github', host, token });
       continue;
     }
     // Короткий -h в новых glab (1.80, 1.130) - справка с кодом 0, а не хост.
-    let gitlab = await tokenOf(run, 'glab', ['config', 'get', 'token', '--host', host]);
+    let gitlab = await tokenOf(run, 'glab', host);
     // Для хоста без записи glab отдаёт корневой токен конфигурации: он не входил на этот хост и не должен ему уходить.
     if (gitlab) {
-      fallback ??= tokenOf(run, 'glab', ['config', 'get', 'token', '--host', NO_SUCH_HOST]);
+      fallback ??= tokenOf(run, 'glab', NO_SUCH_HOST);
       if (gitlab === (await fallback)) gitlab = '';
     }
     if (gitlab) {
       creds.push({ kind: 'gitlab', host, token: gitlab });
       continue;
     }
-    let enterprise = await tokenOf(run, 'gh', ['auth', 'token', '--hostname', host]);
+    let enterprise = await tokenOf(run, 'gh', host);
     if (enterprise) {
-      ghFallback ??= tokenOf(run, 'gh', ['auth', 'token', '--hostname', NO_SUCH_HOST]);
+      ghFallback ??= tokenOf(run, 'gh', NO_SUCH_HOST);
       if (enterprise === (await ghFallback)) enterprise = '';
     }
     if (enterprise) creds.push({ kind: 'github', host, token: enterprise });
