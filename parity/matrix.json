@@ -106,7 +106,7 @@
     {"id": "FR-5009", "kind": "requirement", "feature": "05-macos-support", "title": "Проверка согласованности корпуса в CI", "owner": "repo", "task": "-", "status": "allowlist", "reason": "Корпус требований ai-cyborg и его проверка (check:corpus) остаются в репозитории ai-cyborg, где по решению 1 живёт приложение, и в плагины не переносятся; полноту переноса здесь держит parity/matrix.json (так же записано в parity/ai-cyborg-tests.json). Отдельного решения владельца о корпусе нет. Решение 1: https://dex-it.github.io/cyborg-plugins/development/decisions/"},
     {"id": "FR-6003", "kind": "requirement", "feature": "06-docs-site", "title": "Публикация на GitHub Pages", "owner": "repo", "task": "-", "status": "parity"},
     {"id": "FR-6001", "kind": "requirement", "feature": "06-docs-site", "title": "README", "owner": "repo", "task": "-", "status": "ported"},
-    {"id": "FR-6002", "kind": "requirement", "feature": "06-docs-site", "title": "Сайт документации", "owner": "repo", "task": "-", "status": "ported"},
+    {"id": "FR-6002", "kind": "requirement", "feature": "06-docs-site", "title": "Сайт документации", "owner": "repo", "task": "-", "status": "parity"},
     {"id": "FR-7001", "kind": "requirement", "feature": "07-branch-switch", "title": "Список веток репозитория", "owner": "git", "task": "M-08", "status": "parity"},
     {"id": "FR-7002", "kind": "requirement", "feature": "07-branch-switch", "title": "Смена ветки git switch по имени из списка", "owner": "git", "task": "M-08", "status": "parity"},
     {"id": "FR-7003", "kind": "requirement", "feature": "07-branch-switch", "title": "Отказ при работающей сессии", "owner": "git", "task": "M-08", "status": "parity"},

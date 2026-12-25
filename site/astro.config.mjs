@@ -86,9 +86,10 @@ export default defineConfig({
         { tag: 'meta', attrs: { name: 'theme-color', content: '#151a24' } },
       ],
       sidebar: [
-        { label: 'Начать', items: ['start', 'start/use', 'start/migration', 'start/release-notes', 'start/contribute'] },
+        { label: 'Начать', items: ['start', 'start/use', 'start/migration', 'start/release-notes'] },
         { label: 'Возможности', items: ['features'] },
         { label: 'Каталог', items: catalogSidebar() },
+        { label: 'Как это устроено', items: [{ slug: 'concepts', label: 'Обзор' }, 'concepts/data'] },
         { label: 'Бандлы', items: [{ slug: 'bundles', label: 'Обзор' }, 'bundles/format', 'bundles/build'] },
         {
           label: 'Автору плагина',
@@ -96,9 +97,10 @@ export default defineConfig({
         },
         {
           label: 'Разработка',
-          items: [{ slug: 'development', label: 'Обзор' }, 'development/roadmap', 'development/decisions', 'development/labels', 'development/contracts', 'development/ci', 'development/performance', 'development/harness', 'development/docs-site'],
+          items: [{ slug: 'development', label: 'Обзор' }, 'development/roadmap', 'development/decisions', 'development/labels', 'development/contracts', 'development/performance', 'development/harness'],
         },
         { label: 'Справка', items: ['hotkeys'] },
+        { label: 'Участие', items: ['start/contribute', 'development/ci', 'development/docs-site'] },
         { label: 'Вопросы', items: ['faq'] },
       ],
     }),
