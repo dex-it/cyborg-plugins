@@ -38,7 +38,7 @@ const plugin: PluginModule = {
     });
     delegate.bind(launcher);
     const input = createInput(registry);
-    const bridge = createBridge(ctx, registry, launcher, envRestart.mark, delegate.contextOf);
+    const bridge = createBridge(ctx, registry, launcher, envRestart.mark, delegate.contextOf, delegate.childIds);
     const sessions: SessionsV13 = {
       ...bridge.decorate(createContract(ctx, registry, launcher, input, delegate.remoteOf)),
       adoptRemote: (sessionId, remote) => delegate.adoptRemote(sessionId, remote),

@@ -183,7 +183,7 @@ export function mountSessions(root: HTMLElement, ctx: UiContext, deps: ViewDeps)
     const { info } = pane;
     pane.label.textContent = info.title;
     const stale = info.env && staleTitle(info.env);
-    pane.tab.title = [tabTooltip(info), stale].filter(Boolean).join('\n');
+    pane.tab.title = tabTooltip(info);
     pane.tab.classList.toggle('env-stale', info.env !== undefined);
     pane.tab.classList.toggle('env-locked', info.env?.restart === false);
     pane.restart.hidden = !info.env?.restart;

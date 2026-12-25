@@ -35,6 +35,8 @@ export interface TabInfo {
   readonly labels: SessionLabels;
   /** Название разговора и запросы человека; нет вестей - поля нет. */
   readonly context?: SessionContext;
+  /** Кто открыл сессию: заголовок вкладки родителя, а после его закрытия или выхода - «CC<n> (закрыта)». */
+  readonly openedBy?: string;
   /** Прошлый запуск приложения, процесса нет: вкладку поднимает `sessions.restore`. */
   readonly previous: boolean;
   /** Документ вкладки открывшей сессии: новая дочерняя встаёт справа от неё. */
@@ -81,9 +83,10 @@ export function composeTitle(base: string, labels: SessionLabels, root?: string)
   return [base, ...(bound.length > 0 ? bound : [root])].filter(filled).join(' · ');
 }
 
-/** Подсказка вкладки: заголовок, о чём разговор, каталог и ссылки привязок. */
-export function tabTooltip(tab: Pick<TabInfo, 'title' | 'cwd' | 'labels' | 'context'>): string {
-  return [tab.title, contextTooltip(tab.context ?? {}), tab.cwd, tab.labels.task?.url, tab.labels.mr?.url].filter((s) => s !== undefined && s !== null && s !== '').join('\n');
+/** Подсказка вкладки: заголовок, о чём разговор, кто открыл, устаревшее окружение, каталог и ссылки привязок. */
+export function tabTooltip(tab: Pick<TabInfo, 'title' | 'cwd' | 'labels' | 'context' | 'openedBy' | 'env'>): string {
+  const lines = [tab.title, contextTooltip(tab.context ?? {}), tab.openedBy && `Открыта сессией ${tab.openedBy}`, tab.env && staleTitle(tab.env), tab.cwd, tab.labels.task?.url, tab.labels.mr?.url];
+  return lines.filter((s) => s !== undefined && s !== null && s !== '').join('\n');
 }
 
 /** Куда ведёт кнопка возврата из сессии, начатой по задаче или MR (src/renderer/panel-return.ts); у обычной сессии её нет. */
@@ -102,7 +105,8 @@ export function returnTarget(labels: SessionLabels): ReturnTarget | null {
     const ref = refOf(labels.mr);
     return { tab: 'mrs', key: labels.mr.key, label: `К ${ref} в списке`, title: `Открыть список MR/PR на ${ref}` };
   }
-  if (labels.task) {
+  // Задачи Jira в списке «Задачи» нет (ключ `jira:KEY`, trackers/jira-start.ts): возвращаться некуда.
+  if (labels.task && !labels.task.key.startsWith('jira:')) {
     const ref = refOf(labels.task);
     return { tab: 'tasks', key: labels.task.key, label: `К ${ref} в списке`, title: `Открыть список задач на ${ref}` };
   }

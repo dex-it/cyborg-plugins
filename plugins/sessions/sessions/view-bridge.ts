@@ -48,6 +48,8 @@ export interface HistoryRow {
   readonly host?: string;
   /** Человек отметил сессию звездой: она стоит первой и не отсекается лимитом агента. */
   readonly favorite?: boolean;
+  /** Разговор открыт другой сессией (open_session, spawn_agent). */
+  readonly child?: boolean;
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -72,6 +74,8 @@ export function createBridge(
   launcher: Launcher,
   envMark: (sessionId: string) => EnvMark | undefined = () => undefined,
   contextOf: (sessionId: string) => SessionContext | undefined = () => undefined,
+  /** Номера разговоров, открытых другой сессией: «История» помечает их «дочерняя». */
+  childIds: () => Promise<ReadonlySet<string>> = async () => new Set<string>(),
 ): Bridge {
   const channel = ctx.views.channel('main');
   const post = (message: MainMessage): void => void channel.post(message).catch(() => undefined);
@@ -133,9 +137,17 @@ export function createBridge(
       const repos = projects.find((p) => p.id === project)?.repos ?? dirs;
       return rootLabel(dirs[0] ?? cwd, await gitRoot(cwd, dirs), repos);
     };
+    /** Кто открыл вкладку (FR-21004): идущая открывшая - заголовком, ушедшая - номером с пометкой. */
+    const openedBy = async (data: Record<string, unknown>): Promise<string | undefined> => {
+      if (typeof data.parent !== 'string') return undefined;
+      const parent = registry.get(data.parent);
+      if (parent?.handle) return composeTitle(parent.title, registry.labels(parent.sessionId) ?? {}, await placeOf(parent.agent, stateOf(parent.sessionId).cwd ?? parent.dirs[0] ?? null, parent.dirs, parent.project));
+      return typeof data.parentNumber === 'number' ? `CC${String(data.parentNumber)} (закрыта)` : undefined;
+    };
     return Promise.all(docs.map(async (doc): Promise<TabInfo> => {
       const tab = registry.byDoc(doc.id);
       const data = typeof doc.data === 'object' && doc.data !== null ? (doc.data as Record<string, unknown>) : {};
+      const opener = await openedBy(data);
       if (!tab) {
         const agent = typeof data.agent === 'string' ? data.agent : '';
         const cwd = typeof data.cwd === 'string' ? data.cwd : null;
@@ -149,6 +161,7 @@ export function createBridge(
           state: 'exited',
           labels: {},
           previous: true,
+          ...(opener !== undefined && { openedBy: opener }),
         };
       }
       const labels = registry.labels(tab.sessionId) ?? {};
@@ -172,6 +185,7 @@ export function createBridge(
         previous: false,
         ...(env && { env }),
         ...(context && { context }),
+        ...(opener !== undefined && { openedBy: opener }),
       };
     }));
   }
@@ -215,7 +229,7 @@ export function createBridge(
     };
   }
 
-  registerViewCommands(ctx, launcher, { tabs, closeTab, returnTo, post });
+  registerViewCommands(ctx, launcher, { tabs, closeTab, returnTo, post, childIds });
   registerBar(ctx, () => post({ type: 'bar' }));
   const opened = (sessionId: string): void => {
     nudge();
@@ -252,6 +266,7 @@ interface Hooks {
   /** «К #N в списке». */
   returnTo(doc: string): Promise<void>;
   post(message: MainMessage): void;
+  childIds(): Promise<ReadonlySet<string>>;
 }
 
 /** Команды видов. Открыты только человеку (вид зовёт их как пользователь), другие плагины работают через контракт. */
@@ -301,6 +316,7 @@ function registerViewCommands(ctx: PluginContext, launcher: Launcher, hooks: Hoo
   ctx.commands.register('sessions.history.list', async (projectId) => {
     const repos = await reposOf(projectId);
     const marked = await favorites.of(String(projectId));
+    const children = await hooks.childIds();
     // Ключ - агент и номер: удалённый агент отдаёт сессии всего проекта на запрос по любому репозиторию.
     const rows = new Map<string, HistoryRow>();
     for (const provider of launcher.agents()) {
@@ -315,6 +331,7 @@ function registerViewCommands(ctx: PluginContext, launcher: Launcher, hooks: Hoo
           updated: entry.updated,
           ...(typeof entry.host === 'string' && { host: entry.host }),
           ...(marked.has(entry.id) && { favorite: true }),
+          ...(children.has(entry.id) && { child: true }),
         });
       };
       for (const repo of repos) {

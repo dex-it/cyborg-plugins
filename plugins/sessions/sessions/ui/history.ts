@@ -19,6 +19,7 @@ interface HistoryRow {
   readonly updated: number;
   readonly host?: string;
   readonly favorite?: boolean;
+  readonly child?: boolean;
 }
 interface DeleteResult {
   readonly deleted: readonly string[];
@@ -216,7 +217,7 @@ export function mountHistory(root: HTMLElement, ctx: UiContext, deps: HistoryDep
         (event as Event).stopPropagation();
         void removeOne(row);
       });
-      const where = `${basename(row.repo)}${row.host ? ` · ${row.host}` : ''} · ${ago(row.updated, now())}`;
+      const where = `${basename(row.repo)}${row.host ? ` · ${row.host}` : ''}${row.child ? ' · дочерняя' : ''} · ${ago(row.updated, now())}`;
       item.append(check, el('span', { className: 'history-title', textContent: row.title }), el('span', { className: 'repo-path', textContent: where }), star, del);
       item.addEventListener('click', (event) => {
         const e = event as MouseEvent;

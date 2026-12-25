@@ -5,7 +5,7 @@ import { access, mkdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { CHILD_PROMPT, COORDINATION_PROMPT, COORDINATION_SKILL, EXECUTION_SKILL, PARALLEL_PROMPT } from '../delegate.ts';
-import { claudeArgs, rig, settle, until, type Proc, type Rig } from './kit.ts';
+import { claudeArgs, rig, settle, until, writeJournal, type Proc, type Rig } from './kit.ts';
 import { echoTool, mcpOf, textsUnder, type Mcp } from './mcp-kit.ts';
 
 const exists = (file: string): Promise<boolean> => access(file).then(() => true, () => false);
@@ -565,4 +565,25 @@ test('вид получает документ открывшей у дочер�
   await parent.mcp.tool('open_session', { prompt: 'задание', repo: r.repoA });
   const tabs = (await r.run('sessions.tabs')) as { doc: string; parent?: string }[];
   assert.deepEqual(tabs.map((t) => t.parent), [undefined, tabs[0]?.doc]);
+});
+
+test('дочерняя называет открывшую в подсказке и помечена в «Истории»; закрытая открывшая названа номером (HA-2604, HA-2605, HA-1519)', async () => {
+  await using r = await rig();
+  const parent = await human(r);
+  await parent.mcp.tool('open_session', { prompt: 'задание', repo: r.repoA });
+  const child = r.last();
+  await working(r, child);
+  const uuid = '33333333-3333-3333-3333-333333333333';
+  await r.hook(child, { hook_event_name: 'SessionStart', session_id: uuid });
+  await until('номер записан', async () => ((await r.run('sessions.children')) as string[]).includes(uuid));
+  const openedBy = async (): Promise<(string | undefined)[]> => ((await r.run('sessions.tabs')) as { openedBy?: string }[]).map((t) => t.openedBy);
+  assert.deepEqual(await openedBy(), [undefined, 'Claude Code 1 · repo-a']);
+
+  await writeJournal(r, r.repoA, uuid, 'поручение');
+  await writeJournal(r, r.repoA, '44444444-4444-4444-4444-444444444444', 'своя');
+  const rows = (await r.run('sessions.history.list', 'p1')) as { title: string; child?: boolean }[];
+  assert.deepEqual(rows.map((x) => [x.title, x.child]).toSorted(), [['поручение', true], ['своя', undefined]]);
+
+  await r.run('sessions.close-tab', r.kernel.documents[0]!.id);
+  assert.deepEqual(await openedBy(), ['CC1 (закрыта)']);
 });

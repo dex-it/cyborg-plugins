@@ -1,7 +1,7 @@
 // Вид «Сессии проекта» (FR-8001..8005): список прошлых сессий выбранного проекта, продолжение щелчком, выделение, удаление одной и нескольких, диалоги слоя ядра.
 // История берётся у `agent-claude-code` (журналы в подставном каталоге настроек Claude), удаление идёт его членом `deleteHistory`.
 import assert from 'node:assert/strict';
-import { access, readFile, utimes } from 'node:fs/promises';
+import { access, mkdir, readFile, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { mountHistory } from '../ui/history.ts';
@@ -267,6 +267,17 @@ describe('вид «Сессии проекта»', () => {
       root.find('filter').fire('input');
       assert.equal(rows(root)[0]?.hidden, false);
       assert.equal(root.find('nothing').hidden, true);
+    });
+  });
+
+  it('разговор, открытый другой сессией, помечен «дочерняя» (HA-1519)', async () => {
+    await using r = await rig();
+    await writeJournal(r, r.repoA, UUID_A, 'поручение');
+    await mkdir(path.join(r.dataRoot, 'sessions'), { recursive: true });
+    await writeFile(path.join(r.dataRoot, 'sessions', 'child-sessions.json'), JSON.stringify([UUID_A]));
+    await viewOf(r, async (root) => {
+      await until(() => rows(root).length === 1, 'запись');
+      assert.match(rows(root)[0]?.byClass('repo-path')[0]?.textContent ?? '', /^repo-a · дочерняя · /);
     });
   });
 });

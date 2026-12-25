@@ -35,6 +35,10 @@ describe('подсказка вкладки: контекст сессии', () 
 });
 
 describe('tabTooltip', () => {
+  it('порядок строк монолита: разговор, открывшая, устаревшее окружение, каталог (HA-2604)', () => {
+    const tip = tabTooltip({ title: 'CC2', cwd: '/w/a', labels: {}, context: { first: 'почини' }, openedBy: 'CC1 (закрыта)', env: { names: ['A'], restart: false } });
+    assert.equal(tip, 'CC2\nЗадача: почини\nОткрыта сессией CC1 (закрыта)\nОкружение сессии устарело: A. Перезапуск недоступен: сессию ведёт вызвавшая.\n/w/a');
+  });
   it('заголовок, каталог и ссылки привязок построчно; пустое пропускается', () => {
     assert.equal(tabTooltip({ title: 'CC1', cwd: '/w/a', labels: { task: { key: 'k', title: 't', url: 'https://t/1' }, mr: { key: 'm', title: 'm', url: 'https://t/2' } } }), 'CC1\n/w/a\nhttps://t/1\nhttps://t/2');
     assert.equal(tabTooltip({ title: 'CC1', cwd: null, labels: {} }), 'CC1');
@@ -42,6 +46,9 @@ describe('tabTooltip', () => {
 });
 
 describe('returnTarget (panel-return)', () => {
+  it('у сессии по задаче Jira возвращаться некуда: в списке «Задачи» её нет (HA-1116)', () => {
+    assert.equal(returnTarget({ task: { key: 'jira:PROJ-5', title: 'PROJ-5 Задача' } }), null);
+  });
   it('сессия по MR ведёт на вкладку MR/PR, по задаче - на вкладку задач; подпись берёт номер из названия привязки', () => {
     assert.deepEqual(returnTarget({ mr: { key: 'k1', title: '#12 Правка' } }), { tab: 'mrs', key: 'k1', label: 'К #12 в списке', title: 'Открыть список MR/PR на #12' });
     assert.equal(returnTarget({ mr: { key: 'k2', title: '!7 Правка' } })?.label, 'К !7 в списке');

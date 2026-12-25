@@ -72,6 +72,8 @@ export interface Delegate {
   remoteOf(sessionId: string): RemoteInfo | undefined;
   /** Название разговора и запросы вкладки для её подсказки. */
   contextOf(sessionId: string): SessionContext | undefined;
+  /** Номера разговоров Claude Code, открытых другой сессией. */
+  childIds(): Promise<ReadonlySet<string>>;
   /** Сессия закрыта человеком или плагином: токен отозван, очередь снята. */
   forget(sessionId: string): void;
   /** Нужное перезапуску вкладки (env-restart.ts): открывала ли её сессия и сообщать ли той о выходе. */
@@ -366,6 +368,7 @@ export function createDelegate(ctx: PluginContext, registry: Registry, numbers: 
     setBuiltin: (name, enabled) => builtins.set(name, enabled),
     remoteOf: (sessionId) => delegation.remoteOf(sessionId),
     contextOf: (sessionId) => delegation.contextOf(sessionId),
+    childIds: () => children.all(),
     forget: (sessionId) => delegation.forget(sessionId),
     openedBySession: (sessionId) => delegation.openedBySession(sessionId),
     hush: (sessionId) => delegation.hush(sessionId),
