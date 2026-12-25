@@ -58,12 +58,27 @@ export function staleTitle({ names, restart }: EnvMark): string {
 
 const part = (binding: SessionBinding | undefined): string | undefined => (binding === undefined ? undefined : [binding.title, binding.status].filter((s) => s !== undefined && s !== '').join(' · '));
 
+const basename = (path: string): string => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? path;
+export const inside = (dir: string, root: string): boolean => dir === root || dir.startsWith(`${root}/`) || dir.startsWith(`${root}\\`);
+
+/**
+ * Подпись своего корня (src/renderer/roots.ts ai-cyborg): репозиторий или «репозиторий ⎇ worktree». `repo` - репозиторий запуска, `root` - корень git текущего
+ * каталога. Сессия уходит и в worktree репозитория из `--add-dir`; worktree вне проекта считается стартового репозитория.
+ */
+export function rootLabel(repo: string, root: string, repos: readonly string[]): string {
+  const owners = repos.filter((r) => inside(root, r));
+  const owner = owners.length > 0 ? owners.reduce((a, b) => (b.length > a.length ? b : a)) : repo;
+  return root === owner ? basename(root) : `${basename(owner)} ⎇ ${basename(root)}`;
+}
+
 /**
  * Заголовок вкладки по меткам: «CC1 · #12 Название · открыта» (FR-1014) и то же для MR (FR-2013). Название и статус привязки даёт трекер, как их записать
- * (номер, `!` у MR GitLab, метки `workflow::…` через запятую), решает он. Привязок нет - заголовок без изменений.
+ * (номер, `!` у MR GitLab, метки `workflow::…` через запятую), решает он. Привязок нет - вместо них подпись своего корня (FR-4005).
  */
-export function composeTitle(base: string, labels: SessionLabels): string {
-  return [base, part(labels.task), part(labels.mr)].filter((s) => s !== undefined && s !== '').join(' · ');
+export function composeTitle(base: string, labels: SessionLabels, root?: string): string {
+  const filled = (s: string | undefined): s is string => s !== undefined && s !== '';
+  const bound = [part(labels.task), part(labels.mr)].filter(filled);
+  return [base, ...(bound.length > 0 ? bound : [root])].filter(filled).join(' · ');
 }
 
 /** Подсказка вкладки: заголовок, о чём разговор, каталог и ссылки привязок. */

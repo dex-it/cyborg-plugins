@@ -1,12 +1,13 @@
 import type { HistoryEntry, PluginContext, Remote, SessionChange } from '@cyborg-harness/contracts';
-import type { AgentExtended, HistoryDeletion, SessionsV12 } from '@cyborg-plugins/contracts';
+import type { AgentExtended, GitV11, HistoryDeletion, SessionsV12 } from '@cyborg-plugins/contracts';
 import { validateSessionId } from './args.ts';
 import { registerBar } from './bar.ts';
 import type { Launcher } from './launcher.ts';
 import { openablePath, webUrl } from './open-link.ts';
 import type { Registry } from './registry.ts';
 import { SessionFavorites } from './session-favorites.ts';
-import { composeTitle, returnTarget, type EnvMark, type SessionContext, type TabInfo, type TabState } from './tab-info.ts';
+import { composeTitle, inside, returnTarget, rootLabel, type EnvMark, type SessionContext, type TabInfo, type TabState } from './tab-info.ts';
+import { REMOTE_AGENT } from './delegation.ts';
 
 // Связь главной части с видами `main` («Сессии») и `history` («Сессии проекта»): команды, которые зовёт вид, и толчки по каналу.
 // Вид ничего не хранит: вкладки, состояние и метки у главной части, вид перечитывает их командой `sessions.tabs`, когда пришёл толчок.
@@ -88,6 +89,8 @@ export function createBridge(
 
   // Состояние вкладки идёт от тех же событий, что получают остальные плагины: работает, ждёт человека, вышла, сменила каталог.
   registry.onChange(({ sessionId, change }) => {
+    // Корень git спрашивается заново после смены каталога: в нём могли завести worktree.
+    if (change.type === 'cwd') gitRoots.delete(change.cwd);
     const r = stateOf(sessionId);
     const before = `${r.state}|${r.reason ?? ''}|${r.cwd ?? ''}`;
     apply(r, change);
@@ -104,20 +107,45 @@ export function createBridge(
       () => false,
     );
 
+  /** Корень git каталога; git не ответил или его нет - каталог запуска, внутри которого он лежит, иначе он сам (`gitRoot(cwd) ?? cwd` ai-cyborg). */
+  const gitRoots = new Map<string, Promise<string | null>>();
+  async function gitRoot(cwd: string, dirs: readonly string[]): Promise<string> {
+    let found = gitRoots.get(cwd);
+    if (!found) {
+      // `consumes`, а не `optional`: подписи не стоит поднимать плагин git раньше вкладок.
+      const git = ctx.contracts.all('cyborg.git', 1)[0]?.impl as Remote<GitV11> | undefined;
+      found = Promise.resolve()
+        .then(() => git?.root(cwd) ?? null)
+        .catch(() => null);
+      if (git) gitRoots.set(cwd, found);
+    }
+    return (await found) ?? dirs.find((d) => inside(cwd, d)) ?? cwd;
+  }
+
   async function tabs(): Promise<TabInfo[]> {
     const docs = await ctx.documents.list();
     const bound = registry.all().some((t) => returnTarget(registry.labels(t.sessionId) ?? {}) !== null);
     const returnable = bound && (await trackersHere());
-    return docs.map((doc): TabInfo => {
+    const projects = (await ctx.contracts.get('cyborg.projects', 1)?.list().catch(() => [])) ?? [];
+    /** Подпись корня вкладки; у удалённой каталог - на хосте, локальный git о нём не знает. */
+    const placeOf = async (agent: string, cwd: string | null, dirs: readonly string[], project: unknown): Promise<string | undefined> => {
+      if (agent === REMOTE_AGENT || cwd === null) return undefined;
+      const repos = projects.find((p) => p.id === project)?.repos ?? dirs;
+      return rootLabel(dirs[0] ?? cwd, await gitRoot(cwd, dirs), repos);
+    };
+    return Promise.all(docs.map(async (doc): Promise<TabInfo> => {
       const tab = registry.byDoc(doc.id);
       const data = typeof doc.data === 'object' && doc.data !== null ? (doc.data as Record<string, unknown>) : {};
       if (!tab) {
+        const agent = typeof data.agent === 'string' ? data.agent : '';
+        const cwd = typeof data.cwd === 'string' ? data.cwd : null;
+        const addDirs = Array.isArray(data.addDirs) ? data.addDirs.filter((d): d is string => typeof d === 'string') : [];
         return {
           doc: doc.id,
           sessionId: null,
-          title: doc.title,
-          agent: typeof data.agent === 'string' ? data.agent : '',
-          cwd: typeof data.cwd === 'string' ? data.cwd : null,
+          title: composeTitle(doc.title, {}, await placeOf(agent, cwd, cwd === null ? addDirs : [cwd, ...addDirs], data.project)),
+          agent,
+          cwd,
           state: 'exited',
           labels: {},
           previous: true,
@@ -129,12 +157,13 @@ export function createBridge(
       const parent = typeof data.parent === 'string' ? registry.get(data.parent)?.doc : undefined;
       const env = envMark(tab.sessionId);
       const context = contextOf(tab.sessionId);
+      const place = await placeOf(tab.agent, r.cwd ?? tab.dirs[0] ?? null, tab.dirs, tab.project);
       return {
         doc: doc.id,
         sessionId: tab.sessionId,
         ...(parent !== undefined && { parent }),
         ...(returnable && returnTarget(labels) !== null && { returnable: true }),
-        title: composeTitle(tab.title, labels),
+        title: composeTitle(tab.title, labels, place),
         agent: tab.agent,
         cwd: r.cwd ?? tab.dirs[0] ?? null,
         state,
@@ -144,7 +173,7 @@ export function createBridge(
         ...(env && { env }),
         ...(context && { context }),
       };
-    });
+    }));
   }
 
   async function returnTo(doc: string): Promise<void> {

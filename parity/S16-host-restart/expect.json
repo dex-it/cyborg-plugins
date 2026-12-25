@@ -9,12 +9,12 @@
     "fake-claude ready",
     "asking permission"
   ],
-  "вкладка": "Claude Code 1, ждёт: Просит разрешение",
+  "вкладка": "Claude Code 1 · repo, ждёт: Просит разрешение",
   "уведомления": [
     "show «Claude Code 1» «Просит разрешение»"
   ],
   "вкладки после новой сессии": [
-    "Claude Code 1",
-    "Claude Code 2"
+    "Claude Code 1 · repo",
+    "Claude Code 2 · repo"
   ]
 }

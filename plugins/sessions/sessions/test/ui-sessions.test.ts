@@ -18,7 +18,7 @@ describe('вид «Сессии»: новая сессия и терминал',
       assert.equal(m.root.find('empty').hidden, true);
       const [tab] = m.tabs();
       assert.ok(tab);
-      assert.equal(labelOf(tab), 'Claude Code 1');
+      assert.equal(labelOf(tab), 'Claude Code 1 · repo-a', 'без задачи и MR в заголовке репозиторий (FR-4005)');
       assert.equal(tab.getAttribute('role'), 'tab');
       assert.equal(tab.getAttribute('aria-selected'), 'true');
       assert.equal(r.last().options.cwd, r.repoA, 'один репозиторий в проекте - сессия в нём, дополнительных каталогов нет');

@@ -79,7 +79,7 @@ describe('вид «Сессии»: состояние и заголовок вк
       // выход: привязка снята, заголовок прежний, вкладка остаётся с предложением восстановить
       proc.exit(0);
       await until(() => tab.getAttribute('data-state') === 'exited', 'вышла');
-      await until(() => labelOf(tab) === 'Claude Code 1', 'привязка снята');
+      await until(() => labelOf(tab) === 'Claude Code 1 · repo-a', 'привязка снята');
       const notice = m.root.byClass('notice')[0] as FakeElement;
       assert.equal(notice.hidden, false);
       assert.match(notice.children[0]?.textContent ?? '', /Сессия завершена \(код 0\)/);
@@ -115,9 +115,9 @@ describe('вид «Сессии»: порядок вкладок, закрыти
     let remembered: unknown;
     await mounted(r, async (m) => {
       await until(() => m.tabs().length === 3, 'три вкладки');
-      assert.deepEqual(m.tabs().map(labelOf), ['Claude Code 1', 'Claude Code 2', 'Claude Code 3']);
+      assert.deepEqual(m.tabs().map(labelOf), ['Claude Code 1 · repo-a', 'Claude Code 2 · repo-b', 'Claude Code 3 · repo-a']);
       drag(m.tabs()[0] as FakeElement, m.tabs()[2] as FakeElement);
-      assert.deepEqual(m.tabs().map(labelOf), ['Claude Code 2', 'Claude Code 3', 'Claude Code 1']);
+      assert.deepEqual(m.tabs().map(labelOf), ['Claude Code 2 · repo-b', 'Claude Code 3 · repo-a', 'Claude Code 1 · repo-a']);
       await until(() => m.ui.state.saved.length > 0, 'порядок записан в память вида');
       remembered = m.ui.state.value;
     });
@@ -125,7 +125,7 @@ describe('вид «Сессии»: порядок вкладок, закрыти
       r,
       async (m) => {
         await until(() => m.tabs().length === 3, 'три вкладки после перезапуска вида');
-        assert.deepEqual(m.tabs().map(labelOf), ['Claude Code 2', 'Claude Code 3', 'Claude Code 1']);
+        assert.deepEqual(m.tabs().map(labelOf), ['Claude Code 2 · repo-b', 'Claude Code 3 · repo-a', 'Claude Code 1 · repo-a']);
       },
       { state: remembered },
     );

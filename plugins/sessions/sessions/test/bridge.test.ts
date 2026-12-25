@@ -25,7 +25,7 @@ test('sessions.tabs: состояние, каталог, метки и заго�
   const proc = r.last();
   let tabs = (await r.run('sessions.tabs')) as TabInfo[];
   assert.equal(tabs.length, 1);
-  assert.deepEqual(tabs[0], { doc: r.kernel.documents[0]?.id, sessionId: first.sessionId, title: 'Claude Code 1', agent: 'agent-claude-code', cwd: r.repoA, state: 'starting', labels: {}, previous: false });
+  assert.deepEqual(tabs[0], { doc: r.kernel.documents[0]?.id, sessionId: first.sessionId, title: 'Claude Code 1 · repo-a', agent: 'agent-claude-code', cwd: r.repoA, state: 'starting', labels: {}, previous: false });
   await r.armed(proc);
   await r.hook(proc, { hook_event_name: 'PostToolUse', cwd: '/moved', tool_name: 'EnterWorktree' });
   await r.hook(proc, { hook_event_name: 'Notification', notification_type: 'agent_needs_input' });
@@ -180,4 +180,26 @@ test('sessions.open-path и open-url: форма проверяется до я�
   await assert.rejects(r.run('sessions.copy', 'x'.repeat(4 * 1024 * 1024 + 1)), /до 4 МиБ/);
   await settle(20);
   assert.ok(!r.kernel.journal.some((e) => e.kind === 'failed'));
+});
+
+test('заголовок без задачи и MR несёт свой корень: репозиторий, после перехода в worktree - «репозиторий ⎇ worktree» (HA-0407)', async () => {
+  const git: InlinePlugin = {
+    manifest: { id: 'fake-git', version: '1.0.0', engines: { cyborg: '^1' }, provides: { 'cyborg.git': '1.1' } },
+    module: {
+      activate(ctx) {
+        const root = async (dir: string): Promise<string | null> => (dir.includes('/.claude/worktrees/v2') ? dir.slice(0, dir.indexOf('/v2') + 3) : dir);
+        ctx.contracts.provide('cyborg.git', '1.1', { root } as never);
+        return undefined;
+      },
+    },
+  };
+  await using r = await rig({ extra: [git] });
+  await r.run('sessions.create', { cwd: r.repoA });
+  const proc = r.last();
+  await r.armed(proc);
+  const title = async (): Promise<string | undefined> => ((await r.run('sessions.tabs')) as TabInfo[])[0]?.title;
+  assert.equal(await title(), 'Claude Code 1 · repo-a');
+  await r.hook(proc, { hook_event_name: 'PostToolUse', tool_name: 'Bash', cwd: `${r.repoA}/.claude/worktrees/v2/src` });
+  await until(async () => (await title()) === 'Claude Code 1 · repo-a ⎇ v2', 'заголовок worktree');
+  r.clean();
 });
