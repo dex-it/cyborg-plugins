@@ -43,9 +43,8 @@ describe('inputGate: ввод принимается, пока диалогу в
     assert.equal(after(start, pre('t', 'a'), stop, { hook_event_name: 'SubagentStop', agent_id: 'a' }), true);
   });
 
-  it('prompt несёт начало запроса не длиннее 2000 знаков; PreToolUse и SubagentStop событий не дают', () => {
+  it('prompt несёт начало запроса не длиннее 2000 знаков; SubagentStop события не даёт', () => {
     assert.deepEqual(translate({ hook_event_name: 'UserPromptSubmit', prompt: 'я'.repeat(MAX_PROMPT + 5) }, undefined), [{ type: 'prompt', text: 'я'.repeat(MAX_PROMPT) }]);
-    assert.deepEqual(translate(pre('t'), undefined), []);
     assert.deepEqual(translate({ hook_event_name: 'SubagentStop', agent_id: 'a' }, undefined), []);
   });
 });

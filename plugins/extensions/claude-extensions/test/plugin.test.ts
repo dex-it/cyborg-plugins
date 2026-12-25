@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -186,6 +186,25 @@ describe('чтение и действия на настоящем шлюзе', 
     assert.deepEqual(reply.mcp.map((s) => s.name).sort(), ['shared', 'smk-mcp']);
     assert.deepEqual(reply.marketplaces.map((m) => m.name).sort(), ['smoke-market', 'team-market']);
     assert.ok(!JSON.stringify(reply).includes('SECRET'));
+  });
+
+  it('скиллы ссылками наружу из ~/.claude/skills не читаются, и об этом говорит строка состояния', async () => {
+    const outside = realpathSync(mkdtempSync(path.join(tmpdir(), 'cyborg-ext-outside-')));
+    try {
+      writeFileSync(path.join(outside, 'SKILL.md'), '---\nname: чужой\ndescription: SECRET\n---\n');
+      await using t = await rig();
+      const skills = path.join(t.home, '.claude', 'skills');
+      // Ссылкой бывает и каталог скилла, и один его SKILL.md.
+      symlinkSync(outside, path.join(skills, 'linked'));
+      mkdirSync(path.join(skills, 'file-link'));
+      symlinkSync(path.join(outside, 'SKILL.md'), path.join(skills, 'file-link', 'SKILL.md'));
+      const reply = (await t.run('claude-extensions.load', { dirs: [t.repo] })) as ExtensionsReply;
+      assert.deepEqual(reply.standalone.map((s) => s.name), ['own-skill']);
+      assert.ok(!JSON.stringify(reply).includes('SECRET'), 'граница чтения та же');
+      assert.deepEqual(reply.problems, ['Не прочитано, ссылка наружу или нет прав: ~/.claude/skills/file-link/SKILL.md, ~/.claude/skills/linked']);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it('CLAUDE_CONFIG_DIR из «Окружения» собственные чтения не переносит: они идут по унаследованному при запуске (~/.claude)', async () => {

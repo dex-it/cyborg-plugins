@@ -89,6 +89,7 @@ const HOST_AGNOSTIC_TOKEN_ENV = ['GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN
  */
 export const CLAUDE_ADD_SCRIPT = `unset ${HOST_AGNOSTIC_TOKEN_ENV.join(' ')}; ${CLAUDE_SCRIPT}`;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
+const MAX_UNREAD_NAMED = 3;
 
 /**
  * Запуск claude через login-шелл, как у сессий: из меню приложений Electron стартует без ~/.local/bin в PATH.
@@ -252,6 +253,32 @@ async function safe<T>(label: string, problems: Problems, fallback: T, work: () 
   }
 }
 
+/**
+ * Чтения, которые записывают отказ по правам: сканирование такой путь пропускает (ссылка из `skills` наружу), а человеку он называется.
+ * Саму границу это не меняет: читает тот же шлюз.
+ */
+function notingDenied(fs: ReadFs, denied: Set<string>): ReadFs {
+  const note = <T>(file: string, work: Promise<T>): Promise<T> =>
+    work.catch((error: unknown) => {
+      if (codeOf(error) === 'PermissionDenied') denied.add(file);
+      throw error;
+    });
+  return {
+    stat: (file) => note(file, fs.stat(file)),
+    list: (dir) => note(dir, fs.list(dir)),
+    readText: (file) => note(file, fs.readText(file)),
+    readSlice: (file, offset, maxBytes) => note(file, fs.readSlice(file, offset, maxBytes)),
+    realpath: (file) => fs.realpath(file),
+  };
+}
+
+/** Строка состояния о непрочитанном: путей немного, у своих настроек их бывают десятки. */
+function unreadLine(denied: ReadonlySet<string>, home: string): string {
+  const paths = [...denied].sort().map((p) => (p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p));
+  const rest = paths.length - MAX_UNREAD_NAMED;
+  return `Не прочитано, ссылка наружу или нет прав: ${paths.slice(0, MAX_UNREAD_NAMED).join(', ')}${rest > 0 ? ` и ещё ${String(rest)}` : ''}`;
+}
+
 async function standaloneIn(fs: ReadFs, root: string, scope: Scope, dir?: string): Promise<StandaloneComponent[]> {
   return (await readComponents(fs, root)).map((c) => ({ ...c, scope, ...(dir ? { dir } : {}) }));
 }
@@ -340,14 +367,17 @@ export async function loadExtensions(dirs: string[], env: ExtensionsEnv): Promis
 
   const claudeJson = await safe('.claude.json', problems, { mcpServers: undefined, projects: new Map() } as ClaudeJson, () => readClaudeJson(env.fs, env.claudeJson));
 
+  const unread = new Set<string>();
+  const scan = notingDenied(env.fs, unread);
+
   const [pluginsResult, marketplaces, standalone] = await Promise.all([
     version.missing ? Promise.resolve({ plugins: [] as InstalledPlugin[], mcp: [] as McpServer[] }) : loadPlugins(env, dirs, claude),
     version.missing ? Promise.resolve([] as Marketplace[]) : loadMarketplaces(env, declared, problems),
     (async () => {
       const found: StandaloneComponent[] = [];
-      found.push(...(await standaloneIn(env.fs, env.configDir, 'user')));
-      found.push(...(await readSyncedSkills(env.fs, join(env.configDir, 'skills'))).map((c) => ({ ...c, scope: 'synced' as const })));
-      for (const dir of dirs) found.push(...(await standaloneIn(env.fs, join(dir, '.claude'), 'project', dir)));
+      found.push(...(await standaloneIn(scan, env.configDir, 'user')));
+      found.push(...(await readSyncedSkills(scan, join(env.configDir, 'skills'))).map((c) => ({ ...c, scope: 'synced' as const })));
+      for (const dir of dirs) found.push(...(await standaloneIn(scan, join(dir, '.claude'), 'project', dir)));
       return found;
     })().catch((error) => {
       problems.lines.push(`Скиллы: ${reason(error)}`);
@@ -380,7 +410,11 @@ export async function loadExtensions(dirs: string[], env: ExtensionsEnv): Promis
   }
   mcp.push(...pluginsResult.mcp);
 
-  const lines = problems.denied.size ? [`Чтение закрыто приложением или правами плагина: ${[...problems.denied].join(', ')}`, ...problems.lines] : problems.lines;
+  const lines = [
+    ...(problems.denied.size ? [`Чтение закрыто приложением или правами плагина: ${[...problems.denied].join(', ')}`] : []),
+    ...(unread.size ? [unreadLine(unread, env.home)] : []),
+    ...problems.lines,
+  ];
   return { claude, marketplaces, plugins: pluginsResult.plugins, standalone, mcp, problems: lines.slice(0, 20) };
 }
 
