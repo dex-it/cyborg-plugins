@@ -1,6 +1,7 @@
 import type { PluginContext, Subscription } from '@cyborg-harness/contracts';
 import type { EnvStampValue } from '@cyborg-plugins/contracts';
 import { REMOTE_AGENT, type Delegate } from './delegate.ts';
+import type { KeptState } from './kept-state.ts';
 import type { Launcher, Opened } from './launcher.ts';
 import type { Registry, Tab } from './registry.ts';
 import { remoteHosts } from './remote-hosts.ts';
@@ -22,9 +23,20 @@ export interface EnvRestart {
   bind(launcher: Launcher, view: { nudge(): void; opened(sessionId: string): void }): void;
 }
 
-export function createEnvRestart(ctx: PluginContext, registry: Registry, delegate: Pick<Delegate, 'hush' | 'openedBySession'>, exitWaitMs = EXIT_WAIT_MS): EnvRestart {
+export function createEnvRestart(
+  ctx: PluginContext,
+  registry: Registry,
+  delegate: Pick<Delegate, 'hush' | 'openedBySession'>,
+  saved?: KeptState,
+  exitWaitMs = EXIT_WAIT_MS,
+): EnvRestart {
   const stamps = new Map<string, EnvStampValue>();
   const stale = new Map<string, readonly string[]>();
+  // Отметки, показанные до перезапуска хоста: отметка подхваченной сессии снята уже после смены, и сравнение с ней прежней разницы не увидит.
+  // Сверить, вернулось ли значение, нечем (свёртки на диск не пишутся), поэтому такая отметка держится до перезапуска сессии.
+  const before = new Map<string, readonly string[]>(Object.entries(saved?.get().stale ?? {}));
+  const namesOf = (sessionId: string): readonly string[] => [...new Set([...(before.get(sessionId) ?? []), ...(stale.get(sessionId) ?? [])])].sort();
+  const keep = (): void => void saved?.set({ stale: Object.fromEntries([...new Set([...before.keys(), ...stale.keys()])].map((id) => [id, namesOf(id)])) });
   const restarting = new Set<string>();
   const env = () => ctx.contracts.get('cyborg.env', 1);
   let nudge = (): void => undefined;
@@ -39,7 +51,9 @@ export function createEnvRestart(ctx: PluginContext, registry: Registry, delegat
       else stale.delete(sessionId);
       dirty = true;
     }
-    if (dirty) nudge();
+    if (!dirty) return;
+    keep();
+    nudge();
   }
   // Очередью: переменные меняются подряд, и опоздавшее сравнение не должно затереть более новое.
   let queue: Promise<void> = Promise.resolve();
@@ -49,7 +63,8 @@ export function createEnvRestart(ctx: PluginContext, registry: Registry, delegat
 
   const forget = (sessionId: string): void => {
     stamps.delete(sessionId);
-    stale.delete(sessionId);
+    const marked = [stale.delete(sessionId), before.delete(sessionId)].some(Boolean);
+    if (marked) keep();
   };
   registry.onRemoved(forget);
   registry.onChange(({ sessionId, change }) => void (change.type === 'exit' && forget(sessionId)));
@@ -142,8 +157,8 @@ export function createEnvRestart(ctx: PluginContext, registry: Registry, delegat
     },
     mark(sessionId) {
       const tab = registry.live(sessionId);
-      const names = stale.get(sessionId);
-      if (!tab || !names) return undefined;
+      const names = namesOf(sessionId);
+      if (!tab || names.length === 0) return undefined;
       // Удалённую, открытую другой сессией (spawn_agent), ведёт вызвавшая: перезапуск её потерял бы.
       return { names, restart: !(tab.agent === REMOTE_AGENT && delegate.openedBySession(sessionId)) };
     },

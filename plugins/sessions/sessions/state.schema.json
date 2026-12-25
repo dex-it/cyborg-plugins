@@ -4,6 +4,15 @@
     "last": {
       "type": "integer",
       "minimum": 1
+    },
+    "stale": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
     }
   },
   "additionalProperties": false

@@ -6,7 +6,8 @@ import { createDelegate } from './delegate.ts';
 import { createEnvRestart } from './env-restart.ts';
 import { createInput } from './input.ts';
 import { createLauncher } from './launcher.ts';
-import { createNumbers, numberInTitle } from './numbers.ts';
+import { keptState } from './kept-state.ts';
+import { numberInTitle, Numbers } from './numbers.ts';
 import { Registry } from './registry.ts';
 import { createBridge } from './view-bridge.ts';
 import { keepWindowTitle } from './window-title.ts';
@@ -23,12 +24,13 @@ const plugin: PluginModule = {
     if (!pty) throw new Error('у приложения нет pty');
     const registry = new Registry((error) => ctx.log(`слушатель cyborg.sessions: ${String(error)}`, 'warn'));
     // Номера занятых вкладок считаются до первого запуска и подхвата: новая сессия не получает номер уже открытой.
-    const numbers = createNumbers(ctx);
+    const kept = keptState(ctx);
+    const numbers = new Numbers(kept.get().last, (last) => kept.set({ last }));
     for (const doc of await ctx.documents.list()) numbers.seen(numberInTitle(doc.title));
     // Делегирование (M-04): MCP-сервер сессий, токены, плагин Claude Code. Launcher получает его только через `hooks`.
     const delegate = createDelegate(ctx, registry, numbers);
     // Устаревшее окружение и перезапуск (T-17): отметка снимается, когда вкладка появилась.
-    const envRestart = createEnvRestart(ctx, registry, delegate);
+    const envRestart = createEnvRestart(ctx, registry, delegate, kept);
     const launcher = createLauncher(ctx, pty, registry, numbers, {
       ...delegate.hooks,
       attach: (tab, lineage, adopted) => {
@@ -60,8 +62,8 @@ const plugin: PluginModule = {
       bridge.nudge();
     });
     await launcher.adopt().catch((error: unknown) => ctx.log(`подхват оставленных сессий: ${String(error)}`, 'warn'));
-    const kept = await ctx.documents.list();
-    if (kept.length > 0) ctx.log(`с прошлого запуска: ${String(kept.length)} вкладок, вышедшие ждут восстановления`);
+    const tabs = await ctx.documents.list();
+    if (tabs.length > 0) ctx.log(`с прошлого запуска: ${String(tabs.length)} вкладок, вышедшие ждут восстановления`);
     return { dispose: () => delegate.dispose() };
   },
 };

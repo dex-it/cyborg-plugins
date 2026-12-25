@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import type { InlinePlugin } from '@cyborg-harness/testing';
+import { memoryStore, type InlinePlugin } from '@cyborg-harness/testing';
 import type { TabInfo } from '../tab-info.ts';
 import type { FakeElement } from './dom.ts';
 import { until as untilUi } from './dom.ts';
@@ -308,5 +308,29 @@ describe('вид «Сессии»: пометка и кнопка перезап
       await untilUi(() => button().hidden === true && !tab().classList.contains('env-stale'), 'пометка снята');
       assert.ok(m.root.byClass('notice').every((n) => n.hidden), 'плашки «Сессия завершена» нет');
     });
+  });
+});
+
+describe('устаревшее окружение: перезапуск хоста плагина', () => {
+  it('показанная отметка не теряется, значений и свёрток в состоянии плагина нет; крестик и выход из приложения её стирают', async () => {
+    const state = memoryStore();
+    await using r = await rig({ extra: [ENV_DIR], state: state.store });
+    await defined(r);
+    const { sessionId } = await started(r);
+    await env(r, 'select', 'ENVT_A', TWO);
+    await until('пометка', async () => (await markOf(r, sessionId)) !== undefined);
+    const saved = async (): Promise<{ stale?: Record<string, string[]> }> => ((await state.store.load('workspace'))?.sessions ?? {}) as { stale?: Record<string, string[]> };
+    await until('имена записаны', async () => (await saved()).stale?.[sessionId]?.join() === 'ENVT_A');
+    assert.doesNotMatch(JSON.stringify(await saved()), /[0-9a-f]{64}|ЗНАЧЕНИЕ/);
+
+    await r.kernel.disable('sessions', { keepPty: true });
+    await r.kernel.enable('sessions');
+    await until('отметка после перезапуска хоста', async () => (await markOf(r, sessionId))?.names.join() === 'ENVT_A');
+
+    await r.run('sessions.close-tab', r.kernel.documents[0]!.id);
+    await until('записи нет', async () => Object.keys((await saved()).stale ?? {}).length === 0);
+    await r.kernel.beforeQuit();
+    assert.deepEqual(Object.keys(await saved()), ['$version'], 'выход из приложения стирает раздел');
+    r.clean();
   });
 });
