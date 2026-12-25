@@ -9,7 +9,7 @@ description: "Как собирается и публикуется этот с�
 
 | Путь | Что |
 |---|---|
-| `docs/guide/` | Страницы в Markdown: `start/`, `bundles/`, `authors/`, `development/`, `faq.md`, главная |
+| `docs/guide/` | Страницы в Markdown: `start/`, `concepts/`, `bundles/`, `authors/`, `development/`, `faq.md`, главная |
 | `docs/guide/catalog/` | Страницы каталога; **генерируются при сборке** (`npm run docs:catalog`), в git не лежат |
 | `site/astro.config.mjs` | Настройка Astro и Starlight, боковое меню (`sidebar`) |
 | `site/site.config.mjs` | Адрес и бренд: `OWNER`, `REPO_NAME` и производные |
